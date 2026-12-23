@@ -20,7 +20,7 @@ import { applyAtmosphere } from './Shaders';
 import { getHighwayZoneHeight } from './HighwayZoneBuilder';
 import { getMountainZoneHeight } from './MountainZoneBuilder';
 import { getTerrainHeight } from './Terrain';
-import { coastX, seaProfile, seaRoadDistance, seaRoadProfile, seaRoadZ, SEA_ROAD, SEA_Y } from './SeaBuilder';
+import { coastX, seaProfile, seaRoadDistance, seaRoadProfile, seaRoadZ, SEA_ROAD, seaTownGap, SEA_Y } from './SeaBuilder';
 import { cityLook, createCrowd, CROWD_WALK, type Crowd } from './models/CrowdKit';
 import { airportHeight, airportReserved, inAirport, AIRPORT_NAME } from '../data/airport';
 import { buildAirport } from './AirportBuilder';
@@ -564,7 +564,7 @@ export function getCapitalDistrictAt(x: number, z: number): string | null {
   }
   if (x < -9500) {
     const d = x - coastX(z);
-    if (d < 420 && Math.abs(z - 2420) < 380) return 'Kurort „Słone Piaski”';
+    if (d < 620 && Math.abs(z - 2400) < 930) return 'Kurort „Słone Piaski”';
     if (d < -4) return 'Morze';
     if (d < 180) return 'Wybrzeże';
   }
@@ -1206,7 +1206,7 @@ class ChunkBuilder {
     if (x < -9500) {
       const d = x - coastX(z);
       if (d < 68 + r) return false;
-      if (d < 420 && z > 2100 - r && z < 2760 + r) return false;
+      if (seaTownGap(x, z) < 6 + r) return false;
     }
     const street = nearestStreet(x, z, 14 + r);
     if (street && street.dist < street.street.width / 2 + 1 + r) return false;
@@ -1356,14 +1356,14 @@ class ChunkBuilder {
       // morze: piaszczyste dno i plaża, na wydmach piach przerasta trawą
       if (x < -9500) {
         const d = x - coastX(z);
-        const flat = Math.abs(z - 2420) < 340 && d < 120;
+        const flat = Math.abs(z - 2400) < 910 && d < 120;
         if (d < 190) {
           const sand = d < -30 ? 0x8d8262 : d < 2.5 ? 0xa48a5e : 0xd9bd85;
           other.set(sand).offsetHSL(0, 0, (noise(x / 23, z / 23, 61) - 0.5) * 0.07);
           c.lerp(other, flat || d < 80 ? 1 : 1 - smooth((d - 80 - 60 * noise(x / 40, z / 40, 62)) / 50));
         }
         // koszony trawnik ośrodka za promenadą
-        if (d >= 120 && d < 330 && z > 2090 && z < 2770) c.set(0x6d7a42).lerp(other.set(0x8a8a50), noise(x / 26, z / 26, 63));
+        if (d >= 120 && seaTownGap(x, z) < 5) c.set(0x6d7a42).lerp(other.set(0x8a8a50), noise(x / 26, z / 26, 63));
       }
       col.set([c.r, c.g, c.b], v * 3);
       return v;

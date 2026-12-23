@@ -5,6 +5,7 @@ import { CITY_SQUARES, cityAreaAt, inCity, nearestStreet } from '../data/cityStr
 import { CAPITAL_LINK_ROADS } from './CapitalWorldBuilder';
 import { HIGHWAY_X, HIGHWAY_Z_END, HIGHWAY_Z_START } from './HighwayZoneBuilder';
 import { isInsideMountainBounds, MOUNTAIN_ROAD } from './MountainZoneBuilder';
+import { PROMENADE, townStreetEdge } from './SeasidePlan';
 import { pierDeck, SEA_ZONE_X, seaDepth, seaRoadDistance } from './SeaBuilder';
 import { sampleTerrain } from './Terrain';
 import { roadEdge } from './landTerrain';
@@ -45,6 +46,8 @@ export function surfaceAt(x: number, z: number, groundY: number): SurfaceId {
   if (x < SEA_ZONE_X) {
     if (pierDeck(x, z) !== null) return 'cobble';
     if (seaRoadDistance(x, z) < 5.6) return 'asphalt';
+    if (townStreetEdge(x, z) < 0.3) return 'asphalt';
+    if (Math.abs(x - PROMENADE.x) < PROMENADE.half && z > PROMENADE.z0 && z < PROMENADE.z1) return 'cobble';
     const d = seaDepth(x, z);
     if (d > 0) return 'mud';
     if (d > -3.2) return 'sand';

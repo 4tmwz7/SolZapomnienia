@@ -24,6 +24,7 @@ import {
   type CrowdLook,
 } from './models/CrowdKit';
 import { coastX, PIER, RESORT_CENTER, RESORT_Y, SEA_Y, seaDepth } from './SeaBuilder';
+import { PROMENADE, TOWN_STREETS } from './SeasidePlan';
 import {
   BEACH_SPOTS,
   CAFE_TABLES,
@@ -193,6 +194,18 @@ export function buildResortLife(): ResortLife {
     });
   };
   for (let i = 0; i < 30; i++) stroll(-10615.8 + (i % 5) * 1.4 + rnd() * 0.4, 2135 + rnd() * 60, 2660 - rnd() * 60, i % 3 === 0);
+  for (let i = 0; i < 44; i++) {
+    const z0 = PROMENADE.z0 + 10 + rnd() * 1300;
+    stroll(-10615.8 + (i % 5) * 1.4 + rnd() * 0.4, z0, Math.min(PROMENADE.z1 - 8, z0 + 180 + rnd() * 160), i % 3 === 0);
+  }
+  // chodniki w mieście
+  TOWN_STREETS.forEach((q, k) => {
+    if (q.x0 !== q.x1) return;
+    for (let i = 0; i < 26; i++) {
+      const z0 = q.z0 + 8 + ((i + rnd()) / 26) * 1480;
+      stroll(q.x0 + (i % 2 ? 1 : -1) * (q.width / 2 + 0.8 + rnd() * 0.9), z0, Math.min(q.z1 - 6, z0 + 90 + rnd() * 140), (i + k) % 3 === 0);
+    }
+  });
   for (let i = 0; i < 8; i++) {
     const speed = 0.55 + rnd() * 0.45;
     const offset = rnd();
@@ -215,8 +228,8 @@ export function buildResortLife(): ResortLife {
   });
 
   // pływacy
-  for (let i = 0; i < 24; i++) {
-    let z = 2170 + rnd() * 460;
+  for (let i = 0; i < 44; i++) {
+    let z = i < 24 ? 2170 + rnd() * 460 : 1740 + rnd() * 1380;
     if (Math.abs(z - PIER.z) < 14) z += z < PIER.z ? -16 : 16;
     const cx = -10700 - 30 - rnd() * 24;
     const rx = 3 + rnd() * 9;
@@ -329,7 +342,7 @@ export function buildResortLife(): ResortLife {
 
   const crowd = createCrowd(people.length);
   setups.forEach((s, i) => crowd.dress(i, s.look, s.mode, s.phase, s.speed));
-  crowd.setBounds(RESORT_CENTER.x - 60, RESORT_Y, RESORT_CENTER.z, 420);
+  crowd.setBounds(RESORT_CENTER.x + 100, RESORT_Y, RESORT_CENTER.z, 960);
   group.add(crowd.group);
 
   // zamki z piasku i piłki
@@ -429,7 +442,7 @@ export function buildResortLife(): ResortLife {
   return {
     group,
     update(t, _dt, player, hour, rain) {
-      const near = Math.hypot(player.x - RESORT_CENTER.x, player.z - RESORT_CENTER.z) < 750;
+      const near = Math.hypot(player.x - RESORT_CENTER.x, player.z - RESORT_CENTER.z) < 1300;
       updatePlayer(t, player);
       // szum morza słychać na całym wybrzeżu, gwar tylko w kurorcie
       const toShore = Math.abs(player.x - coastX(player.z));

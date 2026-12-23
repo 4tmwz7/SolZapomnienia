@@ -10,6 +10,7 @@ import { HIGHWAY_X, HIGHWAY_Z_END, HIGHWAY_Z_START } from './HighwayZoneBuilder'
 import { MOUNTAIN_ROAD } from './MountainZoneBuilder';
 import { PathFinder, RoadGraph, roadSources, type Nearest, type RoadSource } from './RoadGraph';
 import { SEA_ROAD } from './SeaBuilder';
+import { TOWN_STREETS } from './SeasidePlan';
 
 /** Drogi spoza danych miasta i dzikich terenów — wspólne dla ruchu ulicznego i nawigacji. */
 export function extraRoads(): RoadSource[] {
@@ -17,6 +18,7 @@ export function extraRoads(): RoadSource[] {
   return [
     ...CAPITAL_LINK_ROADS.map((pts, i) => road(`lacznik_${i}`, pts, 12, 3)),
     road('nadmorska', SEA_ROAD, 10, 2.6),
+    ...TOWN_STREETS.map((s) => ({ ...road(`slone_piaski_${s.id}`, [[s.x0, s.z0], [s.x1, s.z1]], s.width, 2), limit: 11 })),
     road('lotniskowa', AIRPORT_MAP.road, 9, 2.4),
   ];
 }
@@ -141,6 +143,7 @@ class NavRoute {
     this.graph = new RoadGraph(roadSources(more));
     this.finder = new PathFinder(this.graph);
     for (const s of CITY_STREETS) this.names.set(s.id, s.name ?? '');
+    for (const s of TOWN_STREETS) this.names.set(`slone_piaski_${s.id}`, s.name);
     this.names.set('a47', 'A-47');
     this.names.set('nadmorska', 'Szosa Nadmorska');
     this.names.set('lotniskowa', 'dojazd na lotnisko');

@@ -12,7 +12,7 @@ import {
 import { WILD_KEEP, WILD_LAKES, WILD_PLACES } from '../data/wildlands';
 import { ROAD_HALF, ROAD_LINES, clamp, lerp, noise, pointInPoly, polyDist, smooth, inWildForest, wildMask } from './wildTerrain';
 import { AIRPORT_FLAT } from '../data/airport';
-import { coastX } from './SeaBuilder';
+import { coastX, seaTownGap } from './SeaBuilder';
 import { bluffAt, ravineAt } from './uplands';
 
 export { plotAt };
@@ -164,7 +164,7 @@ export function landMask(x: number, z: number): number {
   k *= smooth((gap - 2) / 60);
   // północno-wschodni narożnik należy do masywu górskiego
   if (x > 7900 && z < -8500) k *= smooth(Math.max((8300 - x) / 400, (z + 8900) / 400));
-  if (x < -9000) k *= smooth((x - coastX(z) - 220) / 320);
+  if (x < -9000) k *= smooth((x - coastX(z) - 220) / 320) * smooth(seaTownGap(x, z) / 160);
   if (k <= 0) return 0;
   return k * (1 - Math.min(1, wildMask(x, z) * 2.5));
 }
@@ -477,7 +477,7 @@ export function landPaint(geo: THREE.BufferGeometry): void {
     const wild = Math.max(k, wildMask(x, z));
     if (wild > 0.02) {
       const road = roadEdge(x, z);
-      field[i * 3 + 1] = wild * smooth((road - 2) / 12) * smooth((x - coastX(z) - 260) / 120);
+      field[i * 3 + 1] = wild * smooth((road - 2) / 12) * smooth((x - coastX(z) - 260) / 120) * smooth(seaTownGap(x, z) / 60);
       field[i * 3 + 2] = woodAt(x, z).kind || inWildForest(x, z) ? -1 : ravineAt(x, z);
     }
     if (k <= 0.02) continue;

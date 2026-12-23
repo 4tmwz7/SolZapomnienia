@@ -6,6 +6,7 @@
  * i głębokość zgadzają się z siatką terenu bez żadnej tekstury wysokości.
  */
 
+import { PROMENADE } from './SeasidePlan';
 import * as THREE from 'three';
 import { ATMOSPHERE, ATMOSPHERE_GLSL, NOISE_GLSL, SKY_GLSL, PALETTE, applyAtmosphere } from './Shaders';
 
@@ -19,6 +20,8 @@ export const SEA_WEST_LIMIT = -14800;
 export const RESORT_Y = SEA_Y + 2;
 export const RESORT_CENTER = { x: -10600, z: 2400 } as const;
 const COAST_BASE = -10700;
+/** Miasteczko: prosty brzeg i płaski taras ±`half` od środka plaży, `depth` metrów w głąb lądu. */
+const TOWN = { half: 920, depth: 600 } as const;
 
 /** Molo: od promenady w morze. */
 export const PIER = { z: 2400, half: 3.2, x0: -10890, x1: -10636, deckY: RESORT_Y + 0.06, headX1: -10860, headHalf: 12 } as const;
@@ -32,7 +35,7 @@ const smooth = (v: number): number => {
 
 /** x linii wody dla danego z (w rejonie kurortu brzeg jest prosty). */
 export function coastX(z: number): number {
-  const amp = smooth((Math.abs(z - RESORT_CENTER.z) - 320) / 500);
+  const amp = smooth((Math.abs(z - RESORT_CENTER.z) - TOWN.half) / 500);
   return COAST_BASE + amp * (90 * Math.sin(z / 610) + 45 * Math.sin(z / 233 + 1.7) + 14 * Math.sin(z / 71 + 0.4));
 }
 
@@ -43,20 +46,26 @@ function offshoreDepth(s: number): number {
 
 /** 1 na tarasie kurortu, 0 poza nim. */
 function terrace(z: number): number {
-  return 1 - smooth((Math.abs(z - RESORT_CENTER.z) - 350) / 120);
+  return 1 - smooth((Math.abs(z - RESORT_CENTER.z) - TOWN.half - 20) / 160);
+}
+
+/** Metry do granicy miasteczka; 0 w środku, `Infinity` z dala od brzegu. */
+export function seaTownGap(x: number, z: number): number {
+  if (x > SEA_ZONE_X || x < COAST_BASE - 10) return Infinity;
+  return Math.hypot(Math.max(0, x - COAST_BASE - TOWN.depth), Math.max(0, Math.abs(z - RESORT_CENTER.z) - TOWN.half));
 }
 
 /** Wysokość wybrzeża: dno → plaża → wydmy → przejście w teren `inland`. */
 export function seaProfile(x: number, z: number, inland: number): number {
   const d = x - coastX(z);
-  if (d >= 760) return inland;
+  if (d >= 1080) return inland;
   if (d <= 0) return SEA_Y - offshoreDepth(-d);
   if (d < 75) return SEA_Y + d * (2 / 75);
   const flat = terrace(z);
   const ridge = (1 - flat) * (2.6 + 0.9 * Math.sin(z / 37) + 0.6 * Math.sin(z / 13 + d / 19)) * smooth((d - 75) / 30) * (1 - smooth((d - 115) / 50));
-  // taras kurortu sięga 320 m w głąb lądu
-  const from = lerp(140, 320, flat);
-  const span = lerp(520, 420, flat);
+  // taras miasteczka sięga 600 m w głąb lądu
+  const from = lerp(140, TOWN.depth, flat);
+  const span = lerp(520, 470, flat);
   return lerp(RESORT_Y + ridge, inland, smooth((d - from) / span));
 }
 
@@ -137,7 +146,7 @@ export const SEA_MAP = {
     const z = -15000 + i * 100;
     return [Math.round(coastX(z)), z] as const;
   }),
-  promenade: [[-10612, 2130], [-10612, 2670]] as const,
+  promenade: [[PROMENADE.x, PROMENADE.z0], [PROMENADE.x, PROMENADE.z1]] as const,
   pier: [[PIER.x1, PIER.z], [PIER.x0, PIER.z]] as const,
   road: SEA_ROAD,
   label: { x: -10560, z: 2400 },
@@ -149,7 +158,7 @@ export const SEA_MAP = {
 
 const COAST_GLSL = /* glsl */ `
 float coastX(float z) {
-  float amp = smoothstep(0.0, 1.0, (abs(z - ${RESORT_CENTER.z.toFixed(1)}) - 320.0) / 500.0);
+  float amp = smoothstep(0.0, 1.0, (abs(z - ${RESORT_CENTER.z.toFixed(1)}) - ${TOWN.half.toFixed(1)}) / 500.0);
   return ${COAST_BASE.toFixed(1)} + amp * (90.0 * sin(z / 610.0) + 45.0 * sin(z / 233.0 + 1.7) + 14.0 * sin(z / 71.0 + 0.4));
 }
 `;
@@ -163,10 +172,10 @@ void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   float d = w.x - coastX(w.z);
   vShore = d;
-  float open = smoothstep(2.0, 45.0, -d);
+  float open = smoothstep(14.0, 60.0, -d);
   float swell = sin(w.x * 0.115 + uTime * 1.15) * 0.16 + sin(w.x * 0.06 - w.z * 0.083 + uTime * 0.8) * 0.12 + sin(w.z * 0.21 + w.x * 0.05 + uTime * 1.7) * 0.05;
-  // przy brzegu cała tafla oddycha: woda wbiega na piasek i cofa się
-  float swash = (1.0 - open) * (0.035 + 0.045 * sin(uTime * 0.9 + sin(w.z * 0.045) * 2.0));
+  // przy brzegu tafla leży tuż nad piaskiem, a linię wody rysuje fragment (siatka jest na to za rzadka)
+  float swash = (1.0 - open) * 0.1;
   w.y += swell * open + swash;
   vPos = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -246,7 +255,9 @@ void main() {
 
   col = mix(col, atmosColor(-V), fogF);
   float alpha = mix(0.3, 1.0, 1.0 - exp(-depth * 1.7));
-  alpha = max(max(alpha, fresnel), foam * 0.9) * smoothstep(3.6, -0.6, vShore);
+  // woda wbiega na piasek i cofa się
+  float reach = vShore + 1.3 + 1.2 * sin(t * 0.9 + sin(p.y * 0.045) * 2.0) + (n1 - 0.5) * 1.6;
+  alpha = max(max(alpha, fresnel), foam * 0.9) * smoothstep(3.4, 0.0, reach);
   gl_FragColor = vec4(col, max(alpha, fogF * smoothstep(1.0, -1.0, vShore)));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

@@ -19,7 +19,8 @@ import {
 import { AIRPORT_Y, airportReserved, inAirport } from '../data/airport';
 import {
   PONDS, WATERS, WATER_HALF, approachZone, landDeck, landMask, nearFlow, nearKeep, plotAt, pondDist, prepareLand, roadEdge, standingCrop, waterEdge, woodAt, urbanGap } from './landTerrain';
-import { coastX } from './SeaBuilder';
+import { coastX, seaTownGap } from './SeaBuilder';
+import { townPaved } from './SeasidePlan';
 import { PROVINCE_VILLAGES } from './CapitalWorldBuilder';
 import { FAR_TINT, GROUP, GROUPS, LEAF_TINT, TRUNK, V, leafMaterial, treeKit, ranged, type Quality, type Range } from './landTrees';
 
@@ -299,7 +300,7 @@ export function plantable(x: number, z: number, r: number): boolean {
   if (z >= -2630 && z <= -535 && Math.abs(x - 10) < 250) return false;
   if (x >= -2270 && x <= -85 && z >= -3570 && z <= -1530) return false;
   if (x < -9500 && x - coastX(z) < 130) return false;
-  if (x < -9500 && x - coastX(z) < 430 && z > 2060 && z < 2800) return false;
+  if (seaTownGap(x, z) < 10 + r) return false;
   if (roadEdge(x, z) < 3 + r || waterEdge(x, z) < 1.5 + r * 0.5 || nearKeep(x, z, r)) return false;
   if (airportReserved(x, z, r) || approachZone(x, z) > 0.35) return false;
   if (inWildForest(x, z) || wildReserved(x, z, r + 1)) return false;
@@ -424,7 +425,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         if (y > 900 || urbanGap(x, z) < 1.5 || roadEdge(x, z) < 0.7 || waterEdge(x, z) < 0.4) continue;
         const crop = standingCrop(x, z);
         if (crop >= 0 && crop !== 5) continue;
-        if ((x < -9500 && x - coastX(z) < 200) || (nearKeep(x, z, -8) && !villageLawn(x, z)) || inAirport(x, z, 6)) continue;
+        if ((x < -9500 && (x - coastX(z) < 90 || townPaved(x, z))) || (nearKeep(x, z, -8) && !villageLawn(x, z)) || inAirport(x, z, 6)) continue;
         const w = woodAt(x, z);
         if (w.kind && w.d > 6 && h > 0.3) continue;
         list.push(x, y, z, 0.62 + lush * 0.75 + h * 0.3, h);
@@ -504,7 +505,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
           if (h < 0.3) put(0, x, z, 0.5, 0.95);
           continue;
         }
-        if (x < -9500 && x - coastX(z) < 200) continue;
+        if (x < -9500 && (x - coastX(z) < 200 || townPaved(x, z))) continue;
         if (roadEdge(x, z) < 1 || waterEdge(x, z) < 0.5 || paved(x, z) || nearKeep(x, z, -8)) continue;
         if (Math.abs(x) < 1420 && Math.abs(z) < 1420) continue;
         const w = woodAt(x, z);

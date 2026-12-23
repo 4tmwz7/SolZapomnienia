@@ -13,6 +13,8 @@ import { MOUNTAIN_SUMMIT } from '../engine/MountainZoneBuilder';
 import { navRoute, type NavTurn } from '../engine/NavRoute';
 import { gameStore } from '../systems/GameStore';
 import { WORLD_HALF_SIZE, type GameSnapshot } from '../types/game';
+import { seaTownGap } from '../engine/SeaBuilder';
+import { BANDSHELL, FUNFAIR, MARKET, PORT, PROMENADE, SPA, TOWN_STREETS } from '../engine/SeasidePlan';
 import { drawProvince } from './ProvinceMap';
 import { drawRelief, reliefReady, reliefVersion, stepRelief, type ReliefLayer } from './ReliefTiles';
 import { drawSatelliteTiles, getSatelliteMap, satelliteVersion } from './SatelliteMap';
@@ -512,12 +514,32 @@ const insidePoly = (x: number, z: number, poly: ReadonlyArray<readonly [number, 
   return inside;
 };
 
+/** Miasteczko nad morzem: ulica, plac, plaża. */
+function townPlace(x: number, z: number): string {
+  const inside = (p: { x0: number; x1: number; z0: number; z1: number }): boolean => x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1;
+  if (inside(PORT)) return 'Port rybacki';
+  if (Math.abs(x - PROMENADE.x) < PROMENADE.half) return 'Deptak';
+  if (x < PROMENADE.x) return x < -10700 ? 'Morze Słone' : 'Plaża „Słone Piaski”';
+  let name = '', near = 7;
+  for (const s of TOWN_STREETS) {
+    const d = Math.hypot(Math.max(s.x0 - x, 0, x - s.x1), Math.max(s.z0 - z, 0, z - s.z1));
+    if (d < near) [name, near] = [s.name, d];
+  }
+  if (name) return name;
+  if (inside(FUNFAIR)) return 'Wesołe miasteczko';
+  if (inside(SPA)) return 'Dom zdrojowy';
+  if (inside(BANDSHELL)) return 'Muszla koncertowa';
+  if (inside(MARKET)) return 'Rynek';
+  return 'Kurort „Słone Piaski”';
+}
+
 /** Gdzie jest gracz: ulica, miejsce, wieś, las albo region. */
 export function placeName(s: GameSnapshot): string {
   const { playerX: x, playerZ: z } = s;
   if (Math.max(Math.abs(x), Math.abs(z)) < WORLD_HALF_SIZE - 300) return REGIONS[s.currentRegion]?.name ?? 'Dolina';
   const street = nearestStreet(x, z, 24);
   if (street?.street.name) return street.street.name;
+  if (x < -9500 && seaTownGap(x, z) < 10) return townPlace(x, z);
   let best = '', near = Infinity;
   for (const [name, px, pz, r] of [
     ...WILD_PLACES.map((p) => [p.name.split(/[(,]/)[0].trim(), p.x, p.z, p.r + 60] as const),

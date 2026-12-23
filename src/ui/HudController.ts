@@ -2866,8 +2866,8 @@ export class HudController {
 
     const exploMapToggle = this.store.exploration
       ? `<div style="margin:6px 0 10px;display:flex;gap:6px;flex-wrap:wrap">
-          <button type="button" class="stop-btn${this.mapExploreAction === 'teleport' ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px;border-color:${this.mapExploreAction === 'teleport' ? '#24354A' : '#8F6F3E'};background:${this.mapExploreAction === 'teleport' ? 'rgba(36,53,74,0.14)' : 'transparent'}" data-action="map-explore-action" data-mode="teleport">Klik: Przenieś tutaj</button>
-          <button type="button" class="stop-btn${this.mapExploreAction === 'gps' ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px;border-color:${this.mapExploreAction === 'gps' ? '#24354A' : '#8F6F3E'};background:${this.mapExploreAction === 'gps' ? 'rgba(36,53,74,0.14)' : 'transparent'}" data-action="map-explore-action" data-mode="gps">Klik: Znacznik trasy</button>
+          <button type="button" class="stop-btn${this.mapExploreAction === 'teleport' ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px;border-color:${this.mapExploreAction === 'teleport' ? '#24354A' : '#8F6F3E'};background:${this.mapExploreAction === 'teleport' ? '#24354A' : 'transparent'}" data-action="map-explore-action" data-mode="teleport">Klik: Przenieś tutaj</button>
+          <button type="button" class="stop-btn${this.mapExploreAction === 'gps' ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px;border-color:${this.mapExploreAction === 'gps' ? '#24354A' : '#8F6F3E'};background:${this.mapExploreAction === 'gps' ? '#24354A' : 'transparent'}" data-action="map-explore-action" data-mode="gps">Klik: Znacznik trasy</button>
         </div>`
       : '';
 

@@ -14,7 +14,7 @@ import { GROUND, type CollisionWorld } from './Collision';
 import { MOUNTAIN_BOUNDS, MOUNTAIN_ROAD, MOUNTAIN_SHELTER, MOUNTAIN_SUMMIT, MOUNTAIN_TRAILHEAD } from './MountainZoneBuilder';
 import { cityLook, summerLook, CROWD_PLAY, CROWD_SIT, CROWD_SIT_GROUND, CROWD_STAND, CROWD_WALK, CROWD_WAVE, type CrowdLook } from './models/CrowdKit';
 import { mulberry32 } from './models/MeshKit';
-import { SEA_ROAD } from './SeaBuilder';
+import { SEA_ROAD, seaTownGap } from './SeaBuilder';
 import { getTerrainHeight, TERRAIN_CORRIDORS } from './Terrain';
 import type { PropKind, Species } from './WorldLifeModels';
 import { cityOpen } from './WorldLifeYards';
@@ -702,6 +702,7 @@ class Scene {
       const x = X + (q % 2) * 125 + 30 + r() * 65, z = Z + Math.floor(q / 2) * 125 + 30 + r() * 65;
       const theme = Math.floor(r() * 8);
       const clear = this.free(x, z, 3);
+      if (seaTownGap(x, z) < 60) continue; // zwierzęta trzymają się z dala od miasteczka
       if (theme === 0 && clear) this.flock('deer', x, z, 3, 7, 'flee');
       else if (theme === 1) {
         this.flock('hare', x, z, 3, 8, 'flee');

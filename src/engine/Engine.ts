@@ -133,6 +133,7 @@ import { surfaceAt } from './VehicleSurface';
 import { prepareVehicleParts, VehicleFx, type VehicleParts } from './VehicleFx';
 import { buildSea, coastX, pierDeck, seaDepth, SEA_WEST_LIMIT, SEA_Y, SEA_ZONE_X, type Sea } from './SeaBuilder';
 import { buildResort, type Resort } from './ResortBuilder';
+import { buildSeasideTown, type SeasideTown } from './SeasideTown';
 import { buildResortLife, type ResortAction, type ResortLife, type ResortPlayer, type SeaCraft } from './ResortLife';
 import { splash } from '../systems/SeaAudio';
 import { PlaneSystem } from './PlaneSystem';
@@ -2674,6 +2675,7 @@ export class GameEngine {
   // --- morze: pływanie i wypożyczony sprzęt
   private readonly sea: Sea;
   private readonly resort: Resort;
+  private readonly seasideTown: SeasideTown;
   private readonly resortLife: ResortLife;
   private readonly seaPlayer: ResortPlayer = { x: 0, y: 0, z: 0, heading: 0, speed: 0, swimming: false, craft: null };
   private seaCraft: SeaCraft | null = null;
@@ -3092,8 +3094,9 @@ export class GameEngine {
     // morze i kurort „Słone Piaski” na zachodnim krańcu świata
     this.sea = buildSea();
     this.resort = buildResort(this.exterior.collision);
+    this.seasideTown = buildSeasideTown(this.exterior.collision);
     this.resortLife = buildResortLife();
-    this.exterior.group.add(this.sea.group, this.resort.group, this.resortLife.group);
+    this.exterior.group.add(this.sea.group, this.resort.group, this.seasideTown.group, this.resortLife.group);
     this.collision = this.exterior.collision;
     this.plane = new PlaneSystem(
       this.exterior.group,
@@ -3706,6 +3709,7 @@ export class GameEngine {
     });
     this.sea.update(this.elapsed, fx, fz, this.nightFactor);
     this.resort.update(this.elapsed, this.nightFactor);
+    this.seasideTown.update(this.elapsed, this.nightFactor, this.playerX, this.playerZ);
     // ukryty gracz nie rzuca własnej latarni w kadr
     this.exterior.playerLanternLight.intensity = 0;
   }
@@ -9311,6 +9315,7 @@ export class GameEngine {
     }
     this.sea.update(this.elapsed, x, z, this.nightFactor);
     this.resort.update(this.elapsed, this.nightFactor);
+    this.seasideTown.update(this.elapsed, this.nightFactor, this.playerX, this.playerZ);
     this.resortLife.update(this.elapsed, dt, s, this.hour, this.wxRain);
   }
 

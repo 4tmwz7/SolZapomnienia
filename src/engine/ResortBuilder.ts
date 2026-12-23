@@ -13,6 +13,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { DECK, GROUND, type CollisionWorld } from './Collision';
 import { applyAtmosphere } from './Shaders';
 import { coastX, PIER, RESORT_Y, SEA_Y } from './SeaBuilder';
+import { PROMENADE } from './SeasidePlan';
 
 /** Wysokość gruntu na plaży i tarasie (w kurorcie brzeg jest prosty). */
 export const sandY = (x: number, z: number): number => Math.min(RESORT_Y, SEA_Y + Math.max(0, x - coastX(z)) * (2 / 75));
@@ -27,20 +28,25 @@ export const STALLS = [
   { id: 'wypozyczalnia', sign: 'WYPOŻYCZALNIA SPRZĘTU', x: -10634, z: 2318, color: 0x2f5f8a },
 ] as const;
 
+const TOWER_Z = [1850, 2080, 2364, 2444, 2850, 3040];
+
 /** Parasole plażowe (pod nimi koc i dwoje plażowiczów). */
 export const BEACH_SPOTS: ReadonlyArray<readonly [number, number]> = (() => {
   const out: Array<[number, number]> = [];
   let k = 0;
-  for (let z = 2160; z <= 2650; z += 17) {
+  for (let z = 1720; z <= 3150; z += 17) {
     for (const d of [22, 40, 58]) {
       k++;
       if ((k * 7) % 5 === 0) continue;
+      // z dala od mola luźniej
+      if ((z < 2150 || z > 2660) && k % 2) continue;
       const zz = z + ((k * 37) % 9) - 4;
       const x = -10700 + d + ((k * 53) % 9) - 4;
       if (Math.abs(zz - PIER.z) < 10) continue;
       if (zz > 2452 && zz < 2492 && x > -10672 && x < -10636) continue; // boisko
       if (Math.abs(zz - 2318) < 13 && x > -10662) continue; // wypożyczalnia
-      if (Math.abs(zz - 2364) < 5 || Math.abs(zz - 2444) < 5) continue; // wieże
+      if (TOWER_Z.some((t) => Math.abs(zz - t) < 5)) continue;
+      if (Math.hypot(x + 10650, zz - 2702) < 9) continue; // latarnia morska
       out.push([x, zz]);
     }
   }
@@ -48,7 +54,7 @@ export const BEACH_SPOTS: ReadonlyArray<readonly [number, number]> = (() => {
 })();
 
 export const VOLLEY = { x: -10654, z: 2472 } as const;
-export const TOWERS: ReadonlyArray<readonly [number, number]> = [[-10680, 2364], [-10680, 2444]];
+export const TOWERS: ReadonlyArray<readonly [number, number]> = TOWER_Z.map((z) => [-10680, z] as const);
 export const DECKCHAIRS: ReadonlyArray<readonly [number, number]> = [[-10650, 2382], [-10650, 2388], [-10648, 2416], [-10648, 2422]];
 export const RENTAL = { x: -10643, z: 2318 } as const;
 export const CAFE_TABLES: ReadonlyArray<readonly [number, number]> = [[-10868, 2392], [-10868, 2408], [-10878, 2390], [-10878, 2410]];
@@ -63,7 +69,7 @@ export interface Resort {
 
 // ── narzędzia geometrii ──────────────────────────────────────────────────────
 
-function paint(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+export function paint(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const n = g.index ? g.toNonIndexed() : g;
   if (n !== g) g.dispose();
   n.deleteAttribute('uv');
@@ -75,7 +81,7 @@ function paint(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   return n;
 }
 
-function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+export function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const g = mergeGeometries(parts, false)!;
   for (const p of parts) p.dispose();
   g.computeBoundingSphere();
@@ -83,14 +89,14 @@ function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 /** Prostopadłościan z dołem na y. */
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, hex: number): THREE.BufferGeometry =>
+export const box = (w: number, h: number, d: number, x: number, y: number, z: number, hex: number): THREE.BufferGeometry =>
   paint(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), hex);
 /** Jak `box`, z zaokrąglonymi krawędziami. */
-const soft = (w: number, h: number, d: number, x: number, y: number, z: number, hex: number, r = 0.08): THREE.BufferGeometry =>
+export const soft = (w: number, h: number, d: number, x: number, y: number, z: number, hex: number, r = 0.08): THREE.BufferGeometry =>
   paint(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.1, h / 2.1, d / 2.1)).translate(x, y + h / 2, z), hex);
-const cyl = (rt: number, rb: number, h: number, x: number, y: number, z: number, hex: number, seg = 10): THREE.BufferGeometry =>
+export const cyl = (rt: number, rb: number, h: number, x: number, y: number, z: number, hex: number, seg = 10): THREE.BufferGeometry =>
   paint(new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y + h / 2, z), hex);
-const rod = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number, hex: number): THREE.BufferGeometry => {
+export const rod = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number, hex: number): THREE.BufferGeometry => {
   const a = new THREE.Vector3(ax, ay, az);
   const b = new THREE.Vector3(bx, by, bz);
   const g = new THREE.CylinderGeometry(r, r, a.distanceTo(b), 6);
@@ -99,16 +105,16 @@ const rod = (ax: number, ay: number, az: number, bx: number, by: number, bz: num
   return paint(g, hex);
 };
 /** Trójkąty z listy wierzchołków (dachy, płótna). */
-function tris(pts: number[][], hex: number): THREE.BufferGeometry {
+export function tris(pts: number[][], hex: number): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3));
   g.computeVertexNormals();
   return paint(g, hex);
 }
-const quad = (a: number[], b: number[], c: number[], d: number[], hex: number): THREE.BufferGeometry => tris([a, b, c, a, c, d], hex);
+export const quad = (a: number[], b: number[], c: number[], d: number[], hex: number): THREE.BufferGeometry => tris([a, b, c, a, c, d], hex);
 
 /** Dach dwuspadowy z okapem, kalenica wzdłuż X. */
-function roof(w: number, h: number, d: number, y: number, hex: number, gableHex: number, x = 0, z = 0): THREE.BufferGeometry[] {
+export function roof(w: number, h: number, d: number, y: number, hex: number, gableHex: number, x = 0, z = 0): THREE.BufferGeometry[] {
   const x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2;
   return [
     merged([
@@ -190,7 +196,7 @@ function windbreak(a: number, b: number): THREE.BufferGeometry {
 }
 
 /** Parasol: czasza z dwukolorowych klinów. */
-function umbrella(a: number, b: number, r = 1.35): THREE.BufferGeometry {
+export function umbrella(a: number, b: number, r = 1.35): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [cyl(0.028, 0.028, 2.15, 0, -0.1, 0, 0xd8d4c6, 6), cyl(0.05, 0.02, 0.14, 0, 2.05, 0, 0xd8d4c6, 6)];
   const N = 10;
   const ring = (i: number, rr: number, y: number): number[] => [Math.cos((i / N) * Math.PI * 2) * rr, y, Math.sin((i / N) * Math.PI * 2) * rr];
@@ -226,7 +232,7 @@ function deckchair(a: number, b: number): THREE.BufferGeometry {
   return merged(parts);
 }
 
-function bench(): THREE.BufferGeometry {
+export function bench(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 3; i++) parts.push(soft(1.9, 0.055, 0.13, 0, 0.43, -0.14 + i * 0.16, 0x8a5a30, 0.02));
   for (let i = 0; i < 2; i++) parts.push(soft(1.9, 0.14, 0.05, 0, 0.6 + i * 0.2, -0.25 - i * 0.04, 0x8a5a30, 0.02));
@@ -236,7 +242,7 @@ function bench(): THREE.BufferGeometry {
   return merged(parts);
 }
 
-function lampPost(): THREE.BufferGeometry {
+export function lampPost(): THREE.BufferGeometry {
   return merged([
     cyl(0.17, 0.2, 0.35, 0, 0, 0, 0x2b3438),
     cyl(0.055, 0.085, 3.5, 0, 0.3, 0, 0x2b3438, 8),
@@ -247,7 +253,7 @@ function lampPost(): THREE.BufferGeometry {
 }
 
 /** Mały fiat w wakacyjnym kolorze (instancja tonuje karoserię). */
-function smallCar(): THREE.BufferGeometry {
+export function smallCar(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [
     soft(1.55, 0.55, 3.15, 0, 0.28, 0, 0xffffff, 0.24),
     soft(1.42, 0.6, 1.7, 0, 0.74, -0.18, 0xffffff, 0.26),
@@ -368,10 +374,10 @@ export function buildResort(collision: CollisionWorld): Resort {
     paving.push(quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], hex));
   };
   for (let i = 0; i < 7; i++) {
-    for (let k = 0; k < 270; k++) {
+    for (let k = 0; k < (PROMENADE.z1 - PROMENADE.z0) / 2; k++) {
       const edge = i === 0 || i === 6;
       const hex = edge ? 0x7f7568 : (i + k) % 2 ? 0x9f927e : (i * 5 + k * 3) % 11 === 0 ? 0x96705c : 0x978a76;
-      flat(-10619 + i * 2, -10617 + i * 2, 2130 + k * 2, 2132 + k * 2, Y + 0.05, hex);
+      flat(-10619 + i * 2, -10617 + i * 2, PROMENADE.z0 + k * 2, PROMENADE.z0 + 2 + k * 2, Y + 0.05, hex);
     }
   }
   // zaplecze: chodnik przy budkach, dojścia do hotelu i parkingu
@@ -385,7 +391,7 @@ export function buildResort(collision: CollisionWorld): Resort {
 
   // ── latarnie, ławki, kosze ──
   const lamps: Array<[number, number, number]> = [];
-  for (let z = 2140; z <= 2665; z += 21) if (Math.abs(z - PIER.z) > 6) lamps.push([-10617.6, Y, z]);
+  for (let z = PROMENADE.z0 + 10; z <= PROMENADE.z1 - 5; z += 21) if (Math.abs(z - PIER.z) > 6) lamps.push([-10617.6, Y, z]);
   for (let x = PIER.x0 + 40; x <= -10650; x += 30) {
     lamps.push([x, PIER.deckY, PIER.z - 2.8]);
     lamps.push([x + 15, PIER.deckY, PIER.z + 2.8]);
@@ -398,7 +404,7 @@ export function buildResort(collision: CollisionWorld): Resort {
     solid(x, z, 0.3, 0.3, y === Y ? GROUND : DECK);
   }
   const benches: Array<[number, number, number, number]> = [];
-  for (let z = 2150; z <= 2660; z += 21) {
+  for (let z = PROMENADE.z0 + 20; z <= PROMENADE.z1 - 10; z += 21) {
     if (Math.abs(z + 0 - PIER.z) < 8) continue;
     benches.push([-10608, Y, z + 0.5, W]);
     solid(-10608, z + 0.5, 0.6, 1.9);
@@ -438,15 +444,15 @@ export function buildResort(collision: CollisionWorld): Resort {
     }
     const at2: Array<[number, number, number, number, number]> = [];
     for (let i = 0; i < 1600; i++) {
-      const z = 1500 + ((i * 977) % 1800) + (i % 7) * 0.3;
-      const inside = z > 2110 && z < 2700;
+      const z = 1200 + ((i * 977) % 2400) + (i % 7) * 0.3;
+      const inside = z > PROMENADE.z0 - 20 && z < PROMENADE.z1 + 20;
       const d = inside ? 71 + ((i * 31) % 9) : 62 + ((i * 131) % 80);
       if (inside && (i % 3 !== 0 || Math.abs(z - PIER.z) < 12)) continue;
       const x = coastX(z) + d;
       // poza kurortem wydma ma własny kształt — wysokość z profilu plaży i lekko zapuszczone kępy
-      const flatK = Math.abs(z - PIER.z) < 350;
+      const flatK = Math.abs(z - PIER.z) < 930;
       const y = d < 75 || flatK ? sandY(x, z) : SEA_Y + 2 + (2.6 + 0.9 * Math.sin(z / 37) + 0.6 * Math.sin(z / 13 + d / 19)) * smoothstep((d - 75) / 30) * (1 - smoothstep((d - 115) / 50));
-      if (!flatK && Math.abs(z - PIER.z) < 470) continue;
+      if (!flatK && Math.abs(z - PIER.z) < 1090) continue;
       at2.push([x, y - 0.06, z, i, 0.7 + (i % 5) * 0.16]);
     }
     instanced(merged(blades), at2);
@@ -785,7 +791,7 @@ export function buildResort(collision: CollisionWorld): Resort {
     float(g, x, z, ry, SEA_Y - 0.2);
   });
   const buoys: Array<[number, number, number]> = [];
-  for (let z = 2170; z <= 2650; z += 16) if (Math.abs(z - PIER.z) > 8) buoys.push([-10760, SEA_Y, z]);
+  for (let z = 1760; z <= 3140; z += 16) if (Math.abs(z - PIER.z) > 8) buoys.push([-10760, SEA_Y, z]);
   instanced(merged([paint(new THREE.SphereGeometry(0.32, 10, 8), 0xc0463a), cyl(0.04, 0.04, 0.4, 0, 0.2, 0, 0xf0ead8, 6)]), buoys);
 
   // ── mewy ──

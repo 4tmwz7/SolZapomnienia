@@ -14,6 +14,7 @@ import { CROP_COLORS, CROP_KINDS, cropAt, LAND_PONDS, LAND_RIVER, LAND_STREAMS, 
 import { MASSIF_LAKES, MASSIF_PEAKS, MASSIF_PLACES, MASSIF_ROADS, MASSIF_TRAILS } from '../data/massif';
 import { WILD_FORESTS, WILD_LAKES, WILD_PLACES, WILD_RIVERS, WILD_ROADS } from '../data/wildlands';
 import { SEA_MAP } from '../engine/SeaBuilder';
+import { TOWN_STREETS, townLots } from '../engine/SeasidePlan';
 import { MOUNTAIN_ROAD } from '../engine/MountainZoneBuilder';
 import { getTerrainHeight } from '../engine/Terrain';
 
@@ -174,6 +175,20 @@ export function drawProvince(
       ctx.lineWidth = Math.max(1.4, width * k);
       ctx.stroke();
     }
+  }
+
+  // ── miasteczko nad morzem: ulice i domy ──
+  if (view[0] < -10100) {
+    ctx.lineCap = 'round';
+    for (const s of TOWN_STREETS) {
+      ctx.beginPath();
+      ctx.moveTo(px(s.x0), pz(s.z0));
+      ctx.lineTo(px(s.x1), pz(s.z1));
+      ctx.strokeStyle = '#f4ead0';
+      ctx.lineWidth = Math.max(0.8, s.width * k);
+      ctx.stroke();
+    }
+    if (k > 0.08) for (const l of townLots()) box(l.x - l.d / 2, l.z - l.w / 2, l.x + l.d / 2, l.z + l.w / 2, '#b0785a');
   }
 
   // ── lotnisko ──

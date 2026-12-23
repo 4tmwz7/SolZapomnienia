@@ -41,7 +41,7 @@ Paczka zip z gotową grą jest w [Releases](../../releases).
 - dolina, Solnogród z organicznym układem ulic, obwodnica, pola „Złoty Kłos”,
 - wyżyny, pagórki i doliny rzek w całym województwie; Solnogród stoi na wzgórzach,
 - masyw ze szczytem Śpiący Górnik (2000 m), jeziorami i koleją linową,
-- morze z kurortem „Słone Piaski”, lotnisko z własną awionetką,
+- morze z miasteczkiem „Słone Piaski” (1,6 km deptaku, hotele, rynek, wesołe miasteczko z diabelskim młynem, port rybacki), lotnisko z własną awionetką,
 - metro, taksówka, kurier, zlecenia foto, firma rolnicza, wraki klasyków do odbudowy.
 
 ## Sterowanie

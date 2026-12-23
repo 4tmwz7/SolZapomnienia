@@ -9,6 +9,8 @@ Stan na 23 grudnia 2026.
 - **Ulice Solnogrodu:** jedynym źródłem jest `src/data/cityStreets.ts`; budynki, ruch i mapa z niego korzystają.
 - **Rzeźba terenu:** wyżyny, wzgórza i doliny rzek liczy `src/engine/uplands.ts` (`uplandAt` dla województwa, `cityY` dla gruntu Solnogrodu). W mieście nie ma jednej wysokości: wszystko, co stawiasz, bierze `cityY(x, z)` albo `getTerrainHeight`. Miejsca, które muszą być równe (place, zakłady, wsie), dostają w tym pliku płaski taras. Dolina Przypławia, autostrada, lotnisko i masyw są z tej rzeźby wyłączone.
 - **Skarpy, wąwozy i grunt:** kształt daje `bluffAt` i `ravineAt` (uplands.ts), a trawę, glinę i skałę maluje w pikselu `patchFields` (landTerrain.ts) według stromizny. Atrybut `aField`: x pole, y naturalny grunt, z dno wąwozu (−1 w lesie). Głazy i zarośla na skarpach stawia LandscapeBuilder.
+- **Miasteczko „Słone Piaski”:** plan (ulice, działki, place) leży w `SeasidePlan.ts` i korzystają z niego zabudowa (`SeasideTown.ts`), kolizje, trawa, nawierzchnia, nawigacja, minimapa i mapa. Płaski taras i prosty brzeg wyznacza `TOWN` w `SeaBuilder.ts`; ten sam wzór brzegu jest w GLSL. Stary kurort (molo, dom wczasowy, domki, parking) buduje dalej `ResortBuilder.ts`.
+- **Nawigacja i minimapa:** trasę po drogach liczy `NavRoute.ts` na grafie z `RoadGraph.ts`; nową drogę dopisz w `extraRoads()`. Kafle rzeźby terenu na mapach robi `ReliefTiles.ts`, przyczepność i opory podłoża `VehicleSurface.ts`.
 - **Liczba świateł w scenie jest stała.** Ukrycie lampy zmienia ich liczbę i wymusza przebudowę shaderów (przycięcie). Zmieniaj jasność, nie widoczność.
 
 ## Wydajność
@@ -22,8 +24,10 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 
 ## Czego nie sprawdzono
 
-- po ostatniej optymalizacji: walka, lot samolotem, kurort, dłuższa jazda autem,
+- po ostatniej optymalizacji: walka, dłuższa jazda autem,
 - po dodaniu wyżyn i wzgórz: dłuższa jazda autem (krótkie podjazdy działają), lot i lądowanie awionetką, wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
+- w miasteczku nad morzem: FPS na zwykłym komputerze, jazda wszystkimi ulicami po kolei (jezdnie sprawdził test kolizji: zawadzają tylko auta przy krawężnikach),
+- modele jazdy innych pojazdów niż Fiat 125p i Polonez, jazda w śniegu, obracana minimapa,
 - wcześniej: pościg wrogów, śmierć w trybie fabularnym, pad, dźwięki, HDR, kolej linowa, wejście szlakiem na szczyt 2000 m.
 
 ## Pomysły na dalszą pracę
