@@ -5,3 +5,11 @@ trailer/
 # pozostałość po błędnej ścieżce; skrypt jest w tools/
 /~/
 .claude/
+# paczki (release/ z desktop/, android/)
+release/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+*.jks

@@ -1,5 +1,6 @@
 import { WILD_CACHES } from './data/wildlands';
 import { MASSIF_CACHES } from './data/massif';
+import './styles/fonts.css';
 import './styles/main.css';
 import './styles/humanCraftOverhaul.css';
 
@@ -62,6 +63,9 @@ import { ObjectiveGuide } from './ui/ObjectiveGuide';
 import { PrlClassicsController } from './ui/PrlClassicsController';
 import { RadmorWalkieController } from './ui/RadmorWalkieController';
 import { TutorialController } from './ui/TutorialController';
+import { IS_MOBILE, pauseAudioInBackground } from './mobile/device';
+import { TouchUi } from './mobile/TouchUi';
+import { watchTouchText } from './mobile/touchText';
 import {
   DAY_PHASE_LABELS,
   WATER_LABELS,
@@ -88,6 +92,7 @@ function bootstrap(): void {
   viewport.innerHTML = '';
   viewport.appendChild(canvas);
 
+  gameStore.load();
   const initialSave = gameStore.getSaveData();
 
   const artifactMap = new Map(ARTIFACTS.map((a) => [a.id, a]));
@@ -121,6 +126,7 @@ function bootstrap(): void {
 
   let guide: ObjectiveGuide | undefined;
   let tutorial: TutorialController | undefined;
+  let touchUi: TouchUi | undefined;
   // przed HUD-em: otwarta karta pomocy przechwytuje klawisze jako pierwsza
   const help = new HelpCard(() => updateEngineInputGate());
 
@@ -138,7 +144,7 @@ function bootstrap(): void {
     (prlClassics ? prlClassics.isOpen() : false);
 
   const updateEngineInputGate = (): void => {
-    engine.setInputEnabled(!isAnyOverlayOpen());
+    engine.setInputEnabled(!isAnyOverlayOpen() && !touchUi?.isMenuOpen());
   };
 
   const applyAllSettings = (settings: GameSettings): void => {
@@ -1179,6 +1185,7 @@ function bootstrap(): void {
         extras?.update(snapshot);
         guide?.update(snapshot);
         tutorial?.update(snapshot, engine.cameraYaw, dt);
+        touchUi?.update(snapshot);
       },
     },
     {
@@ -2092,6 +2099,20 @@ function bootstrap(): void {
     else extras?.openBoard();
   };
 
+  if (IS_MOBILE) {
+    touchUi = new TouchUi({
+      engine,
+      isOverlayOpen: isAnyOverlayOpen,
+      onMenuChange: updateEngineInputGate,
+      getObjective: () => guide?.current ?? null,
+      describeTarget: (target) => hud?.formatPromptLabel(target) ?? target.label,
+      onHeal: handleUseHeal,
+      onCycleWeapon: handleCycleWeapon,
+      onExitToTitle: () => hud?.returnToMenu(),
+    });
+    watchTouchText();
+  }
+
   gamepadManager.configure({
     isOverlayOpen: isAnyOverlayOpen,
     onConnect: () => {
@@ -2184,8 +2205,33 @@ function bootstrap(): void {
   });
 }
 
+/** Budowa świata zajmuje wątek na kilka sekund, więc najpierw przeglądarka musi pokazać planszę wczytywania. */
+function launch(): void {
+  if (IS_MOBILE) pauseAudioInBackground();
+  const splash = document.getElementById('boot');
+  const run = (): void => {
+    try {
+      bootstrap();
+      splash?.remove();
+    } catch (err) {
+      const line = splash?.querySelector('p');
+      if (line) line.textContent = `Nie udało się uruchomić gry: ${err instanceof Error ? err.message : String(err)}`;
+      throw err;
+    }
+  };
+  // w karcie w tle klatki stoją, więc nie wolno na nie czekać bez końca
+  let started = false;
+  const once = (): void => {
+    if (started) return;
+    started = true;
+    run();
+  };
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(once, 0)));
+  setTimeout(once, 400);
+}
+
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', bootstrap, { once: true });
+  document.addEventListener('DOMContentLoaded', launch, { once: true });
 } else {
-  bootstrap();
+  launch();
 }

@@ -4,6 +4,7 @@
  * Jedno źródło prawdy: `gameStore.exploration` (stan runtime, nigdy nie zapisuje).
  */
 
+import { IS_MOBILE } from '../mobile/device';
 import { CLASSIC_ORDER, VEHICLE_ORDER, VEHICLES } from '../data/combat';
 import { INTERIORS, REGIONS } from '../data/world';
 import { gameStore } from '../systems/GameStore';
@@ -237,7 +238,7 @@ export class ExplorationController {
               Przeciwnicy: ${st.enemiesDisabled ? 'WYŁĄCZENI' : 'WŁĄCZENI'}
             </button>
           </div>
-          <p class="sz-explo-hint">Lot: W/S/A/D ruch, Spacja w górę, C w dół, Shift szybciej. Wyłączenie lotu bezpiecznie stawia na wolnym gruncie.</p>
+          <p class="sz-explo-hint">${IS_MOBILE ? 'Lot: gałka leci tam, gdzie patrzysz, strzałki w górę i w dół, do oporu szybciej.' : 'Lot: W/S/A/D ruch, Spacja w górę, C w dół, Shift szybciej.'} Wyłączenie lotu bezpiecznie stawia na wolnym gruncie.</p>
         </section>
 
         <section class="szx-group">

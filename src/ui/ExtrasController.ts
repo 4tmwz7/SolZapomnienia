@@ -12,6 +12,7 @@
  * Spacja (migawka w wizjerze).
  */
 
+import { androidBridge, IS_MOBILE } from '../mobile/device';
 import {
   RALLY_STAGES,
   SHOP_ITEMS,
@@ -221,6 +222,32 @@ const GRAPHICS_PRESETS: ReadonlyArray<{
   },
 ];
 
+/** Profile na telefon: rozdzielczość ma tu największy wpływ, bo GPU liczy każdy piksel sceny. */
+const MOBILE_PRESETS: typeof GRAPHICS_PRESETS = [
+  {
+    id: 'm_auto',
+    title: 'Równowaga',
+    badge: 'zalecane',
+    desc: 'Rozdzielczość sama dopasowuje się do telefonu',
+    patch: { fpsLimit: 60, resolutionMode: 'auto_drs', rayTracing: 'off', shadowQuality: 'low', postProcessing: true, bloomEnabled: true, filmGrainEnabled: false, vignetteEnabled: true, crowdDensity: 'low' },
+  },
+  {
+    id: 'm_save',
+    title: 'Oszczędny',
+    badge: '30 FPS',
+    desc: 'Słabszy telefon, mniej grzania i dłuższa bateria',
+    patch: { fpsLimit: 30, resolutionMode: 'fsr_1440', rayTracing: 'off', shadowQuality: 'low', postProcessing: true, bloomEnabled: false, filmGrainEnabled: false, vignetteEnabled: false, crowdDensity: 'low' },
+  },
+  {
+    id: 'm_quality',
+    title: 'Jakość',
+    badge: 'mocny telefon',
+    desc: 'Ostrzejszy obraz, lepsze cienie, dalszy ruch uliczny',
+    patch: { fpsLimit: 60, resolutionMode: 'fsr_quality', rayTracing: 'off', shadowQuality: 'medium', postProcessing: true, bloomEnabled: true, filmGrainEnabled: false, vignetteEnabled: true, crowdDensity: 'medium' },
+  },
+];
+const PRESETS = IS_MOBILE ? MOBILE_PRESETS : GRAPHICS_PRESETS;
+
 const fullscreenLabel = (): string =>
   document.fullscreenElement ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran';
 
@@ -233,6 +260,8 @@ export function applyHudScale(scaleInput: number): void {
     1,
   );
   document.documentElement.style.setProperty('--hud-scale', String(scale));
+  // na telefonie skala dotyczy tylko przycisków (mobile.css), okna i tak zajmują cały ekran
+  if (IS_MOBILE) return;
   const uiRoot = document.getElementById('ui-root');
   if (uiRoot) {
     uiRoot.style.zoom = String(scale);
@@ -1257,7 +1286,7 @@ export class ExtrasController {
       <div class="szx-camnote" aria-live="polite">${esc(this.message)}</div>
       <div class="szx-camfoot">
         <span class="szx-film">ZENIT-E · KLISZA ORWO NP20 · ${FILM_FRAMES} · ZOSTAŁO ${left}</span>
-        <button type="button" data-act="shoot" data-autofocus ${left === 0 ? 'disabled' : ''}>[SPACJA / KLIK] Zrób zdjęcie</button>
+        <button type="button" data-act="shoot" data-autofocus ${left === 0 ? 'disabled' : ''}>${IS_MOBILE ? 'Zrób zdjęcie' : '[SPACJA / KLIK] Zrób zdjęcie'}</button>
         <button type="button" data-act="album">Album (${photos.length})</button>
         <button type="button" data-act="close"><kbd>Esc</kbd> Opuść aparat</button>
       </div>
@@ -1615,7 +1644,12 @@ export class ExtrasController {
       ['medium', 'Średnie (SSR+GI)'],
       ['high', 'Wysokie (Ultra)'],
     ]);
-    const resolutionOptions = select('resolutionMode', [
+    const resolutionOptions = select('resolutionMode', IS_MOBILE ? [
+      ['auto_drs', 'Automatyczna'],
+      ['fsr_1440', 'Niska'],
+      ['fsr_quality', 'Wysoka'],
+      ['native', 'Pełna (najcięższa)'],
+    ] : [
       ['native', 'Natywna 2.8K (FSR Native AA)'],
       ['fsr_quality', 'FSR Jakość 67% → natywna'],
       ['native_ssaa', 'Ultra AA: SSAA 1.25× → 2.8K (FSR)'],
@@ -1669,7 +1703,7 @@ export class ExtrasController {
       p.shadowQuality === s.shadowQuality &&
       p.crowdDensity === s.crowdDensity &&
       (p.hdr === undefined || p.hdr === s.hdr);
-    const presetCards = GRAPHICS_PRESETS
+    const presetCards = PRESETS
       .map(
         (p) =>
           `<button type="button" class="szx-preset${matchesPreset(p.patch) ? ' is-active' : ''}" data-act="preset" data-preset="${p.id}">
@@ -1682,8 +1716,8 @@ export class ExtrasController {
       'Ustawienia',
       'Karta nastaw aparatury · 1987',
       `<section class="szx-group">
-         <h3>Tryby graficzne (presety jak na konsoli)</h3>
-         <p class="szx-group-note">Jedno kliknięcie dobiera rozdzielczość, RT, cienie i limit klatek. Każdą opcję poniżej możesz nadal zmienić ręcznie.</p>
+         <h3>${IS_MOBILE ? 'Grafika' : 'Tryby graficzne (presety jak na konsoli)'}</h3>
+         ${IS_MOBILE ? '' : '<p class="szx-group-note">Jedno kliknięcie dobiera rozdzielczość, RT, cienie i limit klatek. Każdą opcję poniżej możesz nadal zmienić ręcznie.</p>'}
          <div class="szx-presets">${presetCards}</div>
        </section>
        <section class="szx-group">
@@ -1694,14 +1728,14 @@ export class ExtrasController {
          ${check('vignetteEnabled', 'Winieta')}
          ${slider('fsrSharpness', 'Ostrość FSR / RCAS', 0, 1)}
          <label class="szx-row"><span>Jakość cieni</span>${quality}<span></span></label>
-         <label class="szx-row"><span>Śledzenie promieni (SSR / SSGI)</span>${rtOptions}<span></span></label>
-         <label class="szx-row"><span>Rozdzielczość / Upscaling (FSR)</span>${resolutionOptions}<span></span></label>
-         <label class="szx-row"><span>HDR</span>${hdrOptions}<span></span></label>
+         ${IS_MOBILE ? '' : `<label class="szx-row"><span>Śledzenie promieni (SSR / SSGI)</span>${rtOptions}<span></span></label>`}
+         <label class="szx-row"><span>${IS_MOBILE ? 'Rozdzielczość' : 'Rozdzielczość / Upscaling (FSR)'}</span>${resolutionOptions}<span></span></label>
+         ${IS_MOBILE ? '' : `<label class="szx-row"><span>HDR</span>${hdrOptions}<span></span></label>
          <label class="szx-row"><span>Szczytowa jasność HDR</span>${hdrPeak}<span></span></label>
          <p class="szx-hdr-status" data-hdr-status role="status">${this.hdrStatusText()}</p>
          <div class="szx-actions szx-actions--hdr">
            <button type="button" data-act="fullscreen">${fullscreenLabel()}</button>
-         </div>
+         </div>`}
        </section>
        <section class="szx-group">
          <h3>Kamera i sterowanie</h3>
@@ -1709,16 +1743,16 @@ export class ExtrasController {
          ${check('invertY', 'Odwróć oś Y')}
          ${check('reduceCameraShake', 'Ogranicz wstrząsy kamery')}
          ${check('interiorFpp', 'Widok z 1. osoby (FPP) w budynkach i podziemiach [F2]')}
-         ${check('touchpadMode', 'Tryb Touchpada (Laptop)')}
-         <p class="szx-group-note">2 palce = obrót kamery · Pinch/Ctrl+scroll = zoom · R/Enter = atak bez klikania · auto-podążanie kamery</p>
-         ${slider('mouseSensitivity', 'Czułość myszy', 0.25, 3.0)}
+         ${check('touchpadMode', IS_MOBILE ? 'Kamera podąża za marszem, celowanie pomaga' : 'Tryb Touchpada (Laptop)')}
+         ${IS_MOBILE ? '' : '<p class="szx-group-note">2 palce = obrót kamery · Pinch/Ctrl+scroll = zoom · R/Enter = atak bez klikania · auto-podążanie kamery</p>'}
+         ${slider('mouseSensitivity', IS_MOBILE ? 'Czułość kamery' : 'Czułość myszy', 0.25, 3.0)}
        </section>
        <section class="szx-group">
          <h3>Rozgrywka i interfejs</h3>
          <label class="szx-row"><span>Poziom trudności</span>${difficulty}<span></span></label>
-         <label class="szx-row"><span>Skala HUD</span>${hudScale}<span></span></label>
+         <label class="szx-row"><span>${IS_MOBILE ? 'Wielkość przycisków' : 'Skala HUD'}</span>${hudScale}<span></span></label>
          ${check('showMinimap', 'Minimapa')}
-         ${check('oscilloscope', 'Oscyloskop i jego buczenie [F8]')}
+         ${IS_MOBILE ? '' : check('oscilloscope', 'Oscyloskop i jego buczenie [F8]')}
        </section>
        <section class="szx-group">
          <h3>Pomoc i samouczek</h3>
@@ -1794,7 +1828,7 @@ export class ExtrasController {
   };
 
   private applyGraphicsPreset(presetId: string): void {
-    const chosen = GRAPHICS_PRESETS.find((p) => p.id === presetId);
+    const chosen = PRESETS.find((p) => p.id === presetId);
     if (!chosen) return;
     this.settingsDraft = { ...this.settingsDraft, ...chosen.patch };
     this.callbacks.onUpdateSettings?.(chosen.patch);
@@ -1810,6 +1844,11 @@ export class ExtrasController {
     }
     const area = this.overlay.querySelector<HTMLTextAreaElement>('[data-json]');
     if (area) area.value = json;
+    const bridge = androidBridge();
+    if (bridge) {
+      bridge.saveFile('sol-zapomnienia-zapis.json', json);
+      return;
+    }
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;

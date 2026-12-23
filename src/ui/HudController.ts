@@ -24,6 +24,7 @@
  * (callback `onOverlayChange`).
  */
 
+import { IS_MOBILE } from '../mobile/device';
 import {
   WATER_HEIGHTS,
   WATER_LABELS,
@@ -820,10 +821,11 @@ export class HudController {
       this.mapShowValleyInInterior = false;
       // arkusz, na którym gracz naprawdę stoi
       const { playerX, playerZ } = this.latest;
-      this.mapWorldScope = Math.max(Math.abs(playerX), Math.abs(playerZ)) > WORLD_HALF_SIZE ? 'province' : 'valley';
+      this.mapWorldScope = IS_MOBILE || Math.max(Math.abs(playerX), Math.abs(playerZ)) > WORLD_HALF_SIZE ? 'province' : 'valley';
       this.mapBase = null;
       this.mapKey = '';
-      this.mapView = null;
+      // telefon ma jedną mapę całego świata, otwartą na okolicy gracza
+      this.mapView = IS_MOBILE ? { scale: 0.24, cx: playerX, cz: playerZ } : null;
     } else {
       this.lastNonMapTab = tab;
     }
@@ -1310,6 +1312,7 @@ export class HudController {
     this.root.removeEventListener('pointermove', this.onPointerMove);
     this.root.removeEventListener('pointerdown', this.onMapPointerDown);
     this.root.removeEventListener('pointerup', this.onMapPointerUp);
+    this.root.removeEventListener('pointercancel', this.onMapPointerUp);
     this.root.removeEventListener('wheel', this.onMapWheel);
     this.clearRadioTyping();
     this.audio.setRadioAudio(false, 0);
@@ -1476,6 +1479,7 @@ export class HudController {
     this.root.addEventListener('pointermove', this.onPointerMove);
     this.root.addEventListener('pointerdown', this.onMapPointerDown);
     this.root.addEventListener('pointerup', this.onMapPointerUp);
+    this.root.addEventListener('pointercancel', this.onMapPointerUp);
     this.root.addEventListener('wheel', this.onMapWheel, { passive: false });
   }
 
@@ -1921,6 +1925,12 @@ export class HudController {
     if (boostSec > 0) parts.push(`<span style="color:#ffdf7a">CPN +15%: ${boostSec} s</span>`);
     if (highBeam) parts.push(`<span style="color:#bde4ff">DŁUGIE</span>`);
 
+    // na telefonie te czynności mają własne przyciski
+    if (IS_MOBILE) {
+      this.taxiStatusEl.innerHTML = parts.join(' ');
+      return;
+    }
+
     const keys = vDef.canDoTaxi
       ? '<kbd>G</kbd><span>TAXI</span><kbd>Y</kbd><span>Kurier</span><kbd>H</kbd><span>Klakson</span><kbd>L</kbd><span>Światła</span><kbd>E</kbd><span>Wysiądź</span>'
       : '<kbd>Y</kbd><span>Kurier</span><kbd>H</kbd><span>Klakson</span><kbd>L</kbd><span>Światła</span><kbd>E</kbd><span>Wysiądź</span>';
@@ -1951,7 +1961,7 @@ export class HudController {
     }
   }
 
-  private formatPromptLabel(target: InteractableTarget): string {
+  formatPromptLabel(target: InteractableTarget): string {
     const label = (target.label || '').trim();
     if (target.kind === 'door_enter') {
       if (/wejdź|wejdz|wejście|wejscie/i.test(label)) return label;
@@ -2064,6 +2074,35 @@ export class HudController {
   // Ekran tytułowy
   // ───────────────────────────────────────────────────────────────────────────
 
+  /** Ekran startowy na telefon: tytuł po lewej, karty historii pod prawym kciukiem. */
+  private mobileTitleMarkup(hasSave: boolean, continueMeta: string, muted: boolean): string {
+    const card = (action: string, num: string, title: string, meta: string, cls = ''): string =>
+      `<button type="button" class="mt-card ${cls}" data-action="${action}">
+        <i aria-hidden="true">${num}</i><span><b>${title}</b><small>${escapeHtml(meta)}</small></span>
+      </button>`;
+    const fresh = hasSave ? 'Nowa gra · ' : '';
+    return `
+      <div class="mt">
+        <div class="mt-copy">
+          <p class="mt-over">Stary Przypław · rok 1987</p>
+          <h1>Sól Zapomnienia</h1>
+          <p class="mt-sub">Kronika Zalanych</p>
+          <p class="mt-premise">Wracasz do wsi, w której rzeka zabrała imiona mieszkańców. I imię twojej matki.</p>
+          <div class="mt-tools">
+            <button type="button" data-action="open-help">Jak grać</button>
+            <button type="button" data-action="hud-mute" aria-pressed="${muted}">${muted ? 'Dźwięk wył.' : 'Dźwięk wł.'}</button>
+          </div>
+        </div>
+        <nav class="mt-cards" aria-label="Menu główne">
+          ${hasSave ? card('title-continue', '▶', 'Kontynuuj', continueMeta, 'mt-card--main') : ''}
+          ${card('title-new', 'I', 'Kronika Zalanych', `${fresh}zatopiona dolina, 5 aktów`, hasSave ? '' : 'mt-card--main')}
+          ${card('title-new-case2', 'II', 'Sprawa Szybu Siódmego', `${fresh}góry i kopalnia S-47`)}
+          ${card('title-new-capital', 'III', 'Solnogród: Wybory w Cieniu', `${fresh}stolica województwa`)}
+          ${card('title-exploration', '∞', 'Tryb Eksploracji', 'wszystko odblokowane, bez zapisu')}
+        </nav>
+      </div>`;
+  }
+
   private renderTitle(): void {
     const hasSave = this.store.hasSave();
     let continueMeta = '';
@@ -2073,6 +2112,11 @@ export class HudController {
       continueMeta = `${water.title} · ${formatDuration(save.playTimeSec)}`;
     }
     const muted = this.audio.isMuted;
+
+    if (IS_MOBILE) {
+      this.titleEl.innerHTML = this.mobileTitleMarkup(hasSave, continueMeta, muted);
+      return;
+    }
 
     this.titleEl.innerHTML = `
       <div class="title-screen__veil" aria-hidden="true"></div>
@@ -2736,10 +2780,10 @@ export class HudController {
           </button>
         </div>`
       : `<div style="margin:6px 0 10px;display:flex;gap:6px;flex-wrap:wrap">
-          <button type="button" class="stop-btn${this.mapWorldScope === 'valley' ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px" data-action="map-scope-valley">
+          <button type="button" class="stop-btn${(IS_MOBILE ? this.mapView : this.mapWorldScope === 'valley') ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px" data-action="map-scope-valley">
             Dolina (2,8 km)
           </button>
-          <button type="button" class="stop-btn${this.mapWorldScope === 'province' ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px" data-action="map-scope-province">
+          <button type="button" class="stop-btn${(IS_MOBILE ? !this.mapView : this.mapWorldScope === 'province') ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px" data-action="map-scope-province">
             Województwo (30×30 km)
           </button>
         </div>`;
@@ -2865,8 +2909,8 @@ export class HudController {
 
     const exploMapToggle = this.store.exploration
       ? `<div style="margin:6px 0 10px;display:flex;gap:6px;flex-wrap:wrap">
-          <button type="button" class="stop-btn${this.mapExploreAction === 'teleport' ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px;border-color:${this.mapExploreAction === 'teleport' ? '#24354A' : '#8F6F3E'};background:${this.mapExploreAction === 'teleport' ? 'rgba(36,53,74,0.14)' : 'transparent'}" data-action="map-explore-action" data-mode="teleport">Klik: Przenieś tutaj</button>
-          <button type="button" class="stop-btn${this.mapExploreAction === 'gps' ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px;border-color:${this.mapExploreAction === 'gps' ? '#24354A' : '#8F6F3E'};background:${this.mapExploreAction === 'gps' ? 'rgba(36,53,74,0.14)' : 'transparent'}" data-action="map-explore-action" data-mode="gps">Klik: Znacznik trasy</button>
+          <button type="button" class="stop-btn${this.mapExploreAction === 'teleport' ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px;border-color:${this.mapExploreAction === 'teleport' ? '#24354A' : '#8F6F3E'};background:${this.mapExploreAction === 'teleport' ? '#24354A' : 'transparent'}" data-action="map-explore-action" data-mode="teleport">Klik: Przenieś tutaj</button>
+          <button type="button" class="stop-btn${this.mapExploreAction === 'gps' ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px;border-color:${this.mapExploreAction === 'gps' ? '#24354A' : '#8F6F3E'};background:${this.mapExploreAction === 'gps' ? '#24354A' : 'transparent'}" data-action="map-explore-action" data-mode="gps">Klik: Znacznik trasy</button>
         </div>`
       : '';
 
@@ -3922,10 +3966,10 @@ export class HudController {
 
   /** Skala, przy której całe województwo mieści się w arkuszu. */
   private provinceFit(w: number, h: number): { scale: number; x: number; y: number; w: number; h: number } {
-    const x = 24;
-    const y = 52;
+    const x = IS_MOBILE ? 0 : 24;
+    const y = IS_MOBILE ? 0 : 52;
     const fw = w - x * 2;
-    const fh = h - y - 24;
+    const fh = h - y - (IS_MOBILE ? 18 : 24);
     return { scale: Math.min(fw, fh) / (CAPITAL_WORLD_HALF * 2), x, y, w: fw, h: fh };
   }
 
@@ -4025,8 +4069,9 @@ export class HudController {
       taken.push([lx - 4, y - size - 1, lx + tw + 4, y + 4]);
       drawHaloText(ctx, text, x, y, font, color, align, 3);
     };
-    const mono = (px_: number): string => `700 ${px_}px "IBM Plex Mono", monospace`;
-    const serif = (px_: number): string => `italic 600 ${px_}px "Cormorant Garamond", serif`;
+    const big = IS_MOBILE ? 1.2 : 1;
+    const mono = (px_: number): string => `700 ${px_ * big}px "IBM Plex Mono", monospace`;
+    const serif = (px_: number): string => `italic 600 ${px_ * big}px "Cormorant Garamond", serif`;
     label('Morze Słone', px(-12900), py(SEA_MAP.seaLabel.z), serif(24), '#24475c');
 
     // ── znaczniki ──
@@ -4185,6 +4230,7 @@ export class HudController {
     ctx.font = '600 10px "IBM Plex Mono", monospace';
     ctx.fillText(text, x1 - bar - 6, y1 + 12);
 
+    if (IS_MOBILE) return;
     ctx.textAlign = 'left';
     ctx.font = '700 13px "IBM Plex Mono", monospace';
     ctx.fillText('ARKUSZ WOJEWÓDZKI · 30 × 30 km', 24, 24);
@@ -4266,7 +4312,7 @@ export class HudController {
       ctx.fillText('PLAN WYROBISK · KOPALNIA SOLI S-47 (5,6 × 5,6 km · 26,35 km TORÓW)', 28, 38);
       ctx.font = '500 10px "IBM Plex Mono", monospace';
       ctx.fillStyle = COLORS.blue;
-      ctx.fillText('Kliknij dowolną z 16 komór, aby się teleportować · [V] przywołaj wagonik · [R] zawróć 180° · [A/D] zwrotnice', 28, 54);
+      ctx.fillText(IS_MOBILE ? 'Dotknij jednej z 16 komór, aby się przenieść' : 'Kliknij dowolną z 16 komór, aby się teleportować · [V] przywołaj wagonik · [R] zawróć 180° · [A/D] zwrotnice', 28, 54);
 
       const nodeMap = new Map(MINE_RAIL_NODES.map((n) => [n.id, n]));
       ctx.strokeStyle = '#9c5a20';
@@ -4997,10 +5043,12 @@ export class HudController {
     const mx = clientX - rect.left;
     const my = clientY - rect.top;
     let best: MapStopHit | null = null;
-    let bestDist = 17;
+    // palec jest mniej dokładny niż kursor
+    const reach = IS_MOBILE ? 1.7 : 1;
+    let bestDist = 17 * reach;
     for (const hit of this.mapStops) {
       const d = Math.hypot(hit.x - mx, hit.y - my);
-      const limit = hit.active ? 15 : 11;
+      const limit = (hit.active ? 15 : 11) * reach;
       if (d <= limit && d < bestDist) {
         best = hit;
         bestDist = d;
@@ -5218,7 +5266,7 @@ export class HudController {
               })
               .join('')}
           </ul>
-          <p class="page-footnote">Odebrano ${s.heardStations.length} z ${this.data.radioStations.length} audycji. Szukaj nośnej w eterze klawiszem <kbd>F</kbd>.</p>`;
+          <p class="page-footnote">Odebrano ${s.heardStations.length} z ${this.data.radioStations.length} audycji. ${IS_MOBILE ? 'Radio znajdziesz w menu.' : 'Szukaj nośnej w eterze klawiszem <kbd>F</kbd>.'}</p>`;
 
     const activeStory = s.activeStoryline ?? 'main';
     const storiesHtml = this.store.exploration
@@ -5639,7 +5687,7 @@ export class HudController {
     this.renderJournal();
   }
 
-  private returnToMenu(): void {
+  returnToMenu(): void {
     this.audio.playUiClick();
     if (this.store.exploration) {
       this.screen = 'title';
@@ -6304,8 +6352,8 @@ export class HudController {
       }
       case 'map-scope-valley':
         this.audio.playUiClick();
-        this.mapWorldScope = 'valley';
-        this.mapView = null;
+        this.mapWorldScope = IS_MOBILE ? 'province' : 'valley';
+        this.mapView = IS_MOBILE ? { scale: 0.125, cx: 0, cz: 0 } : null;
         this.mapBase = null;
         this.mapKey = '';
         this.mapHoverStop = null;
@@ -6335,14 +6383,23 @@ export class HudController {
     this.zoomMap(Math.exp(clamp(-event.deltaY * (event.deltaMode === 1 ? 32 : 1), -240, 240) * 0.0022), event.clientX, event.clientY);
   };
 
+  /** Palce na mapie (telefon): dwa przybliżają i przesuwają naraz. */
+  private readonly mapTouches = new Map<number, { x: number; y: number }>();
+
   private onMapPointerDown = (event: PointerEvent): void => {
     this.mapDrag = null;
+    if (event.isPrimary) this.mapTouches.clear();
+    if (event.pointerType === 'touch' && (event.target as HTMLElement | null)?.closest('canvas.valley-map')) {
+      this.mapTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (this.mapTouches.size > 1) return;
+    }
     if (event.button !== 0 || this.codexTab !== 'map' || this.isFloorplanActive() || !this.mapView) return;
     if (!(event.target as HTMLElement | null)?.closest('canvas.valley-map')) return;
     this.mapDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
   };
 
-  private onMapPointerUp = (): void => {
+  private onMapPointerUp = (event: PointerEvent): void => {
+    this.mapTouches.delete(event.pointerId);
     // `moved` zostaje do zdarzenia click, żeby przeciągnięcie nie postawiło znacznika
     if (this.mapDrag && !this.mapDrag.moved) this.mapDrag = null;
     else if (this.mapDrag) this.mapDrag.id = -1;
@@ -6351,6 +6408,27 @@ export class HudController {
 
   private onPointerMove = (event: PointerEvent): void => {
     if (this.codexTab !== 'map' || !this.mapCanvas || this.isFloorplanActive()) return;
+    const finger = this.mapTouches.get(event.pointerId);
+    if (finger && this.mapTouches.size === 2) {
+      const mid = (): { x: number; y: number; d: number } => {
+        const [a, b] = [...this.mapTouches.values()];
+        return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+      };
+      const before = mid();
+      finger.x = event.clientX;
+      finger.y = event.clientY;
+      const after = mid();
+      if (before.d < 12 || after.d < 12) return;
+      this.zoomMap(after.d / before.d, before.x, before.y);
+      if (this.mapView) {
+        const k = this.mapView.scale;
+        this.mapView.cx -= (after.x - before.x) / k;
+        this.mapView.cz -= (after.y - before.y) / k;
+        this.mapProjection.ox += after.x - before.x;
+        this.mapProjection.oy += after.y - before.y;
+      }
+      return;
+    }
     const drag = this.mapDrag;
     if (drag && drag.id === event.pointerId && this.mapView) {
       const dx = event.clientX - drag.x;
@@ -6653,6 +6731,8 @@ export class HudController {
         swallow();
         this.toggleRadio();
       } else if (lower === 'v') {
+        // w Kopalni S-47 [V] przywołuje wagonik i obsługuje je silnik
+        if (this.latest.currentInterior === 'kopalnia_s47') return;
         swallow();
         this.cycleWeather();
       } else if (lower === 'p') {

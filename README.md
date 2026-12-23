@@ -27,6 +27,20 @@ npm install
 
 Paczka zip z gotową grą jest w [Releases](../../releases).
 
+## Paczki: Windows, Linux, Android
+
+Najpierw `npm install` i `npm run build` w katalogu głównym. Pliki lądują w `release/` i `android/app/build/outputs/apk/release/`.
+
+| Paczka | Polecenie | Wymaga |
+|---|---|---|
+| Linux `.AppImage` | `cd desktop && npm install && npm run linux` | Node 20+ |
+| Windows `.exe` (bez instalacji) | `cd desktop && npm install && npm run win` | Node 20+, na Linuksie też Wine |
+| Android `.apk` | `cd android && gradle assembleRelease` | JDK 17+, Gradle 8.13+, Android SDK 35 |
+
+Klucz podpisu APK trzyma się poza repozytorium, w `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Bez niego APK dostaje podpis testowy. Aktualizacja wgra się na starą wersję tylko z tym samym kluczem.
+
+Android: wersja 8.0 lub nowsza, Android System WebView 105 lub nowszy.
+
 ## Co jest w grze
 
 - **Historia I: Kronika Zalanych.** Łączysz tropy w zeznania, otwierasz śluzy, a opadająca woda odsłania kolejne części doliny.
@@ -60,6 +74,8 @@ Paczka zip z gotową grą jest w [Releases](../../releases).
 
 Gra obsługuje też pada.
 
+**Telefon.** Lewy kciuk rusza gałką (do oporu: bieg), prawy obraca kamerę, dwa palce przybliżają. Przyciski po prawej zmieniają się zależnie od tego, czym jedziesz. Kodeks, mapa, sklep i reszta są pod przyciskiem w rogu; „wstecz” zamyka okno albo otwiera menu. Wersję telefoniczną można obejrzeć na komputerze, dopisując `?mobile=1` do adresu.
+
 ## Budowa kodu
 
 TypeScript, Three.js r174 i Vite. Ok. 139 tys. linii w `src/`.
@@ -71,7 +87,10 @@ TypeScript, Three.js r174 i Vite. Ok. 139 tys. linii w `src/`.
 | `src/engine/` | świat 3D, fizyka, kolizje, ruch uliczny, grafika |
 | `src/engine/models/` | modele ludzi i pojazdów |
 | `src/systems/` | zapis (`GameStore`), dźwięk, radio, pad |
+| `src/mobile/` | interfejs i sterowanie na telefonie |
 | `src/ui/` | HUD, mapa, dialogi, minigry, przerywniki |
 | `dist/` | skompilowana gra |
+| `desktop/` | okno na Windows i Linuksa (Electron) |
+| `android/` | aplikacja na Androida (WebView) |
 | `tools/` | skrypty pomocnicze |
 | `docs/` | [zasady i stan projektu](docs/PROJEKT.md), raporty, briefy, zrzuty |

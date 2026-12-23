@@ -5,6 +5,7 @@
 
 import { getCurrentObjective, objectiveMemory, type Objective } from '../data/objectives';
 import type { GameEngine } from '../engine/Engine';
+import { IS_MOBILE } from '../mobile/device';
 import type { GameSnapshot } from '../types/game';
 import type { HudController } from './HudController';
 
@@ -23,6 +24,10 @@ const OBSTACLES = [
   '.interaction-prompt',
   '.boat-status:not([hidden])',
   '.space-hint',
+  '.mui-left',
+  '.mui-pad .mui-btn',
+  '.mui-use:not([hidden])',
+  '.mui-stick',
 ].join(',');
 
 interface Box {
@@ -55,6 +60,11 @@ export class ObjectiveGuide {
     document.body.appendChild(this.el);
     this.arrowEl = this.el.querySelector<HTMLElement>('.goal-marker__arrow')!;
     this.distEl = this.el.querySelector<HTMLElement>('.goal-marker__dist')!;
+  }
+
+  /** Bieżący krok, także dla interfejsu telefonu. */
+  get current(): Objective | null {
+    return this.objective;
   }
 
   /** Po nowej grze / wczytaniu: pierwszy cel przyjmujemy po cichu. */
@@ -148,8 +158,9 @@ export class ObjectiveGuide {
     const h = window.innerHeight;
     const p = this.engine.projectToScreen(target.x, target.z, target.interiorId ? 2.2 : 3.4);
     const pad = 44;
-    const top = 120;
-    const bottom = h - 130;
+    // niski ekran telefonu: zostaje pas między górną belką a dolną krawędzią
+    const top = IS_MOBILE ? 84 : 120;
+    const bottom = h - (IS_MOBILE ? 70 : 130);
     let x = p.x;
     let y = p.y;
     const off = p.behind || x < pad || x > w - pad || y < top || y > bottom;

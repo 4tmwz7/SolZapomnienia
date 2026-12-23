@@ -57,6 +57,9 @@ export class PlaneSystem {
   private bar!: HTMLElement;
   private hints!: HTMLElement;
   private noteTimer = 0;
+  /** Drążek dotykowy (telefon), -1..1. */
+  touchRoll = 0;
+  touchPull = 0;
   private hintTimer = 0;
   private hudTimer = 0;
   private cardOpen = false;
@@ -323,6 +326,16 @@ export class PlaneSystem {
 
   // ── symulacja ──
 
+  /** Dźwignia gazu przesuwana palcem (0..1). */
+  setThrottle(value: number): void {
+    if (this.flying && this.active()) this.throttle = clamp(value, 0, 1);
+  }
+
+  /** Stan dla przycisków dotykowych. */
+  get status(): { throttle: number; canExit: boolean } {
+    return { throttle: this.throttle, canExit: this.grounded && this.speed < 2 };
+  }
+
   /** Co klatkę na zewnątrz: napisy, karta zakupu, widoczność i dźwięk postoju. */
   frame(dt: number, px: number, pz: number): void {
     const owned = gameStore.ownsPlane;
@@ -352,8 +365,8 @@ export class PlaneSystem {
     const k = this.active() ? this.keys : new Set<string>();
     const held = (a: string, b?: string): number => (k.has(a) || (b !== undefined && k.has(b)) ? 1 : 0);
     this.throttle = clamp(this.throttle + (held('KeyW') - held('KeyS')) * 0.55 * dt, 0, 1);
-    const pull = clamp(held('ArrowDown') - held('ArrowUp') + this.stick, -1, 1);
-    const roll = clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft'), -1, 1);
+    const pull = clamp(held('ArrowDown') - held('ArrowUp') + this.stick + this.touchPull, -1, 1);
+    const roll = clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + this.touchRoll, -1, 1);
     const rudder = held('KeyE') - held('KeyQ');
     const brake = held('KeyB', 'Space');
 

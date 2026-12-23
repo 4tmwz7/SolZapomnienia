@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Klucz podpisu trzyma się poza repozytorium: android/keystore.properties
+// (storeFile, storePassword, keyAlias, keyPassword). Bez niego powstaje APK podpisany kluczem debug.
+def keyFile = rootProject.file('keystore.properties')
+def keys = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { keys.load(it) }
+
+// Gra to gotowe pliki z ../dist (npm run build w katalogu głównym)
+def web = rootProject.file('../dist')
+tasks.register('copyGame', Sync) {
+    from web
+    into layout.buildDirectory.dir('game/www')
+    doFirst {
+        if (!new File(web, 'index.html').exists()) throw new GradleException('Brak dist/: uruchom najpierw "npm run build".')
+    }
+}
+
+android {
+    namespace 'pl.solzapomnienia.gra'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'pl.solzapomnienia.gra'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+    sourceSets.main.assets.srcDirs += layout.buildDirectory.dir('game')
+    signingConfigs {
+        if (keyFile.exists()) {
+            release {
+                storeFile rootProject.file(keys.storeFile)
+                storePassword keys.storePassword
+                keyAlias keys.keyAlias
+                keyPassword keys.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig keyFile.exists() ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.named('preBuild') { dependsOn 'copyGame' }
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
