@@ -1,6 +1,6 @@
 node_modules/
-# za duże na repo, są w wydaniu (Releases)
-trailer/*.mp4
+# paczka gry jest w wydaniu (Releases), trailer tylko lokalnie
+trailer/
 *.zip
 # pozostałość po błędnej ścieżce; skrypt jest w tools/
 /~/

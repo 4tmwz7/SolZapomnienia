@@ -25,7 +25,7 @@ npm install
 | `npm run build` | sprawdzenie typów i kompilacja do `dist/` |
 | `npm run preview` | podgląd skompilowanej wersji |
 
-Trailer (ok. 2 min) i paczka zip z grą są w [Releases](../../releases).
+Paczka zip z gotową grą jest w [Releases](../../releases).
 
 ## Co jest w grze
 
