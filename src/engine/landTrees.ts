@@ -11,9 +11,9 @@
 
 import * as THREE from 'three';
 import { cullInstances } from './InstanceCulling';
-import { applyAtmosphere } from './Shaders';
+import { applyAtmosphere, thinFog } from './Shaders';
 import {
-  growBranches, makeBirch, makeNeedleTexture, makePine, makeSpruce, newParts, partsGeometry, pushCard, pushTube, type TreeProto,
+  growBranches, makeBirch, makeNeedleTexture, makePine, makeRock, makeSpruce, newParts, partsGeometry, pushCard, pushTube, type TreeProto,
 } from './SceneBuilder';
 import { makeTwigs, makeWillow } from './ProceduralTextures';
 import { merge } from './wildKit';
@@ -35,7 +35,7 @@ export const GROUP = [0, 0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 3];
 export const GROUPS = 6;
 export const TRUNK = [0.3, 0.3, 0.28, 0.28, 0.2, 0.2, 0.34, 0.34, 0.24, 0.5, 0.45, 0.18];
 export const LEAF_TINT = [0xffffff, 0xd4e4c8, 0xffffff, 0xe6e2b8, 0xfff0c0, 0xf2e8a8, 0xb4c884, 0xccb876, 0xc2cc90, 0xe4eab0, 0xf0f0b4, 0xb4cc80];
-export const FAR_TINT = [0x4a6038, 0x536a38, 0xa89448, 0x637834, 0x748040, 0x86884a];
+export const FAR_TINT = [0x607a48, 0x536a38, 0xa89448, 0x637834, 0x748040, 0x86884a];
 
 export type TreeKind = 'swierk' | 'sosna' | 'brzoza' | 'lipa' | 'dab' | 'topola' | 'wierzba' | 'jablon';
 const KIND: Record<TreeKind, [number, number]> = {
@@ -195,7 +195,7 @@ function cardTree(group: number): THREE.BufferGeometry {
   };
   if (group === 0) {
     parts.push(...atlasTrunk(3, 0.45, 0x4a3a2c));
-    crown(2, 1.2, 6.2, 10.4, 0x4a6038, 3.4, 4.4);
+    crown(2, 1.2, 6.2, 10.4, 0x6a8850, 3.4, 4.4);
   } else if (group === 1) {
     parts.push(...atlasTrunk(7, 0.45, 0x80583c));
     crown(3, 4.6, 6.6, 7.2, 0x536a38, 4.4, 8.6);
@@ -253,6 +253,13 @@ export const leafMaterial = (map: THREE.Texture, sway: number, range: Range, shr
   ranged(applyAtmosphere(new THREE.MeshStandardMaterial({ map, color, alphaTest: 0.35, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.92, vertexColors: true }), { foliage: true, sway }), range, shrink);
 
 export interface TreeItem { x: number; y: number; z: number; s: number; kind: TreeKind }
+export interface Wood { group: THREE.Group; dispose(): void }
+export interface WoodOptions {
+  /** góry widoczne z daleka: słabsza mgła na sylwetkach */
+  mountain?: boolean;
+  /** co które drzewo staje się w oddali kępą (domyślnie co trzecie) */
+  clumpEvery?: number;
+}
 
 export interface TreeKit {
   quality: Quality;
@@ -265,9 +272,44 @@ export interface TreeKit {
   /** przelicza zasięgi po zmianie jakości; zwraca true, gdy się zmieniła */
   refresh(): boolean;
   cluster(items: ReadonlyArray<TreeItem>): { group: THREE.Group; update(px: number, pz: number): void; dispose(): void };
+  /**
+   * Las bez limitu wielkości kafla: sylwetki i kępy leżą w `group`, a pełne drzewa bierze wspólna
+   * pula `near` wokół gracza. Pula działa po dodaniu `near` do sceny i wołaniu `roam` co klatkę.
+   */
+  wood(items: ReadonlyArray<TreeItem>, options?: WoodOptions): Wood;
+  near: THREE.Group;
+  roam(px: number, pz: number): void;
 }
 
 let shared: TreeKit | null = null;
+
+/** Kosodrzewina: rozłożysty, niski krzew z kart igliwia (ok. 2,4 m szerokości). */
+function makeDwarfPine(seed: number): THREE.BufferGeometry {
+  let s = seed * 7919 + 3;
+  const rnd = (): number => ((s = (s * 48271) % 2147483647) - 1) / 2147483646;
+  const p = newParts();
+  const centre = new THREE.Vector3(0, 0.1, 0);
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.39996 + rnd() * 0.5;
+    const r = Math.sqrt(i / 26) * 0.85;
+    const out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+    const face = a + Math.PI / 2 + (rnd() - 0.5) * 1.2;
+    pushCard(p, out.clone().multiplyScalar(r), new THREE.Vector3(Math.cos(face), 0, Math.sin(face)), new THREE.Vector3(out.x * (0.35 + r * 0.5), 1 - r * 0.45, out.z * (0.35 + r * 0.5)).normalize(), new THREE.Vector3(out.x * 0.1, 0.05, out.z * 0.1), 0.95 + rnd() * 0.35, 1.25 - r * 0.45 + rnd() * 0.3, centre, 0.62 + rnd() * 0.45, false, 1);
+  }
+  return partsGeometry(p);
+}
+
+let alpine: { dwarf: THREE.BufferGeometry; dwarfMat: THREE.Material; rock: THREE.BufferGeometry; rockMat: THREE.Material } | null = null;
+
+/** Kosodrzewina i głazy gór; promień głazu przy skali 1 to ok. 1 m. */
+export function alpinePlants(): NonNullable<typeof alpine> {
+  return (alpine ??= {
+    dwarf: makeDwarfPine(61),
+    dwarfMat: thinFog(leafMaterial(makeNeedleTexture(), 0.03, { value: new THREE.Vector2(0, 620) }, false, 0xb4c890)),
+    rock: makeRock(63, 2).scale(2.1, 1.7, 2.1),
+    rockMat: thinFog(applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0x9a958a, roughness: 0.95 }), { moss: 0.35 })),
+  });
+}
 
 export function treeKit(): TreeKit {
   if (shared) return shared;
@@ -283,7 +325,7 @@ export function treeKit(): TreeKit {
   const birchBark = ranged(applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xf2eee2, roughness: 0.88, vertexColors: true }), { sway: 0.05 }), rNear);
   const atlas = crownAtlas();
   const midMat = leafMaterial(atlas, 0.05, rMid);
-  const farMat = ranged(applyAtmosphere(new THREE.MeshLambertMaterial({ map: atlas, vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide })), rFar);
+  const farMat = ranged(applyAtmosphere(new THREE.MeshLambertMaterial({ map: atlas, vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide }), { foliage: true }), rFar);
 
   const lime: Crown = { bole: 2.6, radius: 0.34, cy: 6.3, rx: 2.9, ry: 4.1, cards: 150, size: 1.45 };
   const protos: TreeProto[] = [
@@ -302,7 +344,130 @@ export function treeKit(): TreeKit {
   const leafTint = LEAF_TINT.map((h) => new THREE.Color(h));
   const farTint = FAR_TINT.map((h) => new THREE.Color(h));
 
+  // ── wspólna pula pełnych drzew dla lasów z `wood` ──
+  /** na drzewo: x, y, z, skala, wariant, los */
+  interface Stand { t: Float32Array; box: THREE.Box2; mid: THREE.InstancedMesh[]; far: THREE.InstancedMesh | null }
+  const stands = new Set<Stand>();
+  const nearGroup = new THREE.Group();
+  nearGroup.name = 'drzewa-blisko';
+  nearGroup.matrixAutoUpdate = false;
+  const POOL_CAP = 460;
+  let pools: Array<{ wood: THREE.InstancedMesh; leaves: THREE.InstancedMesh }> | null = null;
+  let mountainMats: [THREE.Material, THREE.Material] | null = null;
+  let roamX = Infinity, roamZ = Infinity;
+  let stale = false;
+  const pm = new THREE.Matrix4(), pq = new THREE.Quaternion(), pUp = new THREE.Vector3(0, 1, 0), pp = new THREE.Vector3(), ps = new THREE.Vector3(), pc = new THREE.Color();
+  const poseAt = (t: Float32Array, k: number): THREE.Matrix4 =>
+    pm.compose(pp.set(t[k], t[k + 1], t[k + 2]), pq.setFromAxisAngle(pUp, t[k + 5] * 6.283), ps.set(t[k + 3], t[k + 3] * (0.9 + t[k + 5] * 0.25), t[k + 3]));
+  const makePools = (): NonNullable<typeof pools> => full.map((f) => {
+    const [wood, leaves] = [[f.wood, f.woodMat], [f.leaves, f.leafMat]].map(([g, m]) => {
+      const im = new THREE.InstancedMesh(g as THREE.BufferGeometry, m as THREE.Material, POOL_CAP);
+      im.setColorAt(0, pc.setScalar(1));
+      im.count = 0;
+      im.visible = im.frustumCulled = false;
+      im.castShadow = im.receiveShadow = true;
+      im.matrixAutoUpdate = false;
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      nearGroup.add(im);
+      return im;
+    });
+    return { wood, leaves };
+  });
+
   const kit: TreeKit = {
+    near: nearGroup,
+    wood(items, o = {}) {
+      const group = new THREE.Group();
+      const t = new Float32Array(items.length * 6);
+      const box = new THREE.Box2();
+      const counts = new Array<number>(GROUPS).fill(0);
+      items.forEach((it, i) => {
+        const v = KIND[it.kind][hash2(Math.round(it.x), Math.round(it.z), 61) > 0.5 ? 1 : 0];
+        t.set([it.x, it.y - 0.25, it.z, it.s, v, hash2(Math.round(it.x * 2), Math.round(it.z * 2), 62)], i * 6);
+        box.expandByPoint(new THREE.Vector2(it.x, it.z));
+        counts[GROUP[v]]++;
+      });
+      if (o.mountain) mountainMats ??= [thinFog(leafMaterial(atlas, 0.05, rMid)), thinFog(ranged(applyAtmosphere(new THREE.MeshLambertMaterial({ map: atlas, vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide }), { foliage: true }), rFar))];
+      const [mMid, mFar] = o.mountain ? mountainMats! : [midMat, farMat];
+      const every = o.clumpEvery ?? 3;
+      const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number): THREE.InstancedMesh => {
+        const im = new THREE.InstancedMesh(geo, mat, n);
+        im.count = 0;
+        im.receiveShadow = true;
+        im.matrixAutoUpdate = false;
+        group.add(im);
+        return im;
+      };
+      const byGroup = counts.map((n, g) => (n ? mesh(mid[g], mMid, n) : null));
+      const far = items.length ? mesh(clump, mFar, Math.ceil(items.length / every) + 1) : null;
+      let acc = every;
+      for (let k = 0; k < t.length; k += 6) {
+        const g = GROUP[t[k + 4]], h = t[k + 5];
+        const im = byGroup[g]!;
+        im.setMatrixAt(im.count, poseAt(t, k));
+        im.setColorAt(im.count++, pc.setScalar(0.82 + h * 0.32));
+        if ((acc += 1) < every || !far) continue;
+        acc -= every;
+        if (far.count >= far.instanceMatrix.count) continue;
+        far.setMatrixAt(far.count, pm);
+        far.setColorAt(far.count++, pc.copy(farTint[g]).multiplyScalar(0.85 + h * 0.3));
+      }
+      for (const im of group.children as THREE.InstancedMesh[]) im.computeBoundingSphere();
+      const stand: Stand = { t, box, mid: byGroup.filter((m) => m !== null), far };
+      stands.add(stand);
+      stale = true;
+      return {
+        group,
+        dispose() {
+          stands.delete(stand);
+          stale = true;
+          for (const im of group.children as THREE.InstancedMesh[]) im.dispose();
+          group.clear();
+          group.removeFromParent();
+        },
+      };
+    },
+    roam(px, pz) {
+      if (!stale && Math.abs(px - roamX) < 16 && Math.abs(pz - roamZ) < 16) return;
+      roamX = px;
+      roamZ = pz;
+      stale = false;
+      const R = kit.quality.near * 1.07 + 24;
+      if (pools) for (const p of pools) p.wood.count = p.leaves.count = 0;
+      const at = new THREE.Vector2(px, pz);
+      for (const s of stands) {
+        // kafel rysuje tylko te poziomy, które w ogóle mogą wypaść w swoim zasięgu
+        const d0 = s.box.distanceToPoint(at);
+        const d1 = Math.hypot(Math.max(px - s.box.min.x, s.box.max.x - px), Math.max(pz - s.box.min.y, s.box.max.y - pz));
+        const on = d0 < kit.quality.mid * 1.07 + 40;
+        for (const m of s.mid) m.visible = on;
+        if (s.far) s.far.visible = d1 > kit.quality.mid * 0.93 - 40;
+        if (d0 > R) continue;
+        const t = s.t;
+        for (let k = 0; k < t.length; k += 6) {
+          const dx = t[k] - px, dz = t[k + 2] - pz;
+          if (dx * dx + dz * dz > R * R) continue;
+          pools ??= makePools();
+          const p = pools[t[k + 4]], n = p.wood.count;
+          if (n >= POOL_CAP) continue;
+          p.wood.setMatrixAt(n, poseAt(t, k));
+          p.leaves.setMatrixAt(n, pm);
+          p.wood.setColorAt(n, pc.setScalar(0.8 + t[k + 5] * 0.3));
+          p.leaves.setColorAt(n, pc.copy(leafTint[t[k + 4]]).multiplyScalar(0.86 + ((t[k + 5] * 5) % 1) * 0.28));
+          p.wood.count = p.leaves.count = n + 1;
+        }
+      }
+      if (!pools) return;
+      for (const p of pools) for (const im of [p.wood, p.leaves]) {
+        im.visible = im.count > 0;
+        if (!im.count) continue;
+        for (const a of [im.instanceMatrix, im.instanceColor!]) {
+          a.clearUpdateRanges();
+          a.addUpdateRange(0, im.count * a.itemSize);
+          a.needsUpdate = true;
+        }
+      }
+    },
     quality: q,
     full, mid, clump, midMat, farMat,
     refresh() {
@@ -312,6 +477,7 @@ export function treeKit(): TreeKit {
       rNear.value.y = next.near;
       rMid.value.set(next.near, next.mid);
       rFar.value.x = next.mid;
+      stale = true;
       return true;
     },
     cluster(items) {

@@ -10,10 +10,12 @@
  */
 
 import * as THREE from 'three';
+import { mottleGround } from './weathering';
+import { alpinePlants, treeKit, type TreeItem } from './landTrees';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DECK, GROUND, type CollisionWorld } from './Collision';
 import { getHighwayZoneHeight } from './HighwayZoneBuilder';
-import { applyAtmosphere, ATMOSPHERE } from './Shaders';
+import { applyAtmosphere, farFog } from './Shaders';
 
 export const MOUNTAIN_TRAILHEAD = { x: -125, z: -2495 } as const;
 export const MOUNTAIN_SUMMIT = { x: -1250, z: -2550, y: 1015 } as const;
@@ -377,6 +379,13 @@ function groundHeight(x: number, z: number): number {
   return h;
 }
 
+/** Miejsce na runo i trawę: 0 poza strefą, −1 na drodze, w potoku i na podwórzach, 1 las, 2 hala. */
+export function mountainCover(x: number, z: number, y: number): number {
+  if (getMountainZoneHeight(x, z) === null) return 0;
+  if ((queryRoad(x, z) && road.d < 6.2) || (queryStream(x, z) && streamHit.d < 3.6) || y < BASE_Y + 1.2 || Math.hypot(x - SX, z - SZ) < 58) return -1;
+  return y < 700 ? 1 : 2;
+}
+
 export function getMountainZoneHeight(x: number, z: number): number | null {
   if (x > EXT.maxX || x < EXT.minX || z < EXT.minZ || z > EXT.maxZ) return null;
   return groundHeight(x, z);
@@ -429,30 +438,7 @@ export function getMountainDeckHeight(x: number, z: number, currentY: number): n
 //  Materiały i scalanie
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Góra ma być widać z doliny, więc mgła działa na nią słabiej (wzór: drzewa w SceneBuilder). */
-const MOUNTAIN_FOG = 0.3;
-
-export function farFog<T extends THREE.Material>(mat: T, seeThrough = true): T {
-  applyAtmosphere(mat);
-  const base = mat.onBeforeCompile;
-  const key = mat.customProgramCacheKey;
-  mat.onBeforeCompile = (shader, renderer) => {
-    base.call(mat, shader, renderer);
-    shader.uniforms.uAtRange = { value: 1e5 };
-    shader.uniforms.uAtDensity = {
-      get value() {
-        return ATMOSPHERE.uAtDensity.value * MOUNTAIN_FOG;
-      },
-    };
-    if (!seeThrough) {
-      // grunt nie może się rozpraszać między kamerą a graczem
-      shader.vertexShader = shader.vertexShader.replace('#define AT_SEE\n', '');
-      shader.fragmentShader = shader.fragmentShader.replace('#define AT_SEE\n', '');
-    }
-  };
-  mat.customProgramCacheKey = () => `${key.call(mat)}|mountain${seeThrough ? '' : '-solid'}`;
-  return mat;
-}
+export { farFog };
 
 export function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat = false): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -482,7 +468,7 @@ export function speckle(seed: number, base: number, amp: number, dots: number): 
 function waterTexture(): THREE.CanvasTexture {
   return canvasTexture(128, 256, (g) => {
     const rnd = makeRng(88);
-    g.fillStyle = '#5d93a6';
+    g.fillStyle = '#4f6f70';
     g.fillRect(0, 0, 128, 256);
     for (let i = 0; i < 260; i++) {
       const x = rnd() * 128;
@@ -506,9 +492,9 @@ export function makeMaterials() {
   const water = waterTexture();
   return {
     water,
-    ground: std(0xffffff, { map: grain, vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }, 7, false),
+    ground: mottleGround(std(0xffffff, { map: grain, vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }, 7, false)),
     road: std(0x8a806c, { map: gravel, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }, 3, false),
-    stream: std(0xffffff, { map: water, vertexColors: true, roughness: 0.12, metalness: 0.15, emissive: 0x10262e, transparent: true, opacity: 0.88, side: THREE.DoubleSide }, 3, false),
+    stream: std(0xffffff, { map: water, vertexColors: true, roughness: 0.12, metalness: 0.15, emissive: 0x0a1614, transparent: true, opacity: 0.88, side: THREE.DoubleSide }, 3, false),
     wood: std(0x7a5a3c, { map: grain }, 1.5),
     plank: std(0x9a7850, { map: grain }, 1.5),
     darkWood: std(0x4a3524, { map: grain }, 1.5),
@@ -681,8 +667,8 @@ function buildTerrain(c: Ctx, crossings: Crossing[]): void {
     for (let r = R_STREAM0; r <= s.r1; r += 40) mark(SX + Math.cos(streamAngle(s, r)) * r, SZ + Math.sin(streamAngle(s, r)) * r);
   }
 
-  const forestLow = new THREE.Color(0x33462a);
-  const forestHigh = new THREE.Color(0x3d4a30);
+  const forestLow = new THREE.Color(0x4c5a35);
+  const forestHigh = new THREE.Color(0x555f3c);
   const dwarf = new THREE.Color(0x5b6236);
   const meadow = new THREE.Color(0x8d9150);
   const granite = new THREE.Color(0x85807a);
@@ -915,7 +901,7 @@ function buildStreams(c: Ctx): (t: number) => void {
   const foamSpeed: Array<{ s: Stream; r: number; off: number; phase: number }> = [];
   const rnd = makeRng(515);
   const white = new THREE.Color(0xf4fbff);
-  const deep = new THREE.Color(0x8fc3d4);
+  const deep = new THREE.Color(0x7f9c94);
   const tmp = new THREE.Color();
   for (const s of STREAMS) {
     const pos: number[] = [];
@@ -995,21 +981,6 @@ export function tint(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry
   return geo;
 }
 
-export const spruceGeometry = (): THREE.BufferGeometry =>
-  mergeGeometries([
-    tint(new THREE.CylinderGeometry(0.14, 0.28, 3, 6).translate(0, 1.2, 0), 0x55402f),
-    tint(new THREE.ConeGeometry(2.0, 3.8, 7).translate(0, 3.6, 0), 0x23382a),
-    tint(new THREE.ConeGeometry(1.55, 3.3, 7).translate(0, 5.5, 0), 0x2a4230),
-    tint(new THREE.ConeGeometry(1.0, 2.8, 7).translate(0, 7.3, 0), 0x35503a),
-  ])!;
-
-export const dwarfPineGeometry = (): THREE.BufferGeometry =>
-  mergeGeometries([
-    tint(new THREE.IcosahedronGeometry(1.1, 0).scale(1, 0.65, 1).translate(0, 0.55, 0), 0x3e5228),
-    tint(new THREE.IcosahedronGeometry(0.8, 0).scale(1, 0.7, 1).translate(0.95, 0.4, 0.35), 0x4a5c2c),
-    tint(new THREE.IcosahedronGeometry(0.7, 0).scale(1, 0.75, 1).translate(-0.7, 0.4, -0.7), 0x354a26),
-  ])!;
-
 export function grassGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 6; i++) {
@@ -1050,7 +1021,8 @@ export function addInstanced(into: THREE.Group, geo: THREE.BufferGeometry, mat: 
 }
 
 interface Flora {
-  geo: THREE.BufferGeometry;
+  /** null: świerki ze wspólnego zestawu drzew */
+  geo: THREE.BufferGeometry | null;
   mat: THREE.Material;
   count: number;
   minY: number;
@@ -1064,20 +1036,21 @@ interface Flora {
 
 function buildNature(c: Ctx): void {
   const rnd = makeRng(1015);
-  const boulder = new THREE.DodecahedronGeometry(1, 0);
-  const spruce = spruceGeometry();
+  const { dwarf, dwarfMat, rock: boulder, rockMat } = alpinePlants();
   const flora: Flora[] = [
-    { geo: spruce, mat: c.mats.needle, count: 700, minY: 15, maxY: 380, scale: [0.85, 1.7], solid: 0.28, sink: 0.4, cast: true },
-    { geo: spruce, mat: c.mats.needle, count: 300, minY: 380, maxY: 680, scale: [0.55, 1.1], solid: 0.28, sink: 0.4, cast: true },
-    { geo: dwarfPineGeometry(), mat: c.mats.needle, count: 220, minY: 680, maxY: 850, scale: [0.8, 1.7], solid: 0.7, sink: 0.15, cast: true },
-    { geo: boulder, mat: c.mats.rock, count: 90, minY: 680, maxY: 850, scale: [0.7, 2.8], solid: 0.8, sink: 0.1, cast: true },
-    { geo: boulder, mat: c.mats.rock, count: 220, minY: 850, maxY: 1014, scale: [0.6, 3.4], solid: 0.8, sink: 0.2, cast: true },
-    { geo: boulder, mat: c.mats.rock, count: 160, minY: 40, maxY: 680, scale: [0.5, 2.4], solid: 0.8, sink: 0.25, cast: false },
+    { geo: null, mat: c.mats.needle, count: 6500, minY: 15, maxY: 380, scale: [0.85, 1.7], solid: 0.28, sink: 0.4, cast: true },
+    { geo: null, mat: c.mats.needle, count: 2200, minY: 380, maxY: 680, scale: [0.55, 1.1], solid: 0.28, sink: 0.4, cast: true },
+    { geo: dwarf, mat: dwarfMat, count: 420, minY: 680, maxY: 850, scale: [0.8, 1.7], solid: 0.7, sink: 0.15, cast: true },
+    { geo: boulder, mat: rockMat, count: 90, minY: 680, maxY: 850, scale: [0.7, 2.8], solid: 0.8, sink: 0.1, cast: true },
+    { geo: boulder, mat: rockMat, count: 220, minY: 850, maxY: 1014, scale: [0.6, 3.4], solid: 0.8, sink: 0.2, cast: true },
+    { geo: boulder, mat: rockMat, count: 160, minY: 40, maxY: 680, scale: [0.5, 2.4], solid: 0.8, sink: 0.25, cast: false },
     { geo: grassGeometry(), mat: c.mats.needle, count: 900, minY: 830, maxY: 1016, scale: [0.6, 1.4], solid: 0, sink: 0.05, cast: false },
   ];
+  const trees = new Map<string, TreeItem[]>();
   for (const f of flora) {
     const list: THREE.Matrix4[] = [];
-    for (let tries = 0; list.length < f.count && tries < f.count * 60; tries++) {
+    let planted = 0;
+    for (let tries = 0; planted < f.count && tries < f.count * 60; tries++) {
       let x: number;
       let z: number;
       if (rnd() < 0.62) {
@@ -1094,6 +1067,8 @@ function buildNature(c: Ctx): void {
         z = SZ + Math.sin(a) * r;
       }
       if (x < EXT.minX + 10 || x > -190 || z < EXT.minZ + 10 || z > EXT.maxZ - 10) continue;
+      // lasy płatami, z polanami między nimi
+      if (!f.geo && noise(x / 120, z / 120) * 1.4 + 0.45 < rnd()) continue;
       const scale = f.scale[0] + rnd() * rnd() * (f.scale[1] - f.scale[0]);
       const clear = f.solid * scale;
       const y = groundHeight(x, z);
@@ -1103,11 +1078,17 @@ function buildNature(c: Ctx): void {
       if (Math.hypot(x - SX, z - SZ) < 58 && (f.solid > 0 || rectDist(x, z, MOUNTAIN_TOWER.x - 5, MOUNTAIN_TOWER.x + 15, MOUNTAIN_TOWER.z - 6, MOUNTAIN_TOWER.z + 6) < 1 || rectDist(x, z, MOUNTAIN_SHELTER.x - 8, MOUNTAIN_SHELTER.x + 9, MOUNTAIN_SHELTER.z - 6, MOUNTAIN_SHELTER.z + 6) < 1)) continue;
       // drzewa nie rosną na ścianach
       if (f.maxY <= 850 && f.geo !== boulder && Math.hypot(groundHeight(x + 2, z) - y, groundHeight(x, z + 2) - y) > 3.4) continue;
-      list.push(matrixAt(x, y - f.sink * scale, z, rnd() * Math.PI * 2, scale, scale * (0.8 + rnd() * 0.4)));
+      planted++;
+      if (f.geo) list.push(matrixAt(x, y - f.sink * scale, z, rnd() * Math.PI * 2, scale, scale * (0.8 + rnd() * 0.4)));
+      else {
+        const key = `${Math.floor(x / 400)}:${Math.floor(z / 400)}`;
+        (trees.get(key) ?? trees.set(key, []).get(key)!).push({ x, y: y - 0.2, z, s: scale * 0.85, kind: y < 300 && rnd() < 0.22 ? 'brzoza' : 'swierk' });
+      }
       if (f.solid > 0) c.collision.addCircle(x, z, clear, GROUND);
     }
-    addInstanced(c.group, f.geo, f.mat, list, f.cast);
+    if (f.geo) addInstanced(c.group, f.geo, f.mat, list, f.cast);
   }
+  for (const list of trees.values()) c.group.add(treeKit().wood(list, { mountain: true }).group);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

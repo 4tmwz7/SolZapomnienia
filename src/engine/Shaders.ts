@@ -348,6 +348,11 @@ vec2 atHash(vec2 p) {
   q += dot(q, q.yzx + 33.33);
   return fract((q.xx + q.yz) * q.zy);
 }
+float atNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(atHash(i).x, atHash(i + vec2(1.0, 0.0)).x, f.x), mix(atHash(i + vec2(0.0, 1.0)).x, atHash(i + vec2(1.0, 1.0)).x, f.x), f.y);
+}
 #endif
 float atRough = 0.0;
 float atHeight = 0.0;
@@ -404,6 +409,7 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
     float near = dot(w, g1);
     float far = dot(w, g2);
     float fade = 1.0 - smoothstep(45.0, 170.0, dist);
+    vec3 bare = diffuseColor.rgb;
     diffuseColor.rgb *= mix(1.0, mix(0.42, 0.62, w.z) + near * mix(1.22, 0.86, w.z), 0.45 + 0.55 * fade) * (0.66 + far * 0.76);
     // jesienna trawa: sloma na zdzblach, wilgotna zielen w glebi
     vec3 grassTint = mix(vec3(0.74, 0.92, 0.60), vec3(1.30, 1.10, 0.70), smoothstep(0.22, 0.66, near * 0.55 + far * 0.6));
@@ -411,6 +417,30 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.69, 0.62) * (0.55 + near * 0.7), w.w * 0.42);
     atHeight = near * (1.0 - smoothstep(9.0, 42.0, dist)) * mix(mix(0.075, 0.042, w.z), 0.04, w.x);
     atRough = -w.y * 0.16 * smoothstep(0.62, 0.3, near);
+    // sciany skalne w gorach: rysunek rzutowany z boku, ulozone warstwy i rysy zamiast rozciagnietego zwiru
+    vec3 px = dFdx(vAtPos);
+    vec3 py = dFdy(vAtPos);
+    if (w.z > 0.2 && vAtPos.y > 9.0) {
+      vec3 fn = abs(normalize(cross(px, py)));
+      float k = smoothstep(0.2, 0.55, w.z) * smoothstep(9.0, 15.0, vAtPos.y) * smoothstep(0.9, 0.74, fn.y);
+      if (k > 0.01) {
+        float side = smoothstep(0.35, 0.65, fn.x / (fn.x + fn.z + 1e-4));
+        const vec2 S1 = vec2(0.13, 0.11);
+        float r1 = mix(textureGrad(uAtGround, vAtPos.xy * S1, px.xy * S1, py.xy * S1).z, textureGrad(uAtGround, vAtPos.zy * S1, px.zy * S1, py.zy * S1).z, side);
+        float along = vAtPos.x * 0.83 + vAtPos.z * 0.57;
+        float warp = atNoise(vec2(along * 0.05, vAtPos.y * 0.03)) * 5.0 + atNoise(vec2(along * 0.012 + 7.0, vAtPos.y * 0.01)) * 22.0;
+        float tilt = vAtPos.y + along * 0.3 + warp;
+        float band = atNoise(vec2(tilt * 0.24, along * 0.02)) - 0.5;
+        float fine = atNoise(vec2(tilt * 1.1, along * 0.13)) - 0.5;
+        float crack = smoothstep(0.09, 0.0, abs(atNoise(vec2(along * 0.2 + warp * 0.08, vAtPos.y * 0.035)) - 0.5));
+        float gully = smoothstep(0.5, 0.8, atNoise(vec2(along * 0.055 + warp * 0.02, vAtPos.y * 0.009)));
+        float tuft = smoothstep(0.56, 0.7, atNoise(vec2(along * 0.09 + 31.0, tilt * 0.16)) * 0.7 + atNoise(vec2(along * 0.6, vAtPos.y * 0.7)) * 0.3) * smoothstep(0.3, 0.62, fn.y);
+        bare *= (0.94 + (r1 - 0.5) * 0.5 * fade) * (1.04 + band * 0.46 + fine * 0.3 - crack * 0.26 - gully * 0.36) * mix(vec3(0.9, 0.97, 1.05), vec3(1.14, 1.02, 0.86), atNoise(vec2(along * 0.03, tilt * 0.05)));
+        bare = mix(bare, vec3(0.098, 0.12, 0.045) * (0.8 + fine + r1 * 0.5), tuft * 0.85);
+        diffuseColor.rgb = mix(diffuseColor.rgb, bare, k);
+        atHeight = mix(atHeight, (r1 * 0.1 + band * 0.3 - crack * 0.2) * (1.0 - smoothstep(14.0, 90.0, dist)), k);
+      }
+    }
     // solna skorupa: wielokaty z wypietrzonymi krawedziami, jak na wyschnietym jeziorze
     if (w.w > 0.55 && dist < 150.0) {
       vec2 q = vAtPos.xz / 3.6;
@@ -462,6 +492,8 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
   #endif`,
     );
 
+    // dwustronne karty liści: obie strony świecą tak samo, inaczej połowa korony jest czarna
+    if (!lit && options.foliage) fs = fs.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(vNormal);');
     if (lit) {
       fs = fs.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor + atRough, 0.12, 1.0);');
       fs = fs.replace(
@@ -1737,3 +1769,30 @@ export function createLampConeGeometry(lamps: readonly LampConeSource[]): THREE.
   }
   return instancedQuad(new THREE.CylinderGeometry(1, 1, 1, 20, 4, true), { aLamp: { size: 4, data: lamp }, aLight: { size: 4, data: light } }, lamps.length);
 }
+
+/** Góra ma być widać z doliny, więc mgła działa na nią słabiej (wzór: drzewa w SceneBuilder). */
+const MOUNTAIN_FOG = 0.3;
+
+/** Osłabia mgłę materiału, który ma już `applyAtmosphere`. */
+export function thinFog<T extends THREE.Material>(mat: T, seeThrough = true): T {
+  const base = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (shader, renderer) => {
+    base.call(mat, shader, renderer);
+    shader.uniforms.uAtRange = { value: 1e5 };
+    shader.uniforms.uAtDensity = {
+      get value() {
+        return ATMOSPHERE.uAtDensity.value * MOUNTAIN_FOG;
+      },
+    };
+    if (!seeThrough) {
+      // grunt nie może się rozpraszać między kamerą a graczem
+      shader.vertexShader = shader.vertexShader.replace('#define AT_SEE\n', '');
+      shader.fragmentShader = shader.fragmentShader.replace('#define AT_SEE\n', '');
+    }
+  };
+  mat.customProgramCacheKey = () => `${key.call(mat)}|mountain${seeThrough ? '' : '-solid'}`;
+  return mat;
+}
+
+export const farFog = <T extends THREE.Material>(mat: T, seeThrough = true): T => thinFog(applyAtmosphere(mat), seeThrough);

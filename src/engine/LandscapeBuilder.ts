@@ -6,9 +6,15 @@
 
 import { inCity } from '../data/cityStreets';
 import * as THREE from 'three';
+import { freshPrints, trodden } from './footprints';
+import { path } from './placeProps';
+import { weatherMaterial } from './weathering';
 import { GROUND, type CollisionWorld, type LiveBox, type Shape } from './Collision';
 import { applyAtmosphere } from './Shaders';
 import { getTerrainHeight } from './Terrain';
+import { massifCover } from './massifTerrain';
+import { mountainCover } from './MountainZoneBuilder';
+import { highwayCover } from './HighwayZoneBuilder';
 import { makeLog, makeRock, makeShrub, makeTuft } from './SceneBuilder';
 import { makeGrassTuft, makeReeds, makeTwigs } from './ProceduralTextures';
 import { Kit, blob, merge, paint, textPlane, type Sign } from './wildKit';
@@ -16,7 +22,7 @@ import { RIVER_LINE, ROAD_HALF, ROAD_LINES, clamp, lakeLevelOf, pointInPoly, has
 import {
   LAND_ALLOTMENTS, LAND_AVENUES, LAND_DITCHES, LAND_HOUSES, LAND_SHRINES, type WoodKind,
 } from '../data/landscape';
-import { WILD_LAKES } from '../data/wildlands';
+import { WILD_LAKES, WILD_PLACES } from '../data/wildlands';
 import { AIRPORT_Y, airportReserved, inAirport } from '../data/airport';
 import {
   PONDS, WATERS, WATER_HALF, approachZone, landDeck, landMask, nearFlow, nearKeep, plotAt, pondDist, prepareLand, roadEdge, standingCrop, waterEdge, woodAt, urbanGap } from './landTerrain';
@@ -26,6 +32,9 @@ import { townPaved } from './SeasidePlan';
 import { PROVINCE_VILLAGES, provinceHills } from './CapitalWorldBuilder';
 import { FAR_TINT, GROUP, GROUPS, LEAF_TINT, TRUNK, V, leafMaterial, treeKit, ranged, type Quality, type Range } from './landTrees';
 
+/** Strefy ręczne (masyw, góra Szyb-7, autostrada): 0 poza nimi, −1 miejsce zajęte, 1 las, 2 hala. */
+const zoneCover = (x: number, z: number, y: number): number => massifCover(x, z, y) || mountainCover(x, z, y) || highwayCover(x, z);
+
 const CELL = 500;
 const CELL_RADIUS = 2;
 const HALF = 15000;
@@ -33,6 +42,9 @@ const HALF = 15000;
 const ckey = (i: number, j: number): number => (i + 2000) * 5000 + (j + 2000);
 /** Trawniki wsi: cała wieś poza drogą i placem przy studni. */
 const villageLawn = (x: number, z: number): boolean => PROVINCE_VILLAGES.some((v) => Math.abs(z - v.z) > 3.9 && (x - v.x) ** 2 + (z - v.z) ** 2 < 125 ** 2);
+/** Miejsca, w których między budynkami rośnie zwykła trawa (reszta to baseny, pasy i wyrobiska). */
+const GRASSY = WILD_PLACES.filter((p) => !['poligon', 'kamieniolom'].includes(p.kind));
+const placeLawn = (x: number, z: number): boolean => GRASSY.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.r + 90) ** 2);
 /** Dokąd sięga gęsta trawa z geometrii. */
 const bladeReach = (q: Quality): number => (q.dense >= 1 ? 27 : q.dense >= 0.8 ? 20 : 14);
 /** Cały kwadrat (x0, z0, bok) leży w zabudowie miasta. */
@@ -458,10 +470,12 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         const p = u | 0, q = v | 0, fu = u - p, fv = v - q, at = q * 5 + p;
         const y = lerp(lerp(hs[at], hs[at + 1], fu), lerp(hs[at + 5], hs[at + 6], fu), fv);
         // wysoko w górach i na plaży trawy już nie ma
-        if (y > 900 || urbanGap(x, z) < 1.5 || roadEdge(x, z) < 0.7 || waterEdge(x, z) < 0.4) continue;
+        const zone = zoneCover(x, z, y);
+        if (zone < 0 || (zone === 1 && h > 0.45) || (zone && Math.hypot(hs[at + 1] - hs[at], hs[at + 5] - hs[at]) > 2.9)) continue;
+        if ((!zone && y > 900) || urbanGap(x, z) < 1.5 || roadEdge(x, z) < 0.7 || waterEdge(x, z) < 0.4) continue;
         const crop = standingCrop(x, z);
         if (crop >= 0 && crop !== 5) continue;
-        if ((x < -9500 && (x - coastX(z) < 90 || townPaved(x, z))) || (nearKeep(x, z, -8) && !villageLawn(x, z)) || inAirport(x, z, 6)) continue;
+        if ((x < -9500 && (x - coastX(z) < 90 || townPaved(x, z))) || (nearKeep(x, z, -8) && !villageLawn(x, z) && !placeLawn(x, z)) || trodden(x, z) || inAirport(x, z, 6)) continue;
         const w = woodAt(x, z);
         if (w.kind && w.d > 6 && h > 0.3) continue;
         list.push(x, y, z, 0.62 + lush * 0.75 + h * 0.3, h);
@@ -542,10 +556,21 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
           continue;
         }
         if (x < -9500 && (x - coastX(z) < 200 || townPaved(x, z))) continue;
-        if (roadEdge(x, z) < 1 || waterEdge(x, z) < 0.5 || paved(x, z) || nearKeep(x, z, -8)) continue;
+        if (roadEdge(x, z) < 1 || waterEdge(x, z) < 0.5 || paved(x, z) || trodden(x, z) || (nearKeep(x, z, -8) && !placeLawn(x, z))) continue;
         if (Math.abs(x) < 1420 && Math.abs(z) < 1420) continue;
-        const w = woodAt(x, z);
         const meadow = noise(x / 34, z / 34, 494);
+        const y = height(x, z);
+        const zone = zoneCover(x, z, y);
+        if (zone) {
+          const a = clamp((x - x0) / 6, 0, 3) | 0, b = clamp((z - z0) / 6, 0, 3) | 0, at = b * 5 + a;
+          // na ścianach nic się nie trzyma
+          if (zone < 0 || Math.hypot(hs[at + 1] - hs[at], hs[at + 5] - hs[at]) > 5.4) continue;
+          if (zone === 1 && noise(x / 26, z / 26, 495) > 0.5 && h < 0.5) put(2, x, z, 0.6 + h, h);
+          else if (zone === 2 && meadow > 0.7 && h < 0.4) put(1, x, z, 0.7 + h * 0.5, h);
+          else if (h < (zone === 2 ? 0.75 : 0.42)) put(0, x, z, 0.7 + meadow * 0.7 * (0.6 + h * 0.6), h);
+          continue;
+        }
+        const w = woodAt(x, z);
         if (w.kind && w.kind !== 'sad' && w.d > 6) {
           if (noise(x / 26, z / 26, 495) > 0.55 && h < 0.6) put(2, x, z, 0.6 + h, h);
           else if (h < 0.3) put(0, x, z, 0.6 + h, h);
@@ -714,11 +739,12 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
           else tree(x, z, roll < 0.93 ? V.Birch : pickVariant('bor', x, z, hash2(gz, gx, 451)), 0.55 + hash2(gx, gz, 452) * 0.5);
           continue;
         }
-        const m = noise(x / 190, z / 190, 51);
-        const p = smooth((m - 0.45) / 0.26) * 0.55;
+        // zagajniki o zwartym środku i krzaczastym skraju, między nimi pastwiska
+        const m = noise(x / 190, z / 190, 51) * 0.8 + noise(x / 62, z / 62, 52) * 0.2;
+        const p = smooth((m - 0.44) / 0.2) * 0.72;
         if (h < p) {
           if (!plantable(x, z, 1.2)) continue;
-          if (p < 0.2 || h > p * 0.82) bush(x, z, 0.9 + h * 2);
+          if (p < 0.24 || h > p * 0.8) bush(x, z, 0.9 + h * 2);
           else tree(x, z, pickVariant(null, x, z, hash2(gz, gx, 451)), 0.75 + hash2(gx, gz, 452) * 0.65);
         } else if (h > 0.985) {
           if (!plantable(x, z, 1)) continue;
@@ -961,6 +987,14 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         for (const m of c.detail) m.visible = d0 < 450;
       }
     }
+    while (freshPrints.length) {
+      const [ax, az, bx, bz, r] = freshPrints.pop()!;
+      const x0 = Math.min(ax, bx) - r, x1 = Math.max(ax, bx) + r, z0 = Math.min(az, bz) - r, z1 = Math.max(az, bz) + r;
+      if (px < x0 - 90 || px > x1 + 90 || pz < z0 - 90 || pz > z1 + 90) continue;
+      for (const [cells, size] of [[bladeCells, BC], [coverCells, GC]] as const) {
+        for (let i = Math.floor(x0 / size); i <= Math.floor(x1 / size); i++) for (let j = Math.floor(z0 / size); j <= Math.floor(z1 / size); j++) if (cells.delete(ckey(i, j))) coverX = bladeX = Infinity;
+      }
+    }
     if (coverDirty || Math.abs(px - coverX) > 7 || Math.abs(pz - coverZ) > 7) {
       const far = Math.abs(px - coverX) > 120 || Math.abs(pz - coverZ) > 120;
       coverDirty = !refreshCover(px, pz, far ? 60 : 2);
@@ -1055,7 +1089,7 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
     materials.push(m);
     return m;
   };
-  const solidMat = std(applyAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 })));
+  const solidMat = std(weatherMaterial(applyAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }))));
   const glowMat = std(applyAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true })));
   const water = std(applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0x35565a, roughness: 0.1, metalness: 0.4 })));
   const ditchMat = std(applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0x2c3b34, roughness: 0.15, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 })));
@@ -1304,7 +1338,7 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
       }
     });
     // uliczka osiedlowa
-    for (let z = -9080; z < -8895; z += 6) kit.box(6, 0.06, 6.1, 4562, getTerrainHeight(4562, z) + 0.01, z, 0x6a6458);
+    path(kit, [[4562, -9083], [4562, -8892]], 6, 0x6a6458);
     finish(kit, 4580, -8990, 120, 1300);
   }
 

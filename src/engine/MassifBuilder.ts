@@ -14,9 +14,11 @@ import { GROUND, type CollisionWorld } from './Collision';
 import { getTerrainHeight } from './Terrain';
 import { ATMOSPHERE } from './Shaders';
 import {
-  addInstanced, Batch, bench, canvasTexture, dwarfPineGeometry, farFog, grassGeometry, makeMaterials, matrixAt,
-  ribbon, signBoard, spruceGeometry, tint, type Ctx,
+  addInstanced, Batch, bench, canvasTexture, farFog, grassGeometry, makeMaterials, matrixAt,
+  ribbon, signBoard, tint, type Ctx,
 } from './MountainZoneBuilder';
+import { alpinePlants, treeKit, type TreeItem, type Wood } from './landTrees';
+import { mottleGround } from './weathering';
 import { MASSIF_LAKES, MASSIF_RECT, type MassifLake } from '../data/massif';
 import {
   clamp, farHeight, getMassifHeight, hash2, inMassif, lakeAt, lerp, lineHit, massifHeight, MASSIF_TARNS, noise, PADS, polyDist,
@@ -36,8 +38,8 @@ const height = (x: number, z: number): number => (inMassif(x, z) ? massifHeight(
 // ─────────────────────────────────────────────────────────────────────────────
 
 const C = {
-  low: new THREE.Color(0x596634), beech: new THREE.Color(0x4f5a2c), rust: new THREE.Color(0x6e5530), spruce: new THREE.Color(0x2f4029),
-  dwarf: new THREE.Color(0x56602f), hala: new THREE.Color(0x8c8c4c), dry: new THREE.Color(0xa29457), rock: new THREE.Color(0x87847d),
+  low: new THREE.Color(0x66723c), beech: new THREE.Color(0x5f6838), rust: new THREE.Color(0x6e5530), spruce: new THREE.Color(0x4b5736),
+  dwarf: new THREE.Color(0x626c3a), hala: new THREE.Color(0x8c8c4c), dry: new THREE.Color(0xa29457), rock: new THREE.Color(0x87847d),
   pale: new THREE.Color(0xaaa79d), dark: new THREE.Color(0x5e5c58), scree: new THREE.Color(0x99928a), snow: new THREE.Color(0xe9edf0),
   path: new THREE.Color(0x8d7c60), bed: new THREE.Color(0x4a5c58), gravel: new THREE.Color(0x857a66),
 };
@@ -241,46 +243,10 @@ const inCrest = (x: number, z: number): boolean => x > CREST.x0 && x < CREST.x1 
 //  Roślinność
 // ─────────────────────────────────────────────────────────────────────────────
 
-function beechGeometry(): THREE.BufferGeometry {
-  const crown = (r: number, x: number, y: number, z: number, hex: number): THREE.BufferGeometry =>
-    tint(new THREE.IcosahedronGeometry(r, 1).scale(1, 0.85, 1).translate(x, y, z), hex);
-  return mergeGeometries([
-    tint(new THREE.CylinderGeometry(0.16, 0.34, 5, 6).translate(0, 2.3, 0).toNonIndexed(), 0x8a8478),
-    crown(2.3, 0, 6.2, 0, 0x4d6128),
-    crown(1.7, 1.4, 5.2, 0.6, 0x5f6c2c),
-    crown(1.6, -1.2, 5.4, -0.8, 0x6f6128),
-  ])!;
-}
-
-/** Limba: krępy pień i parasolowata, ciemna korona. */
-function stonePineGeometry(): THREE.BufferGeometry {
-  const puff = (r: number, x: number, y: number, z: number, hex: number): THREE.BufferGeometry =>
-    tint(new THREE.IcosahedronGeometry(r, 1).scale(1, 0.55, 1).translate(x, y, z), hex);
-  return mergeGeometries([
-    tint(new THREE.CylinderGeometry(0.2, 0.42, 4.6, 7).translate(0, 2.2, 0).toNonIndexed(), 0x6a4a36),
-    tint(new THREE.CylinderGeometry(0.08, 0.14, 2.2, 5).rotateZ(0.9).translate(-0.8, 3.3, 0).toNonIndexed(), 0x6a4a36),
-    puff(1.6, -1.6, 4.3, 0, 0x1f4034), puff(2.1, 0.2, 5.3, 0, 0x2a4c3a), puff(1.4, 0.9, 6.2, 0.3, 0x33573f), puff(1.2, -0.3, 6.6, -0.2, 0x2a4c3a),
-  ])!;
-}
-
-const simpleTree = (hex: number, r: number, h: number): THREE.BufferGeometry =>
-  tint(new THREE.ConeGeometry(r, h, 5).translate(0, h / 2 + 0.6, 0), hex);
-
-function boulderGeometry(): THREE.BufferGeometry {
-  const g = new THREE.DodecahedronGeometry(1, 0);
-  const p = g.getAttribute('position') as THREE.BufferAttribute;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const k = 1 + 0.28 * noise(x * 2.1 + y, z * 2.1 - y);
-    p.setXYZ(i, x * k, y * k * 0.72, z * k);
-  }
-  g.computeVertexNormals();
-  return tint(g, 0x8b887f);
-}
-
 interface Plants {
-  geo: THREE.BufferGeometry;
-  far: THREE.BufferGeometry | null;
+  /** null: drzewo ze wspólnego zestawu (landTrees) */
+  geo: THREE.BufferGeometry | null;
+  mat?: THREE.Material;
   solid: number;
   cast: boolean;
 }
@@ -435,7 +401,6 @@ function buildLakes(c: Ctx): void {
     floes.push(new THREE.Matrix4().compose(new THREE.Vector3(x, black.y - 0.04, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd(i, 5) * 6, 0)), new THREE.Vector3(s, 0.6, s * (0.55 + rnd(i, 6) * 0.5))));
   }
   addInstanced(c.group, floeGeo, floeMat, floes, false);
-  const boulder = boulderGeometry();
   const rocks: THREE.Matrix4[] = [];
   MASSIF_LAKES.forEach((l, li) => {
     for (let i = 0; i < l.poly.length * 4; i++) {
@@ -449,7 +414,7 @@ function buildLakes(c: Ctx): void {
       if (s > 1.3 && d > 1) c.collision.addCircle(x, z, s * 0.85, GROUND);
     }
   });
-  addInstanced(c.group, boulder, c.mats.needle, rocks, true);
+  addInstanced(c.group, alpinePlants().rock, alpinePlants().rockMat, rocks, true);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -459,7 +424,7 @@ function buildLakes(c: Ctx): void {
 function buildStreams(c: Ctx): { water: THREE.MeshStandardMaterial; spray: THREE.Points; update(t: number): void } {
   const water = c.mats.stream;
   const white = new THREE.Color(0xf4fbff);
-  const deep = new THREE.Color(0x7fb8c8);
+  const deep = new THREE.Color(0x6f8f88);
   const tmp = new THREE.Color();
   const falls: number[] = [];
   STREAMS.forEach((s, si) => {
@@ -1379,7 +1344,7 @@ function buildPlaces(c: Ctx): void {
 //  Całość: strumieniowanie
 // ─────────────────────────────────────────────────────────────────────────────
 
-interface Chunk { key: number; i: number; j: number; lod: number; group: THREE.Group }
+interface Chunk { key: number; i: number; j: number; lod: number; group: THREE.Group; wood?: Wood }
 
 export interface Massif {
   group: THREE.Group;
@@ -1411,7 +1376,7 @@ export function buildMassif(collision: CollisionWorld): Massif {
 
   const hole = { value: new THREE.Vector4(0, 0, 0, 0) };
   const push = { value: 0 };
-  const groundMat = rockMaterial(grain, null, null, 'near');
+  const groundMat = mottleGround(rockMaterial(grain, null, null, 'near'));
   const farMat = rockMaterial(grain, hole, push, 'far');
   const crestMat = rockMaterial(grain, null, push, 'crest');
 
@@ -1440,18 +1405,19 @@ export function buildMassif(collision: CollisionWorld): Massif {
 
   // ── roślinność ──
   const plants: Record<string, Plants> = {
-    beech: { geo: beechGeometry(), far: simpleTree(0x546428, 2.6, 6), solid: 0.34, cast: true },
-    spruce: { geo: spruceGeometry(), far: simpleTree(0x2a3f2e, 2.1, 8), solid: 0.28, cast: true },
-    pine: { geo: stonePineGeometry(), far: simpleTree(0x254336, 2.4, 6), solid: 0.42, cast: true },
-    dwarf: { geo: dwarfPineGeometry(), far: null, solid: 0.6, cast: true },
-    grass: { geo: grassGeometry(), far: null, solid: 0, cast: false },
-    boulder: { geo: boulderGeometry(), far: null, solid: 0.8, cast: true },
+    beech: { geo: null, solid: 0.34, cast: true },
+    spruce: { geo: null, solid: 0.28, cast: true },
+    pine: { geo: null, solid: 0.42, cast: true },
+    dwarf: { geo: alpinePlants().dwarf, mat: alpinePlants().dwarfMat, solid: 0.6, cast: true },
+    grass: { geo: grassGeometry(), solid: 0, cast: false },
+    boulder: { geo: alpinePlants().rock, mat: alpinePlants().rockMat, solid: 0.8, cast: true },
   };
   const solidDone = new Set<number>();
   const zielone = MASSIF_LAKES[0];
 
   function vegetation(ch: Chunk): void {
     const lists: Record<string, THREE.Matrix4[]> = { beech: [], spruce: [], pine: [], dwarf: [], grass: [], boulder: [] };
+    const trees: TreeItem[] = [];
     const near = ch.lod === 0;
     const spacing = 11;
     const n = Math.floor(TILE_M / spacing);
@@ -1487,7 +1453,7 @@ export function buildMassif(collision: CollisionWorld): Massif {
         else if (edge < 1500) kind = r < 0.6 ? 'dwarf' : r < 0.66 ? 'boulder' : r < 0.82 ? 'grass' : null;
         else if (edge < 1720) kind = r < 0.3 ? 'grass' : r < 0.38 ? 'boulder' : r < 0.43 ? 'dwarf' : null;
         else if (r < 0.08) { kind = 'boulder'; scale = 0.5 + hash2(gx, gz + 3) * 1.2; }
-        if (!kind || (!near && !plants[kind].far)) continue;
+        if (!kind || (!near && plants[kind].geo)) continue;
         if (queryRoadLine(x, z) && lineHit.d < 8) continue;
         if (queryTrailLine(x, z) && lineHit.d < (kind === 'grass' ? 2.6 : 5)) continue;
         if (queryStream(x, z, 8) && streamHit.d < 5) continue;
@@ -1498,7 +1464,8 @@ export function buildMassif(collision: CollisionWorld): Massif {
         const along = ((x - CABLE_A.x) * (CABLE_B.x - CABLE_A.x) + (z - CABLE_A.z) * (CABLE_B.z - CABLE_A.z)) / ((CABLE_B.x - CABLE_A.x) ** 2 + (CABLE_B.z - CABLE_A.z) ** 2);
         if (along > 0 && along < 1 && Math.hypot(x - lerp(CABLE_A.x, CABLE_B.x, along), z - lerp(CABLE_A.z, CABLE_B.z, along)) < 11) continue;
         const sink = kind === 'boulder' ? 0.15 : kind === 'grass' ? 0.04 : 0.35;
-        lists[kind].push(matrixAt(x, y - sink * scale, z, r * 40, scale, scale * (0.85 + hash2(gx + 3, gz + 9) * 0.35)));
+        if (!plants[kind].geo) trees.push({ x, y: y - Math.min(0.5, slope * 0.35), z, s: scale * (kind === 'beech' ? 1.05 : 1), kind: kind === 'pine' ? 'sosna' : kind === 'spruce' ? 'swierk' : r < 0.42 ? 'lipa' : 'dab' });
+        else lists[kind].push(matrixAt(x, y - sink * scale, z, r * 40, scale, scale * (0.85 + hash2(gx + 3, gz + 9) * 0.35)));
         if (addSolid && plants[kind].solid > 0 && (kind !== 'boulder' || scale > 0.9)) collision.addCircle(x, z, plants[kind].solid * scale, GROUND);
       }
     }
@@ -1506,14 +1473,18 @@ export function buildMassif(collision: CollisionWorld): Massif {
     for (const [name, list] of Object.entries(lists)) {
       if (!list.length) continue;
       const p = plants[name];
-      const im = new THREE.InstancedMesh(near ? p.geo : p.far!, mats.needle, list.length);
+      const im = new THREE.InstancedMesh(p.geo!, p.mat ?? mats.needle, list.length);
       list.forEach((m, i) => im.setMatrixAt(i, m));
       im.computeBoundingSphere();
-      im.castShadow = near && p.cast;
+      im.castShadow = p.cast;
       im.receiveShadow = true;
       im.matrixAutoUpdate = false;
       if (im.castShadow) cullInstances(im, { shadowOnly: true });
       ch.group.add(im);
+    }
+    if (trees.length) {
+      ch.wood = treeKit().wood(trees, { mountain: true, clumpEvery: near ? 2.6 : 1.5 });
+      ch.group.add(ch.wood.group);
     }
   }
 
@@ -1523,6 +1494,7 @@ export function buildMassif(collision: CollisionWorld): Massif {
   let pending: Chunk[] = [];
 
   const dispose = (ch: Chunk): void => {
+    ch.wood?.dispose();
     ch.group.removeFromParent();
     ch.group.traverse((o) => {
       if (o instanceof THREE.InstancedMesh) o.dispose();

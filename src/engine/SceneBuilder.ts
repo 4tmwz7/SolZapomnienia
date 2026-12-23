@@ -80,6 +80,8 @@ import { buildHighwayZone, getHighwayZoneHeight } from './HighwayZoneBuilder';
 import { buildMountainZone, getMountainZoneHeight } from './MountainZoneBuilder';
 import { buildCapitalWorld } from './CapitalWorldBuilder';
 import { buildWildlands } from './WildlandsBuilder';
+import { treeKit, type TreeItem } from './landTrees';
+import { hash2 } from './wildTerrain';
 import { buildMassif, type Massif } from './MassifBuilder';
 import {
   ATMOSPHERE,
@@ -2497,9 +2499,15 @@ function terrainVertexColor(s: TerrainSample, x: number, z: number, slope: numbe
   const crest = damCrest(s, h);
   if (crest > 0) out.lerp(hexed(_tcA, 0x8b887d).lerp(hexed(_tcB, 0x716e65), n2), crest * 0.85);
 
-  // góry na skraju świata: goła, zimna skała od ~14 m w górę
-  const alp = smoothstep(13, 34, h);
-  if (alp > 0) out.lerp(hexed(_tcA, 0x5d625f).lerp(hexed(_tcB, 0x84857c), n1 * 0.7 + n2 * 0.3), alp * 0.85);
+  // góry wokół doliny: hala i ściółka na stokach, goła skała tylko na stromiznach i szczytach
+  const alp = smoothstep(13, 30, h);
+  if (alp > 0) {
+    const n3 = noise2(x * 0.017 + 3.3, z * 0.017 - 8.1, 9);
+    hexed(_tcA, 0x545f3a).lerp(hexed(_tcB, 0x7d8150), smoothstep(0.35, 0.75, n3)).lerp(hexed(_tcC, 0x6e6440), smoothstep(0.6, 0.9, n1) * 0.4);
+    out.lerp(_tcA, alp * 0.9);
+    const bare = alpineRock(h, slope, n1, n2);
+    if (bare > 0) out.lerp(hexed(_tcA, 0x6a6c66).lerp(hexed(_tcB, 0x96948a), n1 * 0.6 + n2 * 0.4), bare);
+  }
 
   // wilgotne strefy zalewowe (ślady wysokiej / średniej / niskiej wody)
   for (const wl of [4.8, 2.3, 0.2]) {
@@ -2512,6 +2520,11 @@ function terrainVertexColor(s: TerrainSample, x: number, z: number, slope: numbe
   out.r *= k;
   out.g *= k;
   out.b *= k;
+}
+
+/** Udział gołej skały na stokach gór wokół doliny. */
+function alpineRock(h: number, slope: number, n1: number, n2: number): number {
+  return smoothstep(13, 30, h) * Math.max(smoothstep(1.05, 1.6, slope + (n2 - 0.5) * 0.3 + (n1 - 0.5) * 0.35), smoothstep(84, 116, h + (n1 - 0.5) * 34) * 0.85);
 }
 
 /** Udział betonowej nawierzchni korony zapory w punkcie. */
@@ -2551,11 +2564,12 @@ function terrainSplat(s: TerrainSample, x: number, z: number, slope: number, out
     grass *= 1 - k * 0.85;
   }
   const hard = Math.max(s.roadBlend, s.railBlend, s.causewayBlend * (1 - smoothstep(0.1, 0.5, inf.las_utopionych ?? 0)), s.dykeBlend);
-  const steep = Math.max(smoothstep(0.55, 1.1, slope), smoothstep(15, 38, h) * 0.8);
+  const steep = Math.max(smoothstep(0.55, 1.1, slope) * (1 - smoothstep(13, 30, h)), alpineRock(h, slope, n1, n2));
+  grass = Math.max(grass, smoothstep(13, 30, h) * 0.9);
   let wet = 0;
   for (const wl of [4.8, 2.3, 0.2]) wet = Math.max(wet, 1 - smoothstep(0.1, 0.75, Math.abs(h - wl)));
   grass *= (1 - smoothstep(0.15, 0.75, hard)) * (1 - smoothstep(0.25, 0.85, s.trailBlend) * 0.85) * (1 - steep) * (1 - wet * 0.65) * (1 - s.flatBlend * 0.45) * smoothstep(0.25, 0.8, h);
-  gravel += hard * 1.3 + steep * 0.9 + s.flatBlend * 0.25;
+  gravel += hard * 1.3 + steep * (h > 20 ? 0.45 : 0.9) + s.flatBlend * 0.25;
   mud += s.trailBlend * 0.6 + wet * 0.6;
   return out.set(grass * (0.7 + n1 * 0.6), mud, gravel, salt);
 }
@@ -10070,6 +10084,31 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       grow(x, z, sm);
       made++;
     }
+    // zwarte lasy na stokach otoczenia: sylwetki ze wspólnego zestawu, kafle po 280 m
+    const slopes = new Map<string, TreeItem[]>();
+    const SLOPE_STEP = 9.5;
+    for (let gx = -1385; gx < 1385; gx += SLOPE_STEP) {
+      for (let gz = -1385; gz < 1385; gz += SLOPE_STEP) {
+        if (Math.max(Math.abs(gx), Math.abs(gz)) < 700) continue;
+        const h1 = hash2(gx | 0, gz | 0, 811), h2 = hash2(gz | 0, gx | 0, 812);
+        const x = gx + h1 * SLOPE_STEP, z = gz + h2 * SLOPE_STEP;
+        // rzut okiem na las, zanim policzy się teren
+        const stand = wood(x, z);
+        if (stand < 0.4 - h1 * 0.1) continue;
+        const y = getTerrainHeight(x, z);
+        if (y < 9 || y > 92 + h2 * 16) continue;
+        const slope = Math.hypot(getTerrainHeight(x + 3, z) - y, getTerrainHeight(x, z + 3) - y) / 3;
+        if (slope > 1.25 + h1 * 0.2 || !isClearArea(x, z, 5) || hitsCollider(x, z, 3)) continue;
+        if (!spaced(x, z, 17)) continue;
+        const sm = sampleTerrain(x, z);
+        if (sm.pathBlend > 0.06 || sm.flatBlend > 0.2) continue;
+        const key = `${Math.floor(x / 280)}:${Math.floor(z / 280)}`;
+        const kind = y > 48 || stand > 0.6 ? (h1 < 0.86 ? 'swierk' : 'sosna') : h1 < 0.42 ? 'swierk' : h1 < 0.66 ? 'sosna' : h1 < 0.82 ? 'brzoza' : 'dab';
+        (slopes.get(key) ?? slopes.set(key, []).get(key)!).push({ x, y, z, s: (0.75 + h2 * 0.5) * (y > 70 ? 0.75 : 1), kind });
+        collision.addCircle(x, z, 0.3, GROUND);
+      }
+    }
+    for (const items of slopes.values()) root.add(treeKit().wood(items, { mountain: true }).group);
     // stoki za granicą mapy: widać je tylko z daleka
     for (let i = 0; i < 6800; i++) {
       const side = Math.floor(rnd() * 4);
@@ -10707,6 +10746,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
   root.add(capitalWorld.group);
   const wildlands = buildWildlands(collision);
   root.add(wildlands.group);
+  root.add(treeKit().near);
   const massif = buildMassif(collision);
   root.add(massif.group);
 
@@ -10945,6 +10985,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     highwayZone.update(t);
     mountainZone.update(t);
     capitalWorld.update(t, p.playerX, p.playerZ);
+    treeKit().roam(p.playerX, p.playerZ);
     wildlands.update(t, p.playerX, p.playerZ);
 
     // lustrzane miasto: latarnie powoli wznoszą się i opadają, tafla nieba faluje

@@ -726,3 +726,11 @@ export function massifBlocks(ax: number, az: number, bx: number, bz: number): bo
   if (queryRoadLine(px, pz) && lineHit.d < ROAD_HALF + 1) return false;
   return true;
 }
+
+/** Miejsce na runo i trawę: 0 poza masywem, −1 na drodze, szlaku, w wodzie i na placach, 1 las, 2 hala. */
+export function massifCover(x: number, z: number, y: number): number {
+  if (!inMassif(x, z)) return 0;
+  if ((queryRoadLine(x, z) && lineHit.d < 4.6) || (queryTrailLine(x, z) && lineHit.d < 1.4) || (queryStream(x, z, 8) && streamHit.d < 4.4) || lakeAt(x, z, 1.5)) return -1;
+  if (y > 1620 || PADS.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 1)) return -1;
+  return y > 1240 ? 2 : y > 60 ? 1 : 2;
+}

@@ -5,6 +5,7 @@
  */
 
 import * as THREE from 'three';
+import { weatherMaterial } from './weathering';
 import { WILD_DAM, WILD_FORESTS, WILD_PLACES, WILD_PONDS } from '../data/wildlands';
 import { GROUND, type CollisionWorld, type LiveBox, type Shape } from './Collision';
 import { applyAtmosphere } from './Shaders';
@@ -114,7 +115,7 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     materials.push(m);
     return m;
   };
-  const solid = std({});
+  const solid = weatherMaterial(std({}));
   const glow = applyAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }));
   materials.push(glow);
   const pool = std({ roughness: 0.15, metalness: 0.3 });
@@ -178,7 +179,11 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     const root = new THREE.Group();
     root.name = `wild-${p.id}`;
     const kit = new Kit(collision, shapes);
-    const ctx = { kit, p, group: root, solid, spin, signs };
+    const plant = (x: number, z: number, s: number, kind: TreeKind): void => {
+      addTree(x, z, s, kind);
+      kit.round_block(x, z, 0.32 * s);
+    };
+    const ctx = { kit, p, group: root, solid, spin, signs, plant };
     PLACE_BUILDERS[p.kind](ctx);
     placeMarkers(ctx);
     root.add(kit.finish(mats));

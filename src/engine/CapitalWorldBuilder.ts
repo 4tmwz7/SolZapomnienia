@@ -14,6 +14,9 @@
  */
 
 import * as THREE from 'three';
+import { makeShrub } from './SceneBuilder';
+import { makeTwigs } from './ProceduralTextures';
+import { leafMaterial, treeKit, type TreeItem, type Wood } from './landTrees';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GROUND, type CollisionWorld, type LiveBox, type Shape } from './Collision';
 import { applyAtmosphere } from './Shaders';
@@ -886,21 +889,8 @@ const CAR_SHAPES: Record<string, { body: number[][]; glass: number[][]; w: numbe
   },
 };
 
-function treeGeometries(): Record<'pine' | 'birch' | 'oak' | 'bush', THREE.BufferGeometry> {
-  const trunk = (r: number, h: number, hex: number): THREE.BufferGeometry => paint(new THREE.CylinderGeometry(r * 0.6, r, h, 5, 1, true).translate(0, h / 2, 0), hex);
-  const crown = (r: number, x: number, y: number, z: number, sy: number, hex: number): THREE.BufferGeometry =>
-    paint(new THREE.IcosahedronGeometry(r, 0).scale(1, sy, 1).translate(x, y, z), hex);
-  return {
-    pine: merged([
-      trunk(0.26, 3, 0x5a4030),
-      paint(new THREE.ConeGeometry(2.2, 4.6, 6, 1, true).translate(0, 4.4, 0), 0x2b3d29),
-      paint(new THREE.ConeGeometry(1.5, 3.8, 6, 1, true).translate(0, 6.9, 0), 0x36492f),
-    ]),
-    birch: merged([trunk(0.2, 5.4, 0xd9d6ca), crown(1.7, 0, 6, 0, 1.45, 0x6f8a3c), crown(1.1, 0.7, 4.8, 0.4, 1.1, 0x5f7a34)]),
-    oak: merged([trunk(0.34, 3.4, 0x4e3a2a), crown(2.5, 0, 5, 0, 0.9, 0x3f5c2c), crown(1.7, 1.5, 4.2, 0.5, 0.9, 0x4a6a30), crown(1.6, -1.3, 4.4, -0.7, 0.9, 0x37522a)]),
-    bush: merged([crown(0.9, 0, 0.5, 0, 0.75, 0x3d5530), crown(0.6, 0.7, 0.35, 0.3, 0.8, 0x4b6536)]),
-  };
-}
+/** Krzew z kart liści, w wymiarach dawnej bryłki (ok. 1,8 m szerokości). */
+const bushGeometry = (): THREE.BufferGeometry => makeShrub(303).scale(1.9, 1.25, 1.9);
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Materiały, tekstury, zestawy instancji
@@ -951,7 +941,7 @@ function windowTextures(): { map: THREE.CanvasTexture; glow: THREE.CanvasTexture
   return { map, glow };
 }
 
-interface Kind { geo: THREE.BufferGeometry; mat: THREE.Material; cast: boolean; near?: boolean }
+interface Kind { geo: THREE.BufferGeometry; mat: THREE.Material; cast: boolean }
 
 /** Drobnica, której z dalszego pierścienia chunków i tak nie widać. */
 const DETAIL_KINDS = new Set(['deco', 'crystal', 'bush', 'plot']);
@@ -1012,7 +1002,8 @@ function makeAssets() {
   };
 
   const prefabs = buildingPrefabs();
-  const trees = treeGeometries();
+  const foliage = leafMaterial(track(makeTwigs()), 0.1, { value: new THREE.Vector2(0, 260) });
+  materials.push(foliage);
   const unit = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
     g.computeBoundingSphere();
     return g;
@@ -1027,10 +1018,7 @@ function makeAssets() {
     gable: { geo: unit(gable()), mat: plain, cast: true },
     crystal: { geo: unit(new THREE.OctahedronGeometry(0.5, 0).translate(0, 0.35, 0)), mat: salt, cast: false },
     rock: { geo: unit(new THREE.DodecahedronGeometry(1, 0)), mat: plain, cast: false },
-    pine: { geo: trees.pine, mat: tinted, cast: true, near: true },
-    birch: { geo: trees.birch, mat: tinted, cast: true, near: true },
-    oak: { geo: trees.oak, mat: tinted, cast: true, near: true },
-    bush: { geo: trees.bush, mat: tinted, cast: false },
+    bush: { geo: unit(bushGeometry()), mat: foliage, cast: false },
     plot: { geo: unit(picketFence()), mat: tinted, cast: false },
     studnia: { geo: unit(wellGeometry()), mat: tinted, cast: true },
     car: { geo: carGeometry(CAR_SHAPES.mercedes_w123.body, CAR_SHAPES.mercedes_w123.glass, 1.68, 0xffffff, 1.4), mat: carPaint, cast: true },
@@ -1096,7 +1084,7 @@ interface Chunk {
   /** geometrie należące tylko do tego chunku */
   own: THREE.BufferGeometry[];
   instanced: THREE.InstancedMesh[];
-  nearCasters: THREE.InstancedMesh[];
+  wood: Wood | null;
   /** drobnica i szyldy chowane poza sąsiedztwem 3 × 3 */
   details: THREE.Object3D[];
   walkers: Walker[];
@@ -1176,6 +1164,7 @@ class ChunkBuilder {
   private readonly wet = new Surface();
   private readonly lamps: number[] = [];
   private readonly glints: number[] = [];
+  private readonly trees: TreeItem[] = [];
   private readonly rnd: () => number;
   private readonly x0: number;
   private readonly z0: number;
@@ -1191,7 +1180,7 @@ class ChunkBuilder {
     this.rnd = makeRng(Math.floor(hash2(cx, cz, 5) * 4294967296));
     const group = new THREE.Group();
     group.name = `capital-chunk-${cx}:${cz}`;
-    this.chunk = { cx, cz, group, boxes: [], own: [], instanced: [], nearCasters: [], details: [], walkers: [], people: null };
+    this.chunk = { cx, cz, group, boxes: [], own: [], instanced: [], wood: null, details: [], walkers: [], people: null };
 
     const reserve = (x: number, z: number, r: number): void => {
       if (x + r > this.x0 - 60 && x - r < this.x1 + 60 && z + r > this.z0 - 60 && z - r < this.z1 + 60) this.reserved.push({ x, z, r });
@@ -1270,8 +1259,7 @@ class ChunkBuilder {
   }
 
   private tree(kind: 'pine' | 'birch' | 'oak', x: number, y: number, z: number, s: number): void {
-    const shade = 0.82 + this.rnd() * 0.18;
-    this.put(kind, x, y - 0.2, z, s, s * (0.85 + this.rnd() * 0.35), s, new THREE.Color(shade, shade, shade).getHex(), this.rnd() * 6.283);
+    this.trees.push({ x, y, z, s: s * 0.95, kind: kind === 'pine' ? 'sosna' : kind === 'birch' ? 'brzoza' : this.rnd() < 0.6 ? 'lipa' : 'dab' });
     this.solid(x, z, 0.55 * s, 0.55 * s);
   }
 
@@ -1552,12 +1540,14 @@ class ChunkBuilder {
     const birchy = plan.style === 'industry';
     const kinds: Array<'oak' | 'birch' | 'pine'> = birchy ? ['birch', 'pine'] : plan.style === 'green' ? ['oak', 'birch', 'pine'] : ['oak', 'birch', 'oak'];
     // poza zabudową (kliny zieleni) rosną zagajniki
-    const count = plan.style === 'green' ? (hash2(bx0, bz0, 71) < 0.55 ? 70 : 8) : plan.style === 'park' ? 0 : plan.trees;
+    const count = plan.style === 'green' ? (hash2(bx0, bz0, 71) < 0.55 ? 90 : 14) : plan.style === 'park' ? 0 : Math.round(plan.trees * 1.7);
+    // na osiedlach drzewa stoją w ogródkach, a nie w zagajnikach
+    const herd = plan.style === 'suburb' || plan.style === 'allotments' ? 2 : 5;
     let cx = 0;
     let cz = 0;
     for (let i = 0; i < count; i++) {
       // kępami po kilka drzew
-      if (i % 5 === 0) {
+      if (i % herd === 0) {
         cx = bx0 + 6 + this.rnd() * 238;
         cz = bz0 + 6 + this.rnd() * 238;
       }
@@ -1898,7 +1888,7 @@ class ChunkBuilder {
       // od frontu zostaje dojście
       if (pz > z + 3 && Math.abs(px - x) < 4) continue;
       const s = 0.6 + this.rnd() * 1.1;
-      this.put('bush', px, rawHeight(px, pz), pz, s, s * (0.7 + this.rnd()), s, 0xffffff, a);
+      this.put('bush', px, rawHeight(px, pz), pz, s, s * (0.7 + this.rnd()), s, a % 0.4 < 0.2 ? 0xb4c884 : 0xccb876, a);
     }
     for (const [dx, dz] of [[-6, -5], [5.5, -6], [-7, 2]] as const) this.tree('birch', x + dx, rawHeight(x + dx, z + dz), z + dz, 0.9);
     this.saltCluster(x - 4.6, y, z + 3.6, 0.8);
@@ -2340,8 +2330,11 @@ class ChunkBuilder {
       im.matrixAutoUpdate = false;
       chunk.group.add(im);
       chunk.instanced.push(im);
-      if (kind.near) chunk.nearCasters.push(im);
       if (DETAIL_KINDS.has(name)) chunk.details.push(im);
+    }
+    if (this.trees.length) {
+      chunk.wood = treeKit().wood(this.trees);
+      chunk.group.add(chunk.wood.group);
     }
     if (chunk.walkers.length) {
       const crowd = createCrowd(chunk.walkers.length);
@@ -2481,7 +2474,7 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
     for (const y of [92, 108]) parts.push(paint(new THREE.CylinderGeometry(3, 3, 0.8, 12).rotateX(Math.PI / 2).translate(0, y, 2.6), 0xe6e2d5));
     const geo = merged(parts);
     fixedGeos.push(geo);
-    mast.add(new THREE.Mesh(geo, assets.kinds.pine.mat));
+    mast.add(new THREE.Mesh(geo, assets.kinds.plot.mat));
     const beaconGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, MAST.h + 1, 0, 0, 70, 0], 3));
     fixedGeos.push(beaconGeo);
     mast.add(new THREE.Points(beaconGeo, assets.beaconPoints));
@@ -2509,6 +2502,7 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
   const drop = (chunk: Chunk): void => {
     group.remove(chunk.group);
     chunk.people?.dispose();
+    chunk.wood?.dispose();
     for (const im of chunk.instanced) im.dispose();
     for (const g of chunk.own) g.dispose();
     chunk.group.clear();
@@ -2522,7 +2516,6 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
   };
 
   const setNear = (chunk: Chunk, near: boolean): void => {
-    for (const im of chunk.nearCasters) im.castShadow = near;
     for (const o of chunk.details) o.visible = near;
   };
 

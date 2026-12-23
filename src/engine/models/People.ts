@@ -22,6 +22,7 @@ import {
   type V3,
   type VertexTintFn,
 } from './MeshKit';
+import { buildHead } from './Head';
 
 // ── Indeksy kości szkieletu (14 kości) ───────────────────────────────────────
 const B_BODY = 0;
@@ -321,13 +322,12 @@ function makeFaceTint(age: 'young' | 'middle' | 'older', fem: boolean, stubble: 
   return (p, n, base, out) => {
     let k = 0.94 + 0.08 * Math.max(-0.5, n.y);
     // miękkie przyciemnienie oczodołów
-    const dEyeL = Math.hypot((p.x - 0.029) / 0.022, (p.y - 1.648) / 0.015);
-    const dEyeR = Math.hypot((p.x + 0.029) / 0.022, (p.y - 1.648) / 0.015);
+    const dEyeL = Math.hypot((p.x - 0.031) / 0.021, (p.y - 1.6475) / 0.015);
+    const dEyeR = Math.hypot((p.x + 0.031) / 0.021, (p.y - 1.6475) / 0.015);
     const eyeSocket = p.z > 0.055 ? Math.max(0, 1 - Math.min(dEyeL, dEyeR)) : 0;
     k -= eyeSocket * (0.11 + 0.06 * ageK);
     // cień pod brodą i skrzydełkami nosa
     if (p.y < 1.560 && n.y < -0.15) k -= 0.11;
-    if (p.y > 1.598 && p.y < 1.614 && Math.abs(p.x) < 0.022 && p.z > 0.075) k -= 0.07;
     // zmarszczki nosowo-wargowe i cienie pod policzkami u starszych
     if (ageK > 0.4 && p.z > 0.055 && p.y > 1.580 && p.y < 1.622) {
       const nlDist = Math.abs(Math.abs(p.x) - (0.018 + (1.622 - p.y) * 0.45));
@@ -365,7 +365,6 @@ function buildSculptedHead(
 ): void {
   const fem = !!spec.female;
   const rng = mulberry32(seed + 31);
-  const faceFullness = (rng() - 0.5) * 0.12 + (spec.build === 'broad' ? 0.08 : spec.build === 'slim' ? -0.06 : 0);
   const headSkin = singleBone(B_HEAD);
   const neckSkin = blendTwoBones(B_TORSO, B_HEAD, 1.45, 1.54);
   const faceTint = makeFaceTint(age, fem, !!spec.stubble && !fem, seed);
@@ -389,294 +388,13 @@ function buildSculptedHead(
   }
   acc.loftClosed(neckRings, shadeHex(skinHex, 0.94), { skin: neckSkin, tint: faceTint });
 
-  // Rzeźbiona głowa (14 pierścieni × 24 kolumny — zaokrąglona żuchwa, miękkie policzki, 4+ warianty płci/wieku)
-  const hSeg = 24;
-  const wK = (fem ? 0.96 : 1.01) * (1 + faceFullness);
-  const jawK = fem ? 0.94 : age === 'older' ? 1.00 : 1.05;
-  const cheekK = fem ? 1.00 : 1.0 + faceFullness * 0.30;
-  const browProm = fem ? 0.002 : age === 'older' ? 0.007 : 0.005;
-  // [y, halfW, depthFront, depthBack, zCenter]
-  const headProf: Array<[number, number, number, number, number]> = [
-    [1.536, 0.032 * jawK, 0.046, 0.026, 0.024], // zaokrąglony spód podbródka
-    [1.549, 0.048 * jawK, 0.074, 0.050, 0.015], // podbródek (miękki, bez szpica!)
-    [1.566, 0.060 * jawK, 0.086, 0.068, 0.009], // linia żuchwy
-    [1.584, 0.067 * wK, 0.090, 0.080, 0.005], // dolna warga / kąty żuchwy
-    [1.596, 0.070 * wK, 0.091, 0.085, 0.003], // szpara ust / górna warga
-    [1.610, 0.072 * cheekK, 0.091, 0.089, 0.002], // podstawa nosa / policzki
-    [1.628, 0.074 * cheekK, 0.091, 0.093, 0.001], // kości policzkowe
-    [1.644, 0.075 * wK, 0.088, 0.095, 0.000], // dolny brzeg oczodołów
-    [1.654, 0.075 * wK, 0.086, 0.096, -0.002], // środek oczu (oczodoły lekko wklęsłe)
-    [1.674, 0.076 * wK, 0.092, 0.097, -0.003], // łuki brwiowe
-    [1.702, 0.075 * wK, 0.089, 0.096, -0.005], // czoło
-    [1.730, 0.066 * wK, 0.078, 0.086, -0.006], // góra czaszki
-    [1.752, 0.044 * wK, 0.052, 0.058, -0.007], // sklepienie
-    [1.764, 0.008, 0.010, 0.010, -0.007], // czubek
-  ];
-
-  const headRings: V3[][] = [];
-  for (let i = 0; i < headProf.length; i++) {
-    const [y, hw, df, db, zc] = headProf[i];
-    const ring: V3[] = [];
-    for (let j = 0; j < hSeg; j++) {
-      const a = (j / hSeg) * TWO_PI; // a=0 to +Z
-      const sa = Math.sin(a);
-      const ca = Math.cos(a);
-      let x = sa * hw;
-      let z = zc + (ca >= 0 ? ca * df : ca * db);
-
-      // delikatne zaokrąglenie podbródka (bez ostrego zwężania!)
-      if (i <= 1 && ca > 0.5) {
-        x *= fem ? 0.94 : 0.98;
-        z += 0.003;
-      }
-      // kąty żuchwy (mocniejsze u mężczyzn, miękkie u kobiet)
-      if (i === 2 && Math.abs(sa) > 0.45 && ca > -0.35 && ca < 0.55) {
-        x *= fem ? 0.96 : 1.05;
-      }
-      // delikatne uwypuklenie policzków (miękkie, nie kanciaste)
-      if (i === 6 && ca > 0.35 && Math.abs(sa) > 0.36 && Math.abs(sa) < 0.80) {
-        x *= fem ? 1.02 : 1.015;
-        z += fem ? 0.004 : 0.0025;
-      }
-      // oczodoły: subtelne wklęśnięcia pod łukiem brwiowym
-      if ((i === 7 || i === 8) && ca > 0.72) {
-        const eyeBell = Math.exp(-Math.pow((Math.abs(sa) - 0.36) / 0.21, 2));
-        z -= eyeBell * (i === 8 ? 0.009 : 0.005);
-      }
-      // łuk brwiowy
-      if (i === 9 && ca > 0.75) {
-        z += browProm * Math.exp(-Math.pow(sa / 0.58, 2));
-      }
-      // miękkie wysunięcie strefy ust
-      if ((i === 3 || i === 4) && ca > 0.84) {
-        z += Math.exp(-Math.pow(sa / 0.26, 2)) * 0.0035;
-      }
-      // nasada nosa między oczami
-      if ((i === 6 || i === 7 || i === 8) && ca > 0.90) {
-        z += Math.exp(-Math.pow(sa / 0.14, 2)) * (i === 6 ? 0.011 : i === 7 ? 0.008 : 0.004);
-      }
-      ring.push([x, y, z]);
-    }
-    headRings.push(ring);
-  }
-  acc.loftClosed(headRings, skinHex, { capStart: true, capEnd: true, skin: headSkin, tint: faceTint });
-
-  // Rzeźbiony nos (ROSNĄCE Y = zewnętrzne normalne!): podstawa, czubek, skrzydełka i grzbiet
-  acc.skin = headSkin;
-  acc.tint = faceTint;
-  const noseW = fem ? 0.86 : 1.04 + faceFullness * 0.35;
-  const noseLen = fem ? 0.94 : 1.04;
-  const noseRings: V3[][] = [
-    [
-      [0, 1.608, 0.102 * noseLen],
-      [0.0095 * noseW, 1.609, 0.096],
-      [0.0125 * noseW, 1.610, 0.087],
-      [0, 1.609, 0.081],
-      [-0.0125 * noseW, 1.610, 0.087],
-      [-0.0095 * noseW, 1.609, 0.096],
-    ],
-    [
-      [0, 1.617, 0.109 * noseLen],
-      [0.0105 * noseW, 1.617, 0.100],
-      [0.0135 * noseW, 1.617, 0.089],
-      [0, 1.616, 0.082],
-      [-0.0135 * noseW, 1.617, 0.089],
-      [-0.0105 * noseW, 1.617, 0.100],
-    ],
-    [
-      [0, 1.636, 0.102 * noseLen],
-      [0.007 * noseW, 1.636, 0.095],
-      [0.0095 * noseW, 1.636, 0.087],
-      [0, 1.635, 0.081],
-      [-0.0095 * noseW, 1.636, 0.087],
-      [-0.007 * noseW, 1.636, 0.095],
-    ],
-    [
-      [0, 1.655, 0.093],
-      [0.006 * noseW, 1.655, 0.089],
-      [0.008 * noseW, 1.655, 0.084],
-      [0, 1.654, 0.079],
-      [-0.008 * noseW, 1.655, 0.084],
-      [-0.006 * noseW, 1.655, 0.089],
-    ],
-  ];
-  acc.loftClosed(noseRings, shadeHex(skinHex, 0.98), { capStart: true, capEnd: true, skin: headSkin, tint: faceTint });
-  // Skrzydełka nosa
-  for (const s of [-1, 1]) {
-    acc.ball(0.0065 * noseW, shadeHex(skinHex, 0.94), s * 0.0102 * noseW, 1.614, 0.095, 1.0, 0.80, 1.12, 0, 0, 0, 7, 5);
-  }
-
-  // Gładkie, naturalne usta (jednolita górna i dolna warga — bez podwójnego wybrzuszenia imitującego wąsik!)
-  const lipUpper = mixHex(skinHex, fem ? 0xa34b48 : 0x855046, fem ? 0.48 : 0.28);
-  const lipLower = mixHex(skinHex, fem ? 0xb05652 : 0x915a4f, fem ? 0.44 : 0.25);
-  const lipLine = mixHex(skinHex, 0x4c2824, fem ? 0.52 : 0.46);
-  const lipW = fem ? 0.019 : 0.022;
-  acc.tint = null;
-  // Górna warga: płynny, pojedynczy łuk dopasowany do krzywizny twarzy
-  acc.ball(0.015, lipUpper, 0, 1.5905, 0.0912, fem ? 1.48 : 1.58, 0.24, 0.42, -0.08, 0, 0, 10, 6);
-  // Delikatna linia styku warg
-  acc.ball(0.015, lipLine, 0, 1.5872, 0.0920, fem ? 1.44 : 1.54, 0.09, 0.34, 0, 0, 0, 8, 4);
-  // Pełniejsza dolna warga
-  acc.ball(0.014, lipLower, 0, 1.5835, 0.0910, fem ? 1.32 : 1.44, 0.30, 0.44, 0.08, 0, 0, 10, 6);
-
-  // Spokojne, naturalne oczy: przygaszone białko, większa tęczówka, górna powieka przykrywa ~1/4 tęczówki, dolna jej dotyka
-  const irisColors = [0x3b4d5c, 0x4b3b2a, 0x3b4d3c, 0x2c323a, 0x5c422c];
-  const irisCol = irisColors[seed % irisColors.length];
-  for (const s of [-1, 1]) {
-    const ex = s * 0.0285;
-    const ey = 1.648;
-    // twardówka (przygaszona ciepła biel, spokojna migdałowa szpara)
-    acc.ball(0.0108, 0xc2bbb0, ex, ey, 0.0795, 1.12, 0.56, 0.60, 0, s * 0.16, 0, 10, 7);
-    // wyraźna, większa tęczówka (y = 1.6421..1.6539) i źrenica — zero białka nad i pod tęczówką!
-    acc.ball(0.0066, irisCol, ex, ey, 0.0842, 0.96, 0.90, 0.36, 0, s * 0.16, 0, 8, 6);
-    acc.ball(0.0033, 0x151311, ex, ey, 0.0858, 0.96, 0.92, 0.30, 0, s * 0.16, 0, 6, 5);
-    // górna powieka (dolna krawędź na y = 1.6511 -> zasłania górne ~25% tęczówki!)
-    acc.ball(0.0120, shadeHex(skinHex, 0.87), ex, ey + 0.0072, 0.0808, 1.14, 0.34, 0.58, 0.12, s * 0.16, s * -0.04, 10, 6);
-    // ciemna linia rzęs dokładnie na dolnym brzegu górnej powieki
-    acc.rod(
-      [ex - s * 0.0102, ey + 0.0031, 0.0868],
-      [ex + s * 0.0102, ey + 0.0024, 0.0836],
-      0.0012,
-      0.0010,
-      fem ? 0x241c18 : 0x322720,
-      5,
-    );
-    // dolna powieka (górna krawędź na y = 1.6428 -> lekko dotyka dolnego brzegu tęczówki)
-    acc.ball(0.0112, shadeHex(skinHex, 0.92), ex, ey - 0.0080, 0.0804, 1.08, 0.25, 0.54, -0.10, s * 0.16, 0, 8, 5);
-    // naturalna brew
-    const browY = fem ? 1.664 : 1.661;
-    const browH = fem ? 0.0032 : 0.0052;
-    const browCol = mixHex(hairHex, skinHex, 0.18);
-    acc.rod([s * 0.014, browY - 0.0005, 0.088], [s * 0.030, browY + (fem ? 0.0026 : 0.0010), 0.087], browH, browH * 0.85, browCol, 5);
-    acc.rod([s * 0.030, browY + (fem ? 0.0026 : 0.0010), 0.087], [s * 0.045, browY - 0.0018, 0.078], browH * 0.85, browH * 0.45, browCol, 5);
-    // ucho
-    acc.tint = faceTint;
-    acc.ball(0.018, shadeHex(skinHex, 0.94), s * 0.075 * wK, 1.635, -0.008, 0.36, 1.20, 0.70, -0.1, s * -0.25, 0, 8, 6);
-    acc.tint = null;
-  }
-
-  // Włosy: pełniejsze kobiece fryzury (kok / miękki bob PRL), gęste włosy u mężczyzn
-  const hairDark = shadeHex(hairHex, 0.82);
-  const balding = !fem && age === 'older' && rng() < 0.20 && spec.hat === 'none';
-
-  if (spec.hat !== 'kerchief') {
-    if (!balding) {
-      const hairSeg = 20;
-      const hairProf: Array<[number, number, number, number, number]> = [
-        [1.590, (fem ? 0.074 : 0.070) * wK, 0.024, 0.096, -0.008],
-        [1.640, (fem ? 0.083 : 0.080) * wK, 0.044, 0.105, -0.008],
-        [1.686, (fem ? 0.085 : 0.083) * wK, 0.085, 0.106, -0.006],
-        [1.724, (fem ? 0.080 : 0.079) * wK, 0.089, 0.099, -0.006],
-        [1.756, (fem ? 0.058 : 0.058) * wK, 0.067, 0.073, -0.006],
-        [1.772, 0.012, 0.014, 0.014, -0.006],
-      ];
-      const hRings: V3[][] = [];
-      for (let i = 0; i < hairProf.length; i++) {
-        const [y, hw, df, db, zc] = hairProf[i];
-        const ring: V3[] = [];
-        for (let j = 0; j < hairSeg; j++) {
-          const a = (j / hairSeg) * TWO_PI;
-          const sa = Math.sin(a);
-          const ca = Math.cos(a);
-          let z = zc + (ca >= 0 ? ca * df : ca * db);
-          let yMod = y;
-          if (i <= 1 && ca > -0.1) z = Math.min(z, i === 0 ? -0.014 : 0.018);
-          if (i === 2 && ca > 0.5) {
-            yMod += Math.exp(-Math.pow((sa - (fem ? 0.28 : -0.35)) / 0.25, 2)) * 0.012;
-            z = Math.min(z, 0.086);
-          }
-          ring.push([sa * hw, yMod, z]);
-        }
-        hRings.push(ring);
-      }
-      acc.loftClosed(hRings, hairHex, { capStart: false, capEnd: true, skin: headSkin });
-    } else {
-      const baldSeg = 14;
-      const bRings: V3[][] = [];
-      for (const [y, r] of [[1.608, 0.075 * wK], [1.646, 0.081 * wK], [1.682, 0.080 * wK]] as const) {
-        const ring: V3[] = [];
-        for (let j = 0; j < baldSeg; j++) {
-          const a = (0.45 + (j / (baldSeg - 1)) * 1.10) * Math.PI;
-          const taper = Math.sin((j / (baldSeg - 1)) * Math.PI);
-          const rad = r + taper * 0.005;
-          ring.push([Math.sin(a) * rad, y, Math.cos(a) * (rad * 1.15) - 0.004]);
-        }
-        bRings.push(ring);
-      }
-      acc.loftOpen(bRings, hairHex, { doubleSided: true, skin: headSkin });
-    }
-    if (fem) {
-      // wyraźna, kobieca fryzura: pielęgniarka -> miękkie fale przy skroniach + kok; pozostałe -> falowany bob PRL
-      if (spec.hat === 'nurse' || age === 'older') {
-        acc.ball(0.044, hairDark, 0, 1.644, -0.106, 1.08, 0.92, 0.84, 0, 0, 0, 10, 7);
-        for (const s of [-1, 1]) {
-          acc.ball(0.036, hairHex, s * 0.068 * wK, 1.646, -0.008, 0.58, 1.48, 1.12, 0, s * -0.12, s * -0.12, 9, 7);
-          acc.ball(0.028, hairHex, s * 0.048 * wK, 1.704, 0.044, 1.25, 0.58, 0.72, 0.12, s * 0.35, s * -0.28, 8, 6);
-        }
-      } else {
-        // miękki, półdługi bob opadający po bokach aż pod linię żuchwy i okalający szyję z tyłu
-        for (const s of [-1, 1]) {
-          acc.ball(0.040, hairHex, s * 0.074 * wK, 1.618, -0.012, 0.62, 1.95, 1.18, 0.06, 0, s * 0.10, 10, 7);
-          acc.ball(0.034, hairDark, s * 0.064 * wK, 1.564, -0.022, 0.78, 1.05, 1.10, 0, 0, s * -0.18, 8, 6);
-        }
-        acc.ball(0.074, hairDark, 0, 1.594, -0.064, 1.06, 1.30, 0.62, 0, 0, 0, 10, 7);
-      }
-    }
-  } else {
-    // włosy widoczne spod przedniej krawędzi chusty
-    acc.ball(0.074 * wK, hairHex, 0, 1.700, 0.006, 0.96, 0.56, 1.02, 0.12, 0, 0, 10, 7);
-  }
-
-  // Wąsy i/lub rzeźbiona, przylegająca broda (loft dopasowany do żuchwy — zero poszarpanych naklejek!)
-  if (spec.mustache && !fem) {
-    for (const s of [-1, 1]) {
-      acc.ball(0.015, hairDark, s * 0.014, 1.602, 0.095, 1.42, 0.42, 0.52, 0.08, s * 0.25, s * -0.20, 8, 6);
-    }
-  }
-  if (spec.beard && !fem) {
-    const bSeg = 14;
-    const bProf: Array<[number, number, number, number]> = [
-      [1.524, 0.028 * jawK, 0.048, 0.032], // spód brody
-      [1.542, 0.046 * jawK, 0.078, 0.020], // przód podbródka
-      [1.564, 0.061 * jawK, 0.091, 0.012], // linia żuchwy
-      [1.582, 0.066 * wK, 0.093, 0.007], // pod dolną wargą i policzki
-      [1.600, 0.068 * wK, 0.088, 0.002], // boki policzków (wygasające pod kośćmi policzkowymi)
-    ];
-    const bRows: V3[][] = [];
-    for (let i = 0; i < bProf.length; i++) {
-      const [y, hw, df, zc] = bProf[i];
-      const row: V3[] = [];
-      for (let j = 0; j < bSeg; j++) {
-        // od -78° przez 0° (+Z przód) do +78°
-        const a = (-0.43 + (j / (bSeg - 1)) * 0.86) * Math.PI;
-        const sa = Math.sin(a);
-        const ca = Math.cos(a);
-        let yAdj = y;
-        // wycięcie na usta na górnych wierszach
-        if (i >= 3 && Math.abs(sa) < 0.36) {
-          yAdj -= (1 - Math.abs(sa) / 0.36) * (i === 4 ? 0.024 : 0.006);
-        }
-        const thick = i === 0 ? 0.005 : i === 4 ? 0.002 : 0.0075;
-        row.push([sa * (hw + thick), yAdj, zc + ca * (df + thick)]);
-      }
-      bRows.push(row);
-    }
-    acc.loftOpen(bRows, hairDark, { doubleSided: true, skin: headSkin });
-    // krótkie przystrzyżone wąsy łączące się płynnie z brodą
-    for (const s of [-1, 1]) {
-      acc.ball(0.014, hairDark, s * 0.013, 1.602, 0.095, 1.38, 0.36, 0.48, 0.08, s * 0.24, s * -0.18, 7, 5);
-    }
-  }
-
-  // Okulary w cienkiej oprawce
-  if (spec.glasses) {
-    const frameCol = 0x2c2520;
-    for (const s of [-1, 1]) {
-      acc.torus(0.0185, 0.0026, frameCol, s * 0.029, 1.649, 0.096, 0, s * 0.12, 0, TWO_PI, 12, 5);
-      acc.rod([s * 0.047, 1.652, 0.092], [s * 0.074 * wK, 1.648, -0.002], 0.0022, 0.0020, frameCol, 4);
-    }
-    acc.rod([-0.011, 1.653, 0.097], [0.011, 1.653, 0.097], 0.0022, 0.0022, frameCol, 4);
-  }
+  const wK = buildHead(acc, {
+    fem, age, build: spec.build ?? 'average', skinHex, hairHex,
+    mustache: !!spec.mustache && !fem, beard: !!spec.beard && !fem, glasses: !!spec.glasses,
+    covered: spec.hat !== 'none' && spec.hat !== 'kerchief' && spec.hat !== 'nurse', kerchief: spec.hat === 'kerchief',
+    bun: fem && (spec.hat === 'nurse' || age === 'older'),
+    bald: !fem && age === 'older' && spec.hat === 'none' && rng() < 0.3,
+  }, seed, headSkin, faceTint);
 
   // Nakrycia głowy
   const hc = spec.hatColor;
@@ -689,13 +407,11 @@ function buildSculptedHead(
       const visorRows: V3[][] = [];
       for (let i = 0; i <= 4; i++) {
         const t = i / 4;
-        const z = 0.068 + t * 0.078;
-        const y = 1.710 - t * 0.018;
-        const w = 0.078 * wK * (1 - t * 0.32);
         const row: V3[] = [];
-        for (let j = 0; j <= 6; j++) {
-          const u = (j / 6) * 2 - 1;
-          row.push([u * w, y - u * u * 0.014, z - u * u * 0.018]);
+        for (let j = 0; j <= 14; j++) {
+          const az = ((j / 14) * 2 - 1) * 1.12;
+          const out = 0.043 * t * Math.pow(Math.cos(az * 1.25), 0.6);
+          row.push([Math.sin(az) * (0.077 * wK + out * 0.35), 1.7135 - t * 0.011 - 0.006 * Math.sin(az) ** 2, Math.cos(az) * 0.094 + out]);
         }
         visorRows.push(row);
       }
@@ -844,7 +560,8 @@ function buildSculptedHead(
       acc.box(0.018, 0.012, 0.09, hcDark, 0, 1.792, -0.006);
       acc.tint = null;
       acc.box(0.022, 0.022, 0.009, BRASS, 0, 1.732, 0.108, -0.22);
-      for (const s of [-1, 1]) acc.rod([s * 0.082 * wK, 1.69, 0.01], [s * 0.022, 1.532, 0.056], 0.0045, 0.0045, LEATHER, 4);
+      for (const s of [-1, 1]) acc.rod([s * 0.082 * wK, 1.69, 0.01], [s * 0.062, 1.568, 0.03], 0.0035, 0.0035, LEATHER, 5);
+      for (const s of [-1, 1]) acc.rod([s * 0.062, 1.568, 0.03], [0, 1.531, 0.063], 0.0035, 0.0035, LEATHER, 5);
       break;
     }
     case 'mo':
@@ -1038,9 +755,9 @@ function buildTorsoAndGarment(
         [0.92, (fem ? 0.174 : 0.176) * broadK, 0.126, 0.128, 0.006],
       ]
     : [
-        [0.77, (fem ? 0.166 : 0.178) * broadK, 0.124, 0.126, 0.007],
-        [0.80, (fem ? 0.170 : 0.180) * broadK, 0.126, 0.128, 0.007],
-        [0.92, (fem ? 0.162 : 0.172) * broadK, 0.118, 0.120, 0.005],
+        [0.77, (fem ? 0.186 : 0.178) * broadK, fem ? 0.143 : 0.124, fem ? 0.145 : 0.126, 0.005],
+        [0.80, (fem ? 0.184 : 0.180) * broadK, fem ? 0.141 : 0.126, fem ? 0.143 : 0.128, 0.005],
+        [0.92, (fem ? 0.166 : 0.172) * broadK, fem ? 0.124 : 0.118, fem ? 0.126 : 0.120, 0.004],
       ];
 
   const coatProf = [...lowerProf, ...upperProf];
@@ -1103,8 +820,8 @@ function buildTorsoAndGarment(
   const skProf: Array<[number, number, number, number]> = [
     [0.49, 0.214 * broadK, 0.168, 0.014],
     [0.51, 0.218 * broadK, 0.170, 0.014],
-    [0.66, 0.195 * broadK, 0.150, 0.010],
-    [0.82, 0.170 * broadK, 0.128, 0.005],
+    [0.66, 0.190 * broadK, 0.146, 0.009],
+    [0.82, 0.158 * broadK, 0.116, 0.003],
   ];
   const sampleOuterBody = (y: number): [number, number, number] => {
     const g = sampleGarment(y);
@@ -1366,12 +1083,12 @@ function buildTorsoAndGarment(
       0,
       waistY,
       0,
-      beltW + 0.004,
-      beltDF + 0.005,
+      beltW + 0.009,
+      beltDF + 0.011,
       0,
       20,
     );
-    acc.box(0.044, 0.036, 0.012, BRASS, 0, waistY, beltDF + 0.008);
+    acc.box(0.044, 0.036, 0.012, BRASS, 0, waistY, beltDF + 0.016);
   } else if (style === 'closed_coat' || style === 'formal_coat') {
     acc.lathe(
       [[0.985, -0.017], [1.02, -0.015], [1.02, 0.015], [0.985, 0.017]],
@@ -1379,12 +1096,12 @@ function buildTorsoAndGarment(
       0,
       waistY,
       0,
-      beltW + 0.003,
-      beltDF + 0.004,
+      beltW + 0.009,
+      beltDF + 0.011,
       0,
       20,
     );
-    acc.box(0.032, 0.028, 0.009, 0x2a241e, 0, waistY, beltDF + 0.006);
+    acc.box(0.032, 0.028, 0.009, 0x2a241e, 0, waistY, beltDF + 0.015);
   }
 
   // Guziki na linii zapięcia (pomijane pod białym fartuchem, by nie przebijały przez pierś!)
@@ -1408,12 +1125,12 @@ function buildTorsoAndGarment(
       // 4-kolumnowa zamknięta belka podążająca po łuku elipsy płaszcza z zapasem +0.016 m nad fałdami
       const pRings: V3[][] = [];
       for (let k = 0; k <= 4; k++) {
-        const ang = s * (0.46 + (k / 4) * 0.48);
+        const ang = s * (0.4 + (k / 4) * 0.4);
         const sa = Math.sin(ang);
         const ca = Math.cos(ang);
         const drop = (k / 4) * 0.008;
         const rIn = 0.002;
-        const rOut = 0.016;
+        const rOut = 0.012;
         const ring: V3[] = [
           [sa * (pHW + rIn), pocketY - 0.015 - drop, ca * (pDF + rIn)],
           [sa * (pHW + rOut), pocketY - 0.015 - drop, ca * (pDF + rOut)],
@@ -1729,16 +1446,33 @@ function buildArm(
   const hy = wrist[1] - 0.046;
   const hz = wrist[2] + 0.010;
   acc.cyl(0.025 * k, 0.028 * k, 0.032, 8, gloveCol, hx, wrist[1] - 0.012, wrist[2] + 0.003, 0.14);
-  acc.box(0.024 * k, 0.062 * k, 0.056 * k, gloveCol, hx, hy, hz, 0.12);
-  acc.box(0.020 * k, 0.052 * k, 0.048 * k, shadeHex(gloveCol, 0.94), hx - side * 0.004, hy - 0.048 * k, hz + 0.008, 0.36);
-  acc.rod(
-    [hx - side * 0.008, hy + 0.012, hz + 0.024],
-    [hx - side * 0.014, hy - 0.028, hz + 0.050],
-    0.0095 * k,
-    0.0075 * k,
-    gloveCol,
-    6,
-  );
+  // śródręcze jako miękki loft, cztery zgięte palce o różnej długości i kciuk
+  const palm: V3[][] = [];
+  for (const [dy, dz, rx, rz] of [[-0.036, 0.007, 0.0105, 0.0265], [-0.018, 0.0045, 0.0135, 0.0285], [0.004, 0.0015, 0.0145, 0.026], [0.03, -0.002, 0.0165, 0.019]] as const) {
+    const ring: V3[] = [];
+    for (let j = 0; j < 10; j++) {
+      const a = (j / 10) * TWO_PI;
+      ring.push([hx + Math.sin(a) * rx * k, hy + dy * k, hz + dz + Math.cos(a) * rz * k]);
+    }
+    palm.push(ring);
+  }
+  acc.loftClosed(palm, gloveCol, { capStart: true, capEnd: true });
+  for (let f = 0; f < 4; f++) {
+    const len = [0.036, 0.041, 0.039, 0.031][f] * k;
+    const z0 = hz + 0.0275 * k - f * 0.0134 * k, y0 = hy - 0.034 * k, r = (f === 3 ? 0.0062 : 0.0072) * k;
+    const curl = 0.55 + f * 0.09;
+    const m: V3 = [hx - side * 0.003, y0 - len * 0.92, z0 + 0.004];
+    acc.rod([hx, y0 + 0.004, z0], m, r, r * 0.95, gloveCol, 6);
+    acc.ball(r * 0.98, gloveCol, m[0], m[1], m[2], 1, 1, 1, 0, 0, 0, 6, 4);
+    const e: V3 = [m[0] - side * Math.sin(curl) * len * 0.95, m[1] - Math.cos(curl) * len * 0.85, m[2] + 0.002];
+    acc.rod(m, e, r * 0.95, r * 0.72, shadeHex(gloveCol, 0.97), 6);
+    acc.ball(r * 0.73, shadeHex(gloveCol, 0.97), e[0], e[1], e[2], 1, 1, 1, 0, 0, 0, 6, 4);
+  }
+  const t0: V3 = [hx - side * 0.004, hy + 0.012, hz + 0.02 * k], t1: V3 = [hx - side * 0.013, hy - 0.016, hz + 0.041 * k], t2: V3 = [hx - side * 0.019, hy - 0.04, hz + 0.045 * k];
+  acc.rod(t0, t1, 0.0105 * k, 0.0088 * k, gloveCol, 7);
+  acc.ball(0.0089 * k, gloveCol, t1[0], t1[1], t1[2], 1, 1, 1, 0, 0, 0, 7, 5);
+  acc.rod(t1, t2, 0.0088 * k, 0.0068 * k, gloveCol, 7);
+  acc.ball(0.0069 * k, gloveCol, t2[0], t2[1], t2[2], 1, 1, 1, 0, 0, 0, 7, 5);
 
   // Rekwizyty w dłoni: wiszące (wiadro, siatka, teczka, latarnia) na kości B_PROP_R, by wisiały pionowo w chodu!
   const handPt: V3 = [hx, hy - 0.025, hz + 0.012];

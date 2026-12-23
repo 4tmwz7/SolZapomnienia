@@ -7,6 +7,10 @@ import * as THREE from 'three';
 import { WILD_CACHES, WILD_POIS, type WildPlaceKind, type WildPlace } from '../data/wildlands';
 import { Kit, blob, paint, merge, textPlane, type Sign } from './wildKit';
 import { damLevel, hash2 } from './wildTerrain';
+import { tread, treadRect } from './footprints';
+import { Skin } from './weathering';
+import type { TreeKind } from './landTrees';
+import { Spot, barrel, beehive, combine, crate, garden, hayCart, hedge, laundry, path, pickets, picnic, poles, rails, rowboat, saltCart, tent, trailer, waterTower } from './placeProps';
 
 export interface Spin { obj: THREE.Object3D; axis: 'x' | 'y' | 'z'; speed: number }
 export interface PlaceCtx {
@@ -16,6 +20,8 @@ export interface PlaceCtx {
   solid: THREE.Material;
   spin: Spin[];
   signs: Sign[];
+  /** drzewo ze wspólnego zestawu, z kolizją pnia */
+  plant(x: number, z: number, s: number, kind: TreeKind): void;
 }
 
 const WOOD = 0x6b4a30;
@@ -35,7 +41,7 @@ function board(ctx: PlaceCtx, lines: string[], x: number, z: number, ry: number,
   m.rotation.y = ry;
   ctx.group.add(m);
   ctx.signs.push(s);
-  ctx.kit.box(w + 0.2, h + 0.16, 0.1, x, y + up - h / 2 - 0.08, z, DARK, ry);
+  ctx.kit.as(Skin.Plank, () => ctx.kit.box(w + 0.2, h + 0.16, 0.1, x, y + up - h / 2 - 0.08, z, 0x7a5f42, ry));
   for (const k of [-1, 1]) {
     const px = x + Math.cos(ry) * k * (w / 2 - 0.2);
     const pz = z - Math.sin(ry) * k * (w / 2 - 0.2);
@@ -119,7 +125,7 @@ function graduationTower(k: Kit, x: number, z: number, len: number): void {
   k.box(len + 2, 0.5, 9, x, y - 0.15, z, STONE);
   k.box(len + 1.4, 0.12, 8, x, y + 0.36, z, 0x58777a);
   // tarnina: trapez w przekroju, z bruzdami i białym nalotem soli
-  k.extrude([[-2.9, 0.5], [2.9, 0.5], [1.7, 9], [-1.7, 9]], len - 1, x, y, z, 0x4a3b2a, Math.PI / 2);
+  k.as(Skin.Thatch, () => k.extrude([[-2.9, 0.5], [2.9, 0.5], [1.7, 9], [-1.7, 9]], len - 1, x, y, z, 0x5a4a38, Math.PI / 2));
   for (let i = 0; i < len * 2.2; i++) {
     const u = hash2(i, 7, 2);
     const v = hash2(i, 7, 3);
@@ -177,6 +183,7 @@ function teznie(ctx: PlaceCtx): void {
   k.cyl(1.2, 1.4, 1.4, px, py + 10, pz, WHITE, 12);
   k.add(new THREE.SphereGeometry(1.3, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0x5f8a78, px, py + 11.4, pz);
   k.round_block(px, pz, 6.2);
+  tread(px, pz, px, pz, 10.6);
   board(ctx, ['PIJALNIA WÓD', 'kubek własny'], px, pz + 11.5, 0, 3.6, 1.1, '#f1ead2', '#2f4a2c', 2.4);
 
   // muszla koncertowa z ławkami
@@ -204,15 +211,21 @@ function teznie(ctx: PlaceCtx): void {
   }
 
   // park: alejki, klomby, fontanna, latarnie
-  for (const [w, d, dx, dz] of [[230, 3.4, 0, 16], [3.4, 70, -34, 51], [3.4, 70, 48, 51], [3.4, 60, -8, -24]] as const) {
-    const horizontal = w > d;
-    const n = Math.ceil(Math.max(w, d) / 8);
-    for (let i = 0; i < n; i++) {
-      const lx = x + dx + (horizontal ? -w / 2 + (i + 0.5) * (w / n) : 0);
-      const lz = z + dz + (horizontal ? 0 : -d / 2 + (i + 0.5) * (d / n));
-      k.box(horizontal ? w / n : w, 0.1, horizontal ? d : d / n, lx, k.h(lx, lz), lz, 0xc2b493);
-    }
+  path(k, [[x - 115, z + 16], [x + 115, z + 16]], 3.6, 0xc2b493);
+  for (const [px0, z0, z1] of [[-34, 18, 86], [48, 18, 86], [-8, -54, 14]] as const) path(k, [[x + px0, z + z0], [x + px0, z + z1]], 3.2, 0xc2b493);
+  path(k, [[x - 34, z + 86], [x, z + 90], [x + 48, z + 86]], 3.2, 0xc2b493);
+  path(k, [[x + 48, z + 18], [x + 80, z + 24], [x + 92, z + 20]], 3, 0xc2b493);
+  path(k, [[x - 118, z - 40], [x + 104, z - 40]], 3, 0xb7a986);
+  // aleja lipowa, szpalery przy ścieżkach i przycięte żywopłoty
+  for (let i = 0; i < 17; i++) {
+    const ax = x - 108 + i * 13.5;
+    if (Math.abs(ax - x - 4) < 9) continue;
+    if (Math.abs(ax - x + 34) > 3.5 && Math.abs(ax - x - 48) > 3.5) ctx.plant(ax, z + 28.5, 0.72 + hash2(i, 41) * 0.12, 'lipa');
+    ctx.plant(ax + 5, z - 34.5, 0.66 + hash2(i, 42) * 0.14, i % 4 === 3 ? 'brzoza' : 'lipa');
   }
+  for (const px0 of [-34, 48]) for (let i = 0; i < 5; i++) for (const s of [-4.6, 4.6]) ctx.plant(x + px0 + s, z + 38 + i * 10.5, 0.6 + hash2(i, px0, 43) * 0.1, 'brzoza');
+  for (const [a, b] of [[-112, -39], [-29, -12], [20, 43], [53, 82]]) hedge(k, x + a, z + 21.4, x + b, z + 21.4, 0.85, 0.7);
+  for (const s of [-1, 1]) hedge(k, x + 4 + s * 9, z - 4, x + 4 + s * 9, z + 11, 0.85, 0.7);
   const fx = x + 4;
   const fz = z + 4;
   const fy = k.h(fx, fz);
@@ -223,7 +236,7 @@ function teznie(ctx: PlaceCtx): void {
   k.round_block(fx, fz, 4.4);
   for (let i = 0; i < 16; i++) {
     const lx = x - 112 + i * 15;
-    lamp(k, lx, z + 19);
+    lamp(k, lx, z + 18.7);
     if (i % 2) bench(k, lx + 6, z + 12.8, 0);
   }
   const flowers = [0xc43a3a, 0xe0b23a, 0xf0e8e0, 0x8a4a9a];
@@ -249,6 +262,15 @@ function teznie(ctx: PlaceCtx): void {
 }
 
 // ── Zalew, zapora, młyn ──
+
+const PLANKS = 0x8a6a48;
+
+/** Szuka brzegu zalewu, idąc od punktu na wodzie na południe; zwraca [x, z, lustro]. */
+function lakeEdge(k: Kit, x: number, z: number): [number, number, number] | null {
+  const level = damLevel;
+  for (let d = -60; d < 90; d++) if (k.h(x, z + d) > level + 0.15) return d > -60 ? [x, z + d, level] : null;
+  return null;
+}
 
 function zalew(ctx: PlaceCtx): void {
   const k = ctx.kit;
@@ -280,6 +302,22 @@ function zalew(ctx: PlaceCtx): void {
   }
   k.house(x + 24, z - 130, 7, 4, 6, 0xd9d2c0, ROOF_SLATE, 0, 0.8);
   board(ctx, ['ZAPORA KAMIONECKA', 'zakaz połowu z korony'], x + 17, z + 100, -Math.PI / 2, 5, 1.2, '#f1ead2', '#1d3a4a');
+
+  // plaża i przystań od północy
+  const level = lakeEdge(k, -4210, -2380);
+  if (level) {
+    const [, bz, wy] = level;
+    const bx = -4210;
+    for (let i = 0; i < 12; i++) k.box(2.4, 0.12, 1.5, bx, wy + 0.4, bz - 2 - i * 1.55 + 3, PLANKS);
+    for (let i = 0; i < 6; i++) for (const s of [-1.1, 1.1]) k.cyl(0.12, 0.12, 2.8, bx + s, wy - 1.9, bz - i * 3.1 + 1, DARK, 8);
+    for (let i = 0; i < 4; i++) rowboat(k, bx + (i % 2 ? 2.4 : -2.4), bz - 7 - i * 3.2, i % 2 ? 0.1 : -0.1, [0x3f6a80, 0xa8462e, 0xc9a83c, 0x4a7a52][i], wy + 0.02);
+    for (let i = 0; i < 4; i++) rowboat(k, bx + 9 + i * 2.2, bz + 5.5, 0.15, [0x6a7a80, 0xa8462e, 0x4a7a52, 0xd8d2c0][i], undefined, i % 2 === 0);
+    k.house(bx - 14, bz + 17, 8, 2.7, 5, 0x7a5a3c, 0x7a3a30, Math.PI, 0.5);
+    board(ctx, ['PRZYSTAŃ „LESZCZ”', 'łódka 5 zł, kapok gratis'], bx - 4, bz + 13, Math.PI, 4.2, 1.1);
+    path(k, [[bx, bz + 3], [bx, bz + 14], [bx - 14, bz + 13.4]], 1.8, 0xb9a97e);
+    for (let i = 0; i < 4; i++) tent(k, bx + 14 + i * 6.5, bz + 17 + (i % 2) * 5, hash2(i, 72) * 6, [0xc96a32, 0x3f7a8a, 0x6a7a3a, 0xc9a83c][i]);
+    for (let i = 0; i < 3; i++) picnic(k, bx + 4 + i * 5, bz + 12, 0.2 * i);
+  }
 
   // młyn wodny przy dolnym stanowisku
   const mx = -4706;
@@ -472,6 +510,16 @@ function wiatraki(ctx: PlaceCtx): void {
     k.beam(hx, hy, hz, hx, hy + 4, hz, 0.08, DARK);
     k.round_block(hx, hz, 1.4);
   }
+  path(k, [[x - 42, z - 8], [x - 20, z + 2], [x + 4, z + 22], [x + 24, z], [x + 42, z - 24]], 1.8, 0xa89a72);
+  path(k, [[x - 20, z + 2], [x - 10, z - 40]], 1.8, 0xa89a72);
+  garden(k, x + 6, z - 54, 9, 9, 5);
+  hayCart(k, x - 20, z - 34, 0.8);
+  laundry(k, x - 22, z - 54, 0.2, 3);
+  for (let i = 0; i < 5; i++) {
+    const gx = x + 1 + i * 0.75, gz = z + 38.8;
+    k.add(new THREE.SphereGeometry(0.4, 10, 8).scale(1, 1.3, 0.8), 0xcfc4a2, gx + 2.5, k.h(gx, gz) + 0.42, gz);
+  }
+  for (const [dx, dz] of [[-18, -66], [-4, -70], [20, -68], [-34, -58]]) ctx.plant(x + dx, z + dz, 0.8, dx > 0 ? 'lipa' : 'jablon');
   board(ctx, ['WIATRAKI „POD KAMIONKĄ”', 'zabytek · nie wchodzić na skrzydła'], x - 24, z + 6, Math.PI / 2, 5, 1.2);
 }
 
@@ -486,6 +534,7 @@ function warzelnie(ctx: PlaceCtx): void {
       const cz = z - 118 + j * 20;
       if (cz > z - 40) continue;
       const y = k.h(cx, cz);
+      treadRect(cx, cz, 13.4, 9.4, 0);
       const tone = [0xd98a92, 0xe8b4b0, 0xece9e0, 0xc97080, 0xa8c4c0][(i * 3 + j) % 5];
       k.pool(24, 16, cx, y + 0.22, cz, tone);
       for (const s of [-1, 1]) {
@@ -507,7 +556,39 @@ function warzelnie(ctx: PlaceCtx): void {
     k.box(0.24, 2.2, 0.24, px, py - 0.2, z - 30, WOOD);
     k.box(12, 0.25, 0.7, px + 6, py + 1.95, z - 30, 0x7a5a3c);
   }
-  k.block(x - 6, z - 30, 80, 0.2);
+  for (let i = 0; i < 14; i++) k.block(x - 84 + i * 12, z - 30, 0.14, 0.14); // pod rynnami da się przejść
+  // kopce soli pod wiatą, kolejka do odstawy, szopy i beczki
+  k.house(x - 34, z - 12, 14, 3.4, 8, 0x7a5a3c, 0x55504a, 0, 0.1);
+  for (let i = 0; i < 4; i++) {
+    const hx = x + 38 + i * 9, hz = z - 40, hy = k.h(hx, hz), r = 3.2 + hash2(i, 61) * 1.4;
+    k.add(blob(r, 2, 0.12, i + 3).scale(1, 0.62, 1), SALT, hx, hy, hz, 0, 0.05);
+    k.round_block(hx, hz, r * 0.8);
+  }
+  for (const e of [32, 44, 56, 70]) for (const s of [-5.5, 5.5]) k.box(0.3, 5, 0.3, x + e, k.h(x + e, z - 40 + s) - 0.2, z - 40 + s, WOOD);
+  k.roof(42, 2.4, 13, x + 51, k.h(x + 51, z - 40) + 4.7, z - 40, 0x5d564c);
+  rails(k, x + 28, z - 28, x + 28, z + 24);
+  rails(k, x + 28, z - 28, x + 74, z - 30);
+  for (const [dx, dz, ry] of [[28, -14, 0], [28, -11.8, 0], [28, 8, 0], [48, -29, Math.PI / 2]] as const) saltCart(k, x + dx, z + dz, ry);
+  for (let i = 0; i < 9; i++) barrel(k, x - 24 + (i % 5) * 0.8, z - 5 + Math.floor(i / 5) * 0.85, i % 3 ? 0x7a5a3c : 0x4a6a78);
+  for (let i = 0; i < 7; i++) crate(k, x - 46 + (i % 4) * 1.1, z - 5 + (i % 2) * 1.2, 0.9, hash2(i, 62) - 0.5, i > 4 ? 0.74 : 0);
+  // szufle i drabina przy ścianie, wieża do suszenia
+  const wx = x - 58, wz = z - 16, wy = k.h(wx, wz);
+  for (const a of [-1.6, 1.6]) for (const b of [-1.6, 1.6]) k.beam(wx + a * 1.4, wy - 0.2, wz + b * 1.4, wx + a, wy + 9, wz + b, 0.16, WOOD);
+  for (const up of [3, 6]) for (const a of [-1, 1]) {
+    k.beam(wx - 1.9, wy + up, wz + a * 1.9, wx + 1.9, wy + up, wz + a * 1.9, 0.08, WOOD);
+    k.beam(wx + a * 1.9, wy + up, wz - 1.9, wx + a * 1.9, wy + up, wz + 1.9, 0.08, WOOD);
+  }
+  k.as(Skin.Plank, () => k.box(4.2, 2.6, 4.2, wx, wy + 8.8, wz, 0x7a5a3c));
+  k.roof(5, 1.5, 5, wx, wy + 11.3, wz, 0x55504a);
+  k.block(wx, wz, 2.3, 2.3);
+  path(k, [[x + 6, z - 10], [x + 6, z - 36]], 3, 0xb9ac90);
+  path(k, [[x - 34, z - 4], [x + 6, z - 18], [x + 26, z - 20]], 2.4, 0xb9ac90);
+  path(k, [[x + 6, z + 34], [x + 6, z - 8]], 3, 0xb9ac90);
+  path(k, [[x + 6, z + 4], [x + 24, z + 4]], 2.4, 0xb9ac90);
+  for (const [dx, dz, s] of [[-22, 10, 0.9], [-36, 14, 0.8], [18, 14, 0.8], [-50, 6, 0.85], [52, 10, 0.9], [66, 4, 0.8]] as const) ctx.plant(x + dx, z + dz, s, dx % 4 ? 'wierzba' : 'brzoza');
+  for (let i = 0; i < 3; i++) picnic(k, x - 8 - i * 5, z + 4 + (i % 2) * 2, i * 0.4);
+  hayCart(k, x - 20, z + 1, 1.2);
+  poles(k, [[x + 84, z - 6], [x + 48, z - 12], [x + 12, z - 14], [x - 30, z + 1], [x - 70, z - 2]]);
   board(ctx, ['WARZELNIA SOLI Nr 2', 'WYKONAMY PLAN Z NADWYŻKĄ'], x + 6, z - 16, 0, 7, 1.5, '#7a2018', '#f4ead0', 2.8);
 }
 
@@ -529,6 +610,13 @@ function lesniczowka(ctx: PlaceCtx): void {
   logPile(k, x - 16, z - 14, 3, 4, Math.PI / 2);
   fence(k, [[x - 24, z + 4], [x - 4, z + 4]]);
   fence(k, [[x + 4, z + 4], [x + 30, z + 4], [x + 30, z - 30], [x - 24, z - 30], [x - 24, z + 4]]);
+  path(k, [[x, z + 5], [x, z - 8]], 1.8, 0xa3946e);
+  path(k, [[x, z - 6], [x + 17, z - 8]], 1.4, 0xa3946e);
+  garden(k, x + 20, z - 24, 9, 7, 9);
+  for (let i = 0; i < 6; i++) beehive(k, x - 21 + (i % 3) * 1.7, z - 26 + Math.floor(i / 3) * 2.4, [0xc9a24a, 0x6a8aa0, 0xd8d2c0][i % 3]);
+  laundry(k, x + 11, z - 24, 0.4, 5);
+  picnic(k, x + 9, z - 2, 0.2);
+  for (const [dx, dz] of [[-13, -4], [13, -1], [27, -27]]) ctx.plant(x + dx, z + dz, 0.75, 'jablon');
   // paśnik
   const px = x - 34;
   const py = k.h(px, z + 16);
@@ -698,6 +786,34 @@ function osrodek(ctx: PlaceCtx): void {
     const a = (i / 4) * Math.PI * 2 + 0.4;
     k.add(new THREE.CylinderGeometry(0.28, 0.28, 2.6, 10).rotateZ(Math.PI / 2), 0x8a6238, x - 20 + Math.cos(a) * 3.4, k.h(x - 20, z + 6) + 0.3, z + 6 + Math.sin(a) * 3.4, -a + Math.PI / 2);
   }
+  path(k, [[x - 8, z + 29], [x + 42, z + 29]], 2, 0xb7a986);
+  path(k, [[x - 36, z + 53], [x + 42, z + 53]], 2, 0xb7a986);
+  path(k, [[x - 8, z + 53], [x - 8, z + 12], [x - 14, z + 8]], 2, 0xb7a986);
+  path(k, [[x - 8, z + 12], [x + 24, z - 6]], 2.4, 0xb7a986);
+  path(k, [[x + 24, z - 6], [x + 48, z - 20]], 2.4, 0xb7a986);
+  for (let i = 0; i < 6; i++) lamp(k, x - 26 + i * 13, z + 30.8);
+  for (let i = 0; i < 8; i++) picnic(k, x + 5 + (i % 4) * 5.5, z + 2 + Math.floor(i / 4) * 5, hash2(i, 63) * 0.5);
+  for (let i = 0; i < 7; i++) tent(k, x + 62 + (i % 4) * 7, z + 30 + Math.floor(i / 4) * 9, hash2(i, 64) * 6, [0xc96a32, 0x3f7a8a, 0x6a7a3a, 0xc9a83c][i % 4]);
+  // boisko do siatkówki
+  const vx = x + 70, vz = z + 6;
+  for (let i = 0; i < 6; i++) path(k, [[vx - 9, vz - 3.75 + i * 1.5], [vx + 9, vz - 3.75 + i * 1.5]], 1.6, 0xcbb98c);
+  for (const e of [-5, 5]) k.beam(vx, k.h(vx, vz + e) - 0.1, vz + e, vx, k.h(vx, vz + e) + 2.5, vz + e, 0.06, 0x55595c);
+  for (let i = 0; i <= 5; i++) k.beam(vx, k.h(vx, vz) + 1.5 + i * 0.19, vz - 5, vx, k.h(vx, vz) + 1.5 + i * 0.19, vz + 5, 0.012, 0xe8e4da, 3);
+  for (let i = 0; i <= 26; i++) k.beam(vx, k.h(vx, vz) + 1.5, vz - 5 + i * 0.385, vx, k.h(vx, vz) + 2.45, vz - 5 + i * 0.385, 0.01, 0xe8e4da, 3);
+  // huśtawki i karuzela
+  const sw = new Spot(k, x + 46, z + 12, 0.4);
+  for (const e of [-2.4, 2.4]) for (const s of [-1, 1]) sw.beam(e, -0.1, s * 0.9, e, 2.4, 0, 0.05, 0xb03a30);
+  sw.beam(-2.4, 2.4, 0, 2.4, 2.4, 0, 0.05, 0xb03a30);
+  for (const e of [-1.1, 1.1]) {
+    for (const s of [-0.24, 0.24]) sw.beam(e + s, 2.4, 0, e + s, 0.55, 0, 0.012, 0x8a8f8c, 3);
+    sw.box(0.55, 0.05, 0.24, e, 0.5, 0, 0x3f7a8a);
+  }
+  sw.solid(2.5, 0.9);
+  for (let i = 0; i < 26; i++) {
+    const tx = x - 44 + hash2(i, 65) * 130, tz = z + 22 + hash2(i, 66) * 50;
+    if ([29, 53].some((q) => Math.abs(tz - z - q) < 4) || (tx < x + 44 && [36, 60].some((q) => Math.abs(tz - z - q) < 7)) || (tx > x + 56 && tz < z + 48)) continue;
+    ctx.plant(tx, tz, 0.8 + hash2(i, 67) * 0.35, i % 4 ? 'sosna' : 'brzoza');
+  }
   // pomosty i kajaki (brzeg jeziora na zachód od ośrodka)
   const level = k.h(5000, -11500) + 0.12;
   for (const pz of [z - 34, z + 8]) {
@@ -825,6 +941,33 @@ function poligon(ctx: PlaceCtx): void {
   board(ctx, ['TEREN WOJSKOWY', 'WSTĘP WZBRONIONY'], x - 36, z - 4, Math.PI / 2, 4.6, 1.3, '#f1ead2', '#7a2018', 2);
 }
 
+/** Krowa czerwona polska albo łaciata, na pastwisku. */
+function cow(k: Kit, x: number, z: number, ry: number, i: number): void {
+  const p = new Spot(k, x, z, ry);
+  const hide = i % 3 ? 0x7a3c26 : 0xe2dccd, spot = i % 3 ? 0x6a3220 : 0x26221e;
+  const graze = i % 2 === 0;
+  p.geo(blob(0.5, 2, 0.06, i).scale(0.78, 0.82, 1.65), hide, 0, 1.02, 0, 0.06);
+  p.geo(blob(0.4, 1, 0.1, i + 1).scale(0.95, 0.55, 0.9), spot, 0, 1.3, -0.3, 0.06);
+  p.geo(blob(0.4, 1, 0.08, i + 2).scale(0.9, 0.95, 0.8), hide, 0, 1.08, 0.62, 0.06);
+  const hy = graze ? 0.32 : 1.42, hz = graze ? 1.38 : 1.3;
+  p.beam(0, 1.2, 0.75, 0, hy + 0.05, hz - 0.12, 0.17, hide, 8);
+  p.geo(new THREE.SphereGeometry(0.18, 10, 8).scale(0.85, 0.85, 1.5).rotateX(graze ? 0.9 : 0.25), hide, 0, hy, hz + 0.08);
+  p.geo(new THREE.SphereGeometry(0.11, 8, 6), 0xc9a08c, 0, hy - (graze ? 0.18 : 0.06), hz + (graze ? 0.22 : 0.32));
+  for (const s of [-1, 1]) {
+    p.beam(s * 0.1, hy + 0.14, hz, s * 0.24, hy + 0.28, hz + 0.04, 0.025, 0xd8ceb4, 5);
+    p.geo(new THREE.SphereGeometry(0.09, 6, 5).scale(1.4, 0.7, 0.4), hide, s * 0.22, hy + 0.08, hz - 0.05);
+    for (const e of [-0.55, 0.55]) {
+      p.beam(s * 0.24, 0.9, e, s * 0.24, 0.48, e + 0.02, 0.1, hide, 7);
+      p.beam(s * 0.24, 0.48, e + 0.02, s * 0.24, 0.06, e, 0.055, hide, 6);
+      p.box(0.13, 0.08, 0.16, s * 0.24, 0, e + 0.01, 0x2a2420);
+    }
+  }
+  p.geo(new THREE.SphereGeometry(0.17, 8, 6), 0xd0a090, 0, 0.66, -0.38);
+  p.beam(0, 1.3, -0.82, 0.04, 0.55, -0.92, 0.025, hide, 5);
+  p.geo(new THREE.SphereGeometry(0.06, 6, 5).scale(1, 1.7, 1), spot, 0.04, 0.5, -0.92);
+  k.round_block(x, z, 0.75);
+}
+
 function pgr(ctx: PlaceCtx): void {
   const k = ctx.kit;
   const { x, z } = ctx.p;
@@ -849,6 +992,27 @@ function pgr(ctx: PlaceCtx): void {
   }
   // blok dla pracowników
   k.house(x - 36, z + 46, 30, 8.6, 10, 0xcfc8b4, ROOF_SLATE, Math.PI, 0.45);
+  // plac maszyn, wieża ciśnień, przyczepy i zagroda
+  path(k, [[x - 50, z + 2], [x + 60, z + 2]], 5, 0x9a8c70);
+  path(k, [[x - 6, z + 2], [x - 6, z - 40]], 5, 0x9a8c70);
+  path(k, [[x - 36, z + 38], [x - 36, z + 4]], 2.6, 0xa59a80);
+  waterTower(k, x + 78, z - 66);
+  combine(k, x + 14, z - 18, 0.25);
+  combine(k, x + 21, z - 17, 0.2);
+  trailer(k, x - 7, z - 24, 0.1, 0x4a6a4a);
+  trailer(k, x - 18, z - 20, 1.3, 0x5a5a7a);
+  trailer(k, x + 34, z + 14, 1.5, 0x8a4a34);
+  poles(k, [[x - 84, z + 9], [x - 46, z + 9], [x - 8, z + 9], [x + 32, z + 9], [x + 70, z + 9]]);
+  const pen: Array<[number, number]> = [[x + 34, z + 24], [x + 84, z + 24], [x + 84, z + 62], [x + 34, z + 62], [x + 34, z + 46]];
+  fence(k, pen, 0x7a6248);
+  for (let i = 0; i < 9; i++) cow(k, x + 40 + hash2(i, 68) * 38, z + 28 + hash2(i, 69) * 28, hash2(i, 70) * 6.28, i);
+  const tr = new Spot(k, x + 60, z + 26.5);
+  tr.box(9, 0.5, 0.9, 0, 0.25, 0, 0x8a867c);
+  tr.box(8.6, 0.06, 0.6, 0, 0.72, 0, 0x4a6a70);
+  tr.solid(4.5, 0.5);
+  for (let i = 0; i < 9; i++) ctx.plant(x - 84 + i * 9, z + 60 + (i % 2) * 2, 0.95 + hash2(i, 71) * 0.2, 'topola');
+  for (let i = 0; i < 4; i++) garden(k, x - 58 + i * 12, z + 28 - (i % 2) * 2, 7, 8, 20 + i);
+  laundry(k, x - 16, z + 50, 1.5, 8);
   // bele i ciągnik
   for (let i = 0; i < 14; i++) {
     const bx = x + 10 + (i % 7) * 3.2;
@@ -937,6 +1101,29 @@ function skansen(ctx: PlaceCtx): void {
   for (const [dx, dz, ry, wall] of [[-48, 4, Math.PI / 2, 0x7a5a3c], [-20, 34, Math.PI, 0xd9d6ca], [26, 32, Math.PI, 0x6e4e34], [52, -2, -Math.PI / 2, 0xbfcbd8]] as const) {
     k.house(x + dx, z + dz, 11, 2.8, 7, wall, 0xa08a4a, ry, 0.2);
   }
+  // droga przez wieś, ogródki za sztachetami, pasieka i wozy
+  path(k, [[x, z + 60], [x, z + 14], [x + 6, z - 26]], 3, 0xb09c74);
+  path(k, [[x - 42, z + 4], [x, z + 14], [x + 46, z - 2]], 2.4, 0xb09c74);
+  path(k, [[x - 20, z + 28], [x - 1, z + 16], [x + 26, z + 26]], 1.8, 0xb09c74);
+  path(k, [[x + 6, z - 26], [x - 2.5, z - 29.5]], 2.4, 0xb09c74);
+  for (const [gx, gz, w, d, seed] of [[-34, 24, 8, 8, 31], [40, 24, 8, 8, 32], [-52, -12, 9, 8, 33], [56, 14, 8, 8, 34]] as const) {
+    garden(k, x + gx, z + gz, w, d, seed);
+    const a = w / 2 + 1, b = d / 2 + 1.4;
+    pickets(k, [[x + gx - 1, z + gz + b], [x + gx - a, z + gz + b], [x + gx - a, z + gz - b], [x + gx + a, z + gz - b], [x + gx + a, z + gz + b], [x + gx + 0.6, z + gz + b]], seed % 2 ? 0xb8ae96 : 0x8a755a);
+  }
+  for (let i = 0; i < 8; i++) beehive(k, x + 30 + (i % 4) * 2, z - 14 - Math.floor(i / 4) * 2.6, [0xc9a24a, 0x6a8aa0, 0xd8d2c0, 0x8a5a40][i % 4]);
+  hayCart(k, x - 12, z + 20, 1.9);
+  hayCart(k, x + 16, z + 6, 0.5);
+  laundry(k, x - 34, z + 40, 0.1, 12);
+  for (let i = 0; i < 5; i++) barrel(k, x + 20 + (i % 3) * 0.8, z + 24.5 + Math.floor(i / 3) * 0.8);
+  logPile(k, x - 26, z + 27, 1.6, 3, Math.PI / 2);
+  windmill(ctx, x - 74, z - 48, 0.7);
+  for (let i = 0; i < 6; i++) {
+    const hx = x + 74 + (i % 3) * 8, hz = z + 12 + Math.floor(i / 3) * 10, hy = k.h(hx, hz);
+    k.as(Skin.Thatch, () => k.add(new THREE.LatheGeometry([[1.5, 0], [1.75, 0.8], [1.3, 2], [0.5, 3], [0.01, 3.2]].map(([r, h]) => new THREE.Vector2(r, h)), 12), 0xb89a4e, hx, hy, hz));
+    k.round_block(hx, hz, 1.6);
+  }
+  for (const [dx, dz, kind] of [[-9, -20, 'lipa'], [22, -22, 'lipa'], [24, -46, 'lipa'], [-14, -48, 'dab'], [-60, 26, 'jablon'], [-54, 34, 'jablon'], [-46, 44, 'jablon'], [60, 34, 'jablon'], [52, 42, 'jablon'], [8, 26, 'lipa']] as const) ctx.plant(x + dx, z + dz, kind === 'jablon' ? 0.7 : 1, kind);
   // żuraw studzienny i płoty
   const wy = k.h(x - 6, z + 4);
   k.cyl(1, 1.1, 0.9, x - 6, wy - 0.1, z + 4, 0x6b5138, 8);

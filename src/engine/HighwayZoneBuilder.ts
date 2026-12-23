@@ -8,6 +8,8 @@
  */
 
 import * as THREE from 'three';
+import { mottleGround } from './weathering';
+import { treeKit, type TreeItem } from './landTrees';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GROUND, type CollisionWorld } from './Collision';
 import { applyAtmosphere } from './Shaders';
@@ -61,6 +63,12 @@ export function getHighwayZoneHeight(x: number, z: number): number | null {
   // przy zaporze zbocza dopiero wynurzają się z wody, żeby nie stała tam ściana
   const shore = smooth01((-z + CAUSEWAY_END) / 120);
   return (Y + rise) * (1 - smooth01(d / 14) * (1 - shore));
+}
+
+/** Miejsce na trawę: 0 poza strefą, −1 na jezdni i placach, 1 zbocze. */
+export function highwayCover(x: number, z: number): number {
+  if (getHighwayZoneHeight(x, z) === null) return 0;
+  return flatDistance(x, z) < 1.5 ? -1 : 1;
 }
 
 export function isInsideHighwayBounds(x: number, z: number): boolean {
@@ -198,7 +206,7 @@ function makeMaterials() {
   const tinMap = corrugatedTexture();
   const paint = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
   return {
-    ground: std(0xffffff, { map: grain, vertexColors: true, roughness: 1 }, 7),
+    ground: mottleGround(std(0xffffff, { map: grain, vertexColors: true, roughness: 1 }, 7)),
     asphalt: std(0x55534f, { map: asphaltMap, roughness: 0.82 }, 6),
     gravel: std(0x7b705c, { map: asphaltMap, ...paint }, 3),
     lane: std(0xd9d5c6, { emissive: 0x2a2924, ...paint, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
@@ -387,15 +395,15 @@ function slab(c: Ctx, mat: THREE.Material, x0: number, x1: number, z0: number, z
 // ─────────────────────────────────────────────────────────────────────────────
 
 function buildGround(c: Ctx): void {
-  const half = [0, 8, 16, 18, 22, 28, 34, 46, 58, 72, 88, 104, 125, 150, 175, 190, 210, 230, 250];
+  const half = [0, 8, 16, 18, 22, 28, 34, 46, 58, 72, 88, 104, 115, 125, 150, 175, 190, 210, 230, 250];
   const offsets = [...half.slice(1).map((v) => -v).reverse(), ...half];
-  const rows = new Set<number>([ZONE_SOUTH, -560, CAUSEWAY_END, -1470, -1530, -2415, HIGHWAY_Z_END, -2620, ZONE_NORTH]);
+  const rows = new Set<number>([ZONE_SOUTH, -560, -1540, CAUSEWAY_END, -1470, -1530, -2415, HIGHWAY_Z_END, -2620, ZONE_NORTH]);
   for (let z = ZONE_SOUTH; z > ZONE_NORTH; z -= 12) rows.add(z);
   const zs = [...rows].sort((a, b) => b - a);
 
   const soil = new THREE.Color(0x66603f);
   const yard = new THREE.Color(0x6e624c);
-  const forest = new THREE.Color(0x454c31);
+  const forest = new THREE.Color(0x566039);
   const rockC = new THREE.Color(0x7a7369);
   const mud = new THREE.Color(0x4c4636);
   const tmp = new THREE.Color();
@@ -430,6 +438,8 @@ function buildGround(c: Ctx): void {
       const narrow = za > CAUSEWAY_END;
       const cols = narrow ? [-34, -18, -16, -8, 0, 8, 16, 18, 34] : offsets;
       for (let i = 0; i < cols.length - 1; i++) {
+        // dalej na zachód leży już siatka góry: dwa zbocza naraz przenikałyby się płatami
+        if (HIGHWAY_X + cols[i + 1] <= -105 && za <= -1540) continue;
         const a = vertex(cols[i], za);
         const b = vertex(cols[i + 1], za);
         const d = vertex(cols[i], zb);
@@ -604,52 +614,43 @@ function buildMop(c: Ctx): void {
 //  Sosny i głazy
 // ─────────────────────────────────────────────────────────────────────────────
 
-function pineGeometry(): THREE.BufferGeometry {
-  const tint = (g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry => {
-    const k = new THREE.Color(hex);
-    const n = g.getAttribute('position').count;
-    const col = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) col.set([k.r, k.g, k.b], i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    return g;
-  };
-  return mergeGeometries([
-    tint(new THREE.CylinderGeometry(0.14, 0.26, 3.2, 6).translate(0, 1.6, 0), 0x5a4030),
-    tint(new THREE.ConeGeometry(2.1, 3.6, 8).translate(0, 3.9, 0), 0x2b3d29),
-    tint(new THREE.ConeGeometry(1.65, 3.1, 8).translate(0, 5.6, 0), 0x314530),
-    tint(new THREE.ConeGeometry(1.1, 2.6, 8).translate(0, 7.2, 0), 0x3a5036),
-  ])!;
-}
-
 function buildNature(c: Ctx): void {
   const rnd = makeRng(2430);
-  const trees: THREE.Matrix4[] = [];
+  const trees: TreeItem[] = [];
   const plant = (x: number, z: number): void => {
     const y = getHighwayZoneHeight(x, z);
-    if (y === null) return;
+    if (y === null || (x < -180 && z < -1540)) return;
     const s = 0.75 + rnd() * 0.7;
-    trees.push(matrixAt(x, y - 0.25, z, rnd() * Math.PI * 2, s, s * (0.85 + rnd() * 0.35)));
+    trees.push({ x, y, z, s, kind: rnd() < 0.62 ? 'sosna' : rnd() < 0.5 ? 'swierk' : 'brzoza' });
     c.collision.addCircle(x, z, 0.28 * s, GROUND);
   };
-  // pasy sosen wzdłuż trasy
-  for (let i = 0; i < 180; i++) {
+  // zagajniki po obu stronach trasy: gęsto na zboczach, luźno przy poboczu
+  for (let i = 0; i < 1300; i++) {
     const side = i % 2 === 0 ? -1 : 1;
-    const z = -720 - ((i + rnd()) / 180) * 1670;
-    let dx = 14 + Math.pow(rnd(), 1.4) * 56;
+    const z = -720 - ((i + rnd()) / 1300) * 1670;
+    // co kilkadziesiąt metrów las ustępuje łące
+    const gap = Math.sin(z * 0.021 + side) + Math.sin(z * 0.0083 + side * 2);
+    if (gap < -0.7 && i % 5) continue;
+    let dx = 14 + Math.pow(rnd(), i % 4 ? 0.75 : 1.6) * (ZONE_HALF - 20);
     // omijamy MOP i tablice
     if (side < 0 && Math.abs(z - MOP.z) < 40) dx += 22;
     if (side > 0 && dx < 22 && [-1415, -1575].some((s) => z < s + 45 && z > s - 6)) dx += 12;
     plant(HIGHWAY_X + side * dx, z);
   }
   // las wokół osady
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 190; i++) {
     const back = i % 3 === 0;
     const x = back ? HIGHWAY_X - 150 + rnd() * 300 : HIGHWAY_X + (i % 2 ? 1 : -1) * ((i % 2 ? 160 : 100) + rnd() * 55);
     const z = back ? -2572 - rnd() * 55 : -2420 - rnd() * 165;
     plant(x, z);
   }
-  const needle = applyAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
-  addInstanced(c.group, pineGeometry(), needle, trees, true);
+  // kafle po 400 m, żeby odcinanie kadrem działało
+  const tiles = new Map<number, TreeItem[]>();
+  for (const t of trees) {
+    const k = Math.floor(t.z / 400);
+    (tiles.get(k) ?? tiles.set(k, []).get(k)!).push(t);
+  }
+  for (const list of tiles.values()) c.group.add(treeKit().wood(list).group);
 
   const rocks: THREE.Matrix4[] = [];
   for (let i = 0; i < 110; i++) {
