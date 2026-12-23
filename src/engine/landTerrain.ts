@@ -10,9 +10,10 @@ import {
   type LandPond, type LandWood, type Pts,
 } from '../data/landscape';
 import { WILD_KEEP, WILD_LAKES, WILD_PLACES } from '../data/wildlands';
-import { ROAD_HALF, ROAD_LINES, clamp, lerp, noise, pointInPoly, polyDist, smooth, wildMask } from './wildTerrain';
+import { ROAD_HALF, ROAD_LINES, clamp, lerp, noise, pointInPoly, polyDist, smooth, inWildForest, wildMask } from './wildTerrain';
 import { AIRPORT_FLAT } from '../data/airport';
 import { coastX } from './SeaBuilder';
+import { bluffAt, ravineAt } from './uplands';
 
 export { plotAt };
 
@@ -189,7 +190,10 @@ function relief(x: number, z: number): number {
   const air = Math.hypot(Math.max(AIRPORT_FLAT.x0 - x, 0, x - AIRPORT_FLAT.x1), Math.max(AIRPORT_FLAT.z0 - z, 0, z - AIRPORT_FLAT.z1));
   k *= smooth((air - 30) / 280) * (1 - approachZone(x, z));
   let h = (noise(x / 430, z / 430, 401) - 0.42) * 24 + (noise(x / 150, z / 150, 402) - 0.5) * 5.5;
-  h *= 1 - 0.3 * smooth(farmDepth(x, z) / 200);
+  const farm = smooth(farmDepth(x, z) / 200);
+  h *= 1 - 0.3 * farm;
+  // skarpy i wąwozy: w polach ledwo zaznaczone, polne drogi pokonują je łagodniej
+  h += bluffAt(x, z) * (1 - 0.75 * farm) * (0.4 + 0.6 * smooth((roadEdge(x, z) - 5) / 45));
   for (const b of LAND_HILLS) {
     if (Math.abs(x - b.x) > b.r || Math.abs(z - b.z) > b.r) continue;
     const d = Math.hypot(x - b.x, z - b.z) / b.r;
@@ -458,17 +462,24 @@ export function standingCrop(x: number, z: number): number {
 
 const tint = new THREE.Color();
 
-/** Ściółka, brzegi wody i łąki; zapisuje też atrybut `aField` (1 = shader maluje pole). */
+/** Ściółka, brzegi wody i łąki; zapisuje też atrybut `aField` dla shadera gruntu. */
 export function landPaint(geo: THREE.BufferGeometry): void {
   if (!cfg) return;
   prepareLand();
   const pos = geo.getAttribute('position');
   const col = geo.getAttribute('color');
-  const field = new Float32Array(pos.count);
+  /** x: pole malowane przez shader, y: naturalny grunt (murawa, glina, skała), z: dno wąwozu, -1 w lesie */
+  const field = new Float32Array(pos.count * 3);
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     const k = landMask(x, z);
+    const wild = Math.max(k, wildMask(x, z));
+    if (wild > 0.02) {
+      const road = roadEdge(x, z);
+      field[i * 3 + 1] = wild * smooth((road - 2) / 12) * smooth((x - coastX(z) - 260) / 120);
+      field[i * 3 + 2] = woodAt(x, z).kind || inWildForest(x, z) ? -1 : ravineAt(x, z);
+    }
     if (k <= 0.02) continue;
     c.fromBufferAttribute(col, i);
     const n = noise(x / 41, z / 41, 431);
@@ -487,9 +498,9 @@ export function landPaint(geo: THREE.BufferGeometry): void {
     const e = waterEdge(x, z);
     if (e < 22) c.lerp(tint.set(e < 2 ? 0x55503a : 0x4c6a2c), smooth((22 - e) / 14));
     col.setXYZ(i, c.r, c.g, c.b);
-    field[i] = farm && !w.kind ? k * smooth((e - 18) / 14) : 0;
+    field[i * 3] = farm && !w.kind ? k * smooth((e - 18) / 14) : 0;
   }
-  geo.setAttribute('aField', new THREE.BufferAttribute(field, 1));
+  geo.setAttribute('aField', new THREE.BufferAttribute(field, 3));
 }
 
 const linear = (hex: number): string => {
@@ -503,10 +514,20 @@ export function patchFields<T extends THREE.Material>(mat: T): T {
   const F = LAND_FIELDS;
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
-    shader.vertexShader = 'attribute float aField;\nvarying float vField;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vField = aField;');
+    shader.vertexShader = 'attribute vec3 aField;\nvarying vec3 vLand;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLand = aField;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
-varying float vField;
+varying vec3 vLand;
+float lgHash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+float lgNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(lgHash(i), lgHash(i + vec2(1.0, 0.0)), f.x), mix(lgHash(i + vec2(0.0, 1.0)), lgHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 float lfHash(int ix, int iz, int salt) {
   uint h = (uint(ix) * 374761393u) ^ (uint(iz) * 668265263u) ^ (uint(salt + 1) * 1442695041u);
   h = (h ^ (h >> 13u)) * 1274126177u;
@@ -537,6 +558,50 @@ vec4 lfPlot(vec2 p) {
   return vec4(min(6.0, floor(lfHash(id.x, id.y, 423) * 7.0)), lfHash(id.x, id.y, 424) * 3.14159265, (d2 - d1) * 0.5, lfHash(id.x, id.y, 425));
 }`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+  float vField = vLand.x;
+  float wildK = vLand.y * (1.0 - vField);
+  if (wildK > 0.01) {
+    vec2 p = vAtPos.xz;
+    float far = length(vAtPos - cameraPosition);
+    float near = 1.0 - smoothstep(60.0, 190.0, far);
+    float n0 = lgNoise(p / 61.0), n1 = lgNoise(p / 17.0 + 7.0), n2 = lgNoise(p / 4.3);
+    float n3 = near > 0.0 ? lgNoise(p / 0.9) : 0.5;
+    n2 = mix(0.5, n2, 1.0 - smoothstep(300.0, 700.0, far));
+    float up = inverseTransformDirection(normalize(vNormal), viewMatrix).y;
+    float tilt = sqrt(max(0.0, 1.0 - up * up)) / max(up, 0.1) + (n1 - 0.5) * 0.09 + (n2 - 0.5) * 0.07;
+    // łąka: kępy soczystej i wypłowiałej trawy zamiast jednej barwy
+    vec3 base = diffuseColor.rgb;
+    base *= 0.80 + 0.26 * n0 + 0.18 * n1 + (n2 - 0.5) * 0.22 + (n3 - 0.5) * 0.24 * near;
+    base = mix(base, base * vec3(1.28, 1.12, 0.72), smoothstep(0.52, 0.8, n1 * 0.6 + n0 * 0.4) * 0.6);
+    // zbocze: sucha murawa, wyżej w stromiźnie odsłonięta glina, na końcu skała w warstwach
+    float forest = max(0.0, -vLand.z);
+    vec3 grit = vec3(1.0);
+    #ifdef USE_MAP
+      grit = mix(vec3(1.0), sampledDiffuseColor.rgb * 1.25, 0.75);
+    #endif
+    float fine = far < 60.0 ? (lgNoise(p / 0.23) - 0.5) * (1.0 - smoothstep(18.0, 60.0, far)) : 0.0;
+    float dry = smoothstep(0.13, 0.27, tilt) * (1.0 - forest);
+    base = mix(base, ${linear(0x7d7a45)} * grit * (0.72 + 0.5 * n2 + 0.3 * (n3 - 0.5) + 0.25 * fine), dry * 0.5);
+    // glina wychodzi płatami: kępy darni trzymają się nawet stromizny
+    float bare = smoothstep(0.33, 0.45, tilt + (n1 - 0.5) * 0.16 + (n2 - 0.5) * 0.14 + (n3 - 0.5) * 0.10 * near) * (1.0 - forest * 0.75);
+    vec3 clay = mix(${linear(0x75603f)}, ${linear(0x978159)}, n1) * grit * (0.72 + 0.4 * n2 + 0.42 * (n3 - 0.5) * near + 0.4 * fine);
+    // skała: nieregularne, pofalowane warstwy z cienkimi spękaniami
+    float lay = vAtPos.y + dot(p, vec2(0.05, -0.035)) + n1 * 2.6 + n2 * 0.9;
+    float s1 = lgNoise(vec2(dot(p, vec2(0.71, 0.70)) / 9.0, lay / 0.95)), s2 = lgNoise(vec2(dot(p, vec2(0.66, -0.75)) / 2.4, lay / 0.36));
+    float soft = smoothstep(0.35, 1.1, fwidth(lay));
+    s1 = mix(s1, 0.5, soft * 0.6);
+    s2 = mix(s2, 0.5, soft);
+    float crack = 1.0 - smoothstep(0.02, 0.10 + fwidth(s1), abs(s1 - 0.42));
+    vec3 stone = mix(${linear(0x686356)}, ${linear(0xa09680)}, clamp(s1 * 0.75 + s2 * 0.5 - 0.12, 0.0, 1.0)) * grit * (0.80 + 0.32 * n2 + 0.4 * (n3 - 0.5) * near + 0.35 * fine);
+    stone *= 1.0 - 0.42 * crack * (1.0 - soft);
+    // mech i trawa na półkach skalnych
+    stone = mix(stone, base, smoothstep(0.62, 0.78, s1 * 0.5 + n2 * 0.6) * 0.6);
+    clay = mix(clay, stone, smoothstep(0.47, 0.60, tilt + (n1 - 0.5) * 0.28 + (n2 - 0.5) * 0.24 + (n3 - 0.5) * 0.1 * near));
+    base = mix(base, clay, bare);
+    // dno wąwozu trzyma wilgoć
+    base = mix(base, ${linear(0x35491f)} * (0.75 + 0.5 * n2), smoothstep(0.55, 1.0, vLand.z) * (1.0 - bare) * 0.7);
+    diffuseColor.rgb = mix(diffuseColor.rgb, base, wildK);
+  }
   if (vField > 0.01) {
     vec2 p = vAtPos.xz;
     vec4 pl = lfPlot(p);

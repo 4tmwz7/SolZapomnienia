@@ -162,6 +162,36 @@ export function uplandAt(x: number, z: number): number {
   return spline(grid, x, z);
 }
 
+/** Jak głęboko (0..1) leży punkt w wąwozie rozcinającym wyżynę. */
+export function ravineAt(x: number, z: number, up = uplandAt(x, z)): number {
+  const high = smooth((up - 14) / 26);
+  if (high <= 0) return 0;
+  const where = smooth((noise(x / 1100, z / 1100, 541) - 0.42) / 0.16) * high;
+  if (where <= 0) return 0;
+  const r = Math.abs(noise(x / 390 + z / 1900, z / 390 - x / 1700, 542) - 0.5);
+  return r < 0.075 ? smooth(1 - r / 0.075) * where : 0;
+}
+
+/**
+ * Skarpy, półki i wąwozy wyżyn: poprawka w metrach do dodania na terenie bez dróg i zabudowy.
+ * Zbocze składa się miejscami w stopnie: płaska półka, potem krótka stroma skarpa.
+ */
+export function bluffAt(x: number, z: number): number {
+  const up = uplandAt(x, z);
+  if (up < 8) return 0;
+  const S = 25;
+  const steps = smooth((noise(x / 1500, z / 1500, 543) - 0.36) / 0.2) * smooth((up - 8) / 20)
+    // skarpa się urywa i przechodzi w łagodny stok, nie obiega wzgórza jak poziomica
+    * (0.15 + 0.85 * smooth((noise(x / 430, z / 430, 545) - 0.34) / 0.22));
+  let y = 0;
+  if (steps > 0) {
+    const level = up + noise(x / 310, z / 310, 544) * 13;
+    const i = Math.floor(level / S);
+    y = ((i + smooth((level / S - i - 0.31) / 0.38)) * S - level) * 0.88 * steps;
+  }
+  return y - 10 * ravineAt(x, z, up);
+}
+
 // ── wzgórza miasta ──
 
 const C_STEP = 60;

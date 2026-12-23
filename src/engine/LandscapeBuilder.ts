@@ -542,6 +542,26 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
           continue;
         }
         // otwarty kraj: kępy, pojedyncze drzewa, zarośla
+        // skarpa: rumosz, głazy i tarnina zamiast gładkiego zbocza
+        const steep = Math.hypot(height(x + 9, z) - height(x - 9, z), height(x, z + 9) - height(x, z - 9)) / 18;
+        if (steep > 0.25 && h < 0.05 + 0.22 * smooth((steep - 0.25) / 0.25)) {
+          if (!plantable(x, z, 1)) continue;
+          const roll = hash2(gx, gz, 465);
+          if (roll < 0.62) {
+            // wychodnia: duży głaz i kilka odłamków niżej; promień bryły to pół skali
+            const big = 1.4 + hash2(gz, gx, 466) ** 2 * 6.5 * smooth((noise(x / 60, z / 60, 467) - 0.3) / 0.35);
+            for (let q = 0; q < 4; q++) {
+              const s = q ? big * (0.18 + 0.3 * hash2(gx, q, gz + 468)) : big;
+              const a = hash2(gz, q, gx + 469) * 6.283, off = q ? big * (0.55 + 0.5 * hash2(q, gx, gz + 470)) : 0;
+              const rx = x + Math.cos(a) * off, rz = z + Math.sin(a) * off;
+              rocks.push(rx, height(rx, rz) + s * 0.08, rz, s, (h * 977 + q * 0.37) % 1);
+              const r = s * 0.42;
+              if (s > 1.2) cell.boxes.push({ minX: rx - r, maxX: rx + r, minZ: rz - r, maxZ: rz + r });
+            }
+          } else if (roll < 0.85) bush(x, z, 0.8 + roll * 1.2);
+          else tree(x, z, roll < 0.93 ? V.Birch : pickVariant('bor', x, z, hash2(gz, gx, 451)), 0.55 + hash2(gx, gz, 452) * 0.5);
+          continue;
+        }
         const m = noise(x / 190, z / 190, 51);
         const p = smooth((m - 0.45) / 0.26) * 0.55;
         if (h < p) {

@@ -8,6 +8,7 @@ Stan na 23 grudnia 2026.
 - **Zapis gry:** każde nowe trwałe pole dodaj w `GameStore` do `cloneSave` i `sanitizeSave`.
 - **Ulice Solnogrodu:** jedynym źródłem jest `src/data/cityStreets.ts`; budynki, ruch i mapa z niego korzystają.
 - **Rzeźba terenu:** wyżyny, wzgórza i doliny rzek liczy `src/engine/uplands.ts` (`uplandAt` dla województwa, `cityY` dla gruntu Solnogrodu). W mieście nie ma jednej wysokości: wszystko, co stawiasz, bierze `cityY(x, z)` albo `getTerrainHeight`. Miejsca, które muszą być równe (place, zakłady, wsie), dostają w tym pliku płaski taras. Dolina Przypławia, autostrada, lotnisko i masyw są z tej rzeźby wyłączone.
+- **Skarpy, wąwozy i grunt:** kształt daje `bluffAt` i `ravineAt` (uplands.ts), a trawę, glinę i skałę maluje w pikselu `patchFields` (landTerrain.ts) według stromizny. Atrybut `aField`: x pole, y naturalny grunt, z dno wąwozu (−1 w lesie). Głazy i zarośla na skarpach stawia LandscapeBuilder.
 - **Liczba świateł w scenie jest stała.** Ukrycie lampy zmienia ich liczbę i wymusza przebudowę shaderów (przycięcie). Zmieniaj jasność, nie widoczność.
 
 ## Wydajność
@@ -22,7 +23,7 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 ## Czego nie sprawdzono
 
 - po ostatniej optymalizacji: walka, lot samolotem, kurort, dłuższa jazda autem,
-- po dodaniu wyżyn i wzgórz: jazda autem po stromych ulicach, lot i lądowanie awionetką, wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
+- po dodaniu wyżyn i wzgórz: dłuższa jazda autem (krótkie podjazdy działają), lot i lądowanie awionetką, wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
 - wcześniej: pościg wrogów, śmierć w trybie fabularnym, pad, dźwięki, HDR, kolej linowa, wejście szlakiem na szczyt 2000 m.
 
 ## Pomysły na dalszą pracę

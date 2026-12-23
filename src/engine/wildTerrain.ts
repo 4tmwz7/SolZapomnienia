@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { WILD_DAM, WILD_KEEP, WILD_LAKES, WILD_PONDS, WILD_STREAMS, WILD_PLACES, WILD_RIVERS, WILD_ROADS, WILD_FORESTS, type WildLake, type WildRoadKind } from '../data/wildlands';
+import { bluffAt } from './uplands';
 
 export type HeightFn = (x: number, z: number) => number;
 
@@ -259,7 +260,7 @@ function sculpt(x: number, z: number, h: number): number {
   const roll = (noise(x / 520, z / 520, 201) - 0.5) * 24 + (noise(x / 170, z / 170, 202) - 0.5) * 6 + smooth((noise(x / 830, z / 830, 204) - 0.5) / 0.4) * 34;
   const g = Math.abs(noise(x / 640 + 3.7, z / 640 - 1.9, 203) - 0.5);
   const gully = g < 0.045 ? -7 * smooth(1 - g / 0.045) : 0;
-  let y = h + (roll + gully) * f;
+  let y = h + (roll + gully + bluffAt(x, z)) * f;
   for (const [bx, bz, r, amp] of BUMPS) {
     const d = Math.hypot(x - bx, z - bz);
     if (d < r) y += amp * smooth(1 - d / r) * f;

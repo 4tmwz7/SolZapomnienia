@@ -1200,7 +1200,7 @@ class ChunkBuilder {
           if (d < 30) c.lerp(other.set(l.id === 'zalew' ? 0x8f8a5e : 0xb3a67e), 1 - smooth((d - 8) / 22));
         }
         // białe łaty soli w gruncie
-        if (noise(x / 140, z / 140, 77) > 0.8) c.lerp(other.set(0xcfccc0), 0.55);
+        c.lerp(other.set(0xb3ad92), 0.38 * smooth((noise(x / 140, z / 140, 77) - 0.82) / 0.14));
         wildColor(x, z, c);
         if (inAirport(x, z, 30)) c.set(0x55663a).lerp(other.set(0x737a45), noise(x / 45, z / 160, 33));
       }
@@ -1934,7 +1934,7 @@ class ChunkBuilder {
     );
   }
 
-  /** Proste drogi polne co 1 km, zielone miedze i pojedyncze słupki — nic z tego nie koliduje. */
+  /** Proste drogi polne co 1 km i pojedyncze słupki — nic z tego nie koliduje. Miedze maluje shader pól. */
   private fields(): void {
     const p = Math.max(this.x0, FARM.x0);
     const q = Math.min(this.x1, FARM.x1);
@@ -1942,15 +1942,12 @@ class ChunkBuilder {
     const b = Math.min(this.z1, FARM.z1);
     if (q <= p || b <= a) return;
     const h = (x: number, z: number): number => rawHeight(x, z);
-    for (let z = Math.ceil(a / 250) * 250; z < b; z += 250) {
-      if (z % 1000 === 0) {
-        this.surf.ribbon(p, z, q, z, 2.8, 0x93805c, 0.14, h, 0, 20);
-        for (let x = p + 20; x < q; x += 60) this.put('deco', x, h(x, z + 4), z + 4, 0.14, 1.1, 0.14, 0x6b5138);
-      } else this.surf.ribbon(p, z, q, z, 0.8, 0x5f7a34, 0.1, h, 0, 20);
+    for (let z = Math.ceil(a / 1000) * 1000; z < b; z += 1000) {
+      this.surf.ribbon(p, z, q, z, 2.8, 0x93805c, 0.14, h, 0, 20);
+      for (let x = p + 20; x < q; x += 60) this.put('deco', x, h(x, z + 4), z + 4, 0.14, 1.1, 0.14, 0x6b5138);
     }
     const road = Math.floor(this.x0 / 1000) * 1000 + 120;
     if (road >= p && road < q) this.surf.ribbon(road, a, road, b, 2.8, 0x93805c, 0.15, h, 0, 20);
-    if (this.x0 >= p && this.x0 < q) this.surf.ribbon(this.x0, a, this.x0, b, 0.8, 0x5f7a34, 0.11, h, 0, 20);
   }
 
   private farmBase(x: number, z: number): void {
