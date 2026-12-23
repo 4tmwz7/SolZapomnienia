@@ -25,7 +25,7 @@ npm install
 | `npm run build` | sprawdzenie typów i kompilacja do `dist/` |
 | `npm run preview` | podgląd skompilowanej wersji |
 
-Paczka zip z gotową grą jest w [Releases](../../releases).
+Gotowe paczki są w [Releases](../../releases).
 
 ## Paczki: Windows, Linux, Android
 
@@ -38,6 +38,24 @@ Najpierw `npm install` i `npm run build` w katalogu głównym. Pliki lądują w 
 | Android `.apk` | `cd android && gradle assembleRelease` | JDK 17+, Gradle 8.13+, Android SDK 35 |
 
 Klucz podpisu APK trzyma się poza repozytorium, w `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Bez niego APK dostaje podpis testowy. Aktualizacja wgra się na starą wersję tylko z tym samym kluczem.
+
+### Wydania na GitHubie
+
+Tag `v1.2.3` uruchamia [workflow](.github/workflows/paczki.yml), który buduje wszystkie trzy paczki, sprawdza, czy wersje na Windows i Linuksa się uruchamiają, i tworzy z nich wydanie. Numer wersji bierze się z taga:
+
+```bash
+git tag v1.1.0
+git push origin v1.1.0
+```
+
+Wcześniej trzeba raz dodać dwa sekrety w Settings → Secrets and variables → Actions. Bez nich wydanie się zatrzyma, bo APK z innym podpisem nie zaktualizuje zainstalowanej gry.
+
+| Sekret | Wartość |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | wynik `base64 -w0 android/solzapomnienia.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | `storePassword` z `android/keystore.properties` |
+
+Zmiana w `desktop/`, `android/` albo w samym workflow uruchamia próbne budowanie bez wydania.
 
 Android: wersja 8.0 lub nowsza, Android System WebView 105 lub nowszy.
 

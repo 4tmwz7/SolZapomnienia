@@ -8,6 +8,10 @@ def keyFile = rootProject.file('keystore.properties')
 def keys = new Properties()
 if (keyFile.exists()) keyFile.withInputStream { keys.load(it) }
 
+// Jedna wersja dla wszystkich paczek: desktop/package.json. 1.2.3 daje kod 10203, więc każda część musi być < 100.
+def gameVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../desktop/package.json')).version
+def (major, minor, patch) = gameVersion.tokenize('.')*.toInteger()
+
 // Gra to gotowe pliki z ../dist (npm run build w katalogu głównym)
 def web = rootProject.file('../dist')
 tasks.register('copyGame', Sync) {
@@ -26,8 +30,8 @@ android {
         applicationId 'pl.solzapomnienia.gra'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '1.0.0'
+        versionCode major * 10000 + minor * 100 + patch
+        versionName gameVersion
     }
     sourceSets.main.assets.srcDirs += layout.buildDirectory.dir('game')
     signingConfigs {
