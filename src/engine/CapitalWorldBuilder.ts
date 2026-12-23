@@ -1,0 +1,2336 @@
+/**
+ * CapitalWorldBuilder.ts — otwarty świat 30 × 30 km ze Stolicą Województwa „Solnogród”.
+ *
+ * Świat jest strumieniowany: siatka chunków 500 × 500 m, w scenie żyje tylko okno 5 × 5 wokół
+ * gracza. Każdy chunk powstaje deterministycznie z hasha (cx, cz): teren, nawierzchnie
+ * (jedna scalona siatka), a wszystko powtarzalne idzie przez `InstancedMesh` z kolorem instancji.
+ *
+ * Kolizje budynków są „żywe” (`CollisionWorld.live`): trafiają tam tylko bryły w promieniu 90 m
+ * od gracza, więc nic nie narasta przy zwiedzaniu. Na stałe dochodzą jedynie tafle jezior.
+ *
+ * Na południu leży ok. 200 km² przejezdnych pól (`CAPITAL_FARM_FIELDS`) bez przeszkód.
+ *
+ * Dolina, Autostrada A-47 i Góra Solna są wycięte — ich teren i wysokości pozostają nietknięte.
+ */
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GROUND, type CollisionWorld, type LiveBox, type Shape } from './Collision';
+import { applyAtmosphere } from './Shaders';
+import { getHighwayZoneHeight } from './HighwayZoneBuilder';
+import { getMountainZoneHeight } from './MountainZoneBuilder';
+import { getTerrainHeight } from './Terrain';
+import { coastX, seaProfile, seaRoadDistance, seaRoadProfile, seaRoadZ, SEA_ROAD, SEA_Y } from './SeaBuilder';
+import { cityLook, createCrowd, CROWD_WALK, type Crowd } from './models/CrowdKit';
+import { airportHeight, airportReserved, inAirport, AIRPORT_NAME } from '../data/airport';
+import { buildAirport } from './AirportBuilder';
+import { buildCityArchitecture, cityKeepPoints, cityNight, planBlock } from './CityArchitecture';
+import { WILD_LAKES } from '../data/wildlands';
+import { setMassifBase } from './massifTerrain';
+import { MASSIF_RECT } from '../data/massif';
+import { lakeLevelOf, polyDist, wildColor, wildDeck, wildHeight, wildReserved } from './wildTerrain';
+import { CITY_RAIL, CITY_RING, CITY_RING_WIDTH, CITY_RIVER, CITY_STREETS } from '../data/cityStreets';
+import { CITY_AREAS, cityAreaAt, nearestStreet, pointInCityPoly, type CityStyle } from '../data/cityStreets';
+import { plotAt } from '../data/landscape';
+import { patchCityGround } from './CityGround';
+import { configureLand, landDeck, landHeight, landPaint, patchFields, waterEdge } from './landTerrain';
+import { buildLandscape } from './LandscapeBuilder';
+import { POIS, ECHOES, ARTIFACTS, SALVAGE_SPOTS } from '../data/world';
+import { NPCS } from '../data/narrative';
+import { WILD_CACHES } from '../data/wildlands';
+import { WORLD_LIFE_POINTS } from '../data/worldLife';
+import { CAPITAL_CONTEMPLATION_SPOTS, CAPITAL_INTERIORS, CAPITAL_NPCS } from '../data/capitalStory';
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Stałe i eksporty
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const CAPITAL_WORLD_HALF = 15000;
+export const CAPITAL_CENTER = { x: 6500, z: -2500 } as const;
+export const CAPITAL_LANDMARKS = {
+  ratusz: { x: 6500, z: -2560 },
+  kawiarnia: { x: 6320, z: -2420 },
+  redakcja: { x: 6720, z: -2380 },
+  podsluchownia: { x: 5100, z: -4200 },
+  warsztat: { x: 4200, z: -1800 },
+} as const;
+
+/** Prostokąt Solnogrodu (10 × 10 km). */
+export const CAPITAL_CITY_BOUNDS = { minX: 1500, maxX: 11500, minZ: -7500, maxZ: 2500 } as const;
+/** Oś obwodnicy (prostokąt). */
+export const CAPITAL_RING = { minX: 1700, maxX: 11300, minZ: -7300, maxZ: 2300 } as const;
+/** Pola rolne pod stolicą: 19,5 × 10,4 km ≈ 203 km². */
+export const CAPITAL_FARM_FIELDS = { minX: -4500, maxX: 15000, minZ: 2600, maxZ: 13000 } as const;
+/** Łączniki obwodnicy z Autostradą A-47 (osie jezdni, [x, z]). */
+export const CAPITAL_LINK_ROADS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
+  // przebieg w pasie autostrady dobrany pod łagodne podejście na jej skarpy
+  [[15, -1500], [28, -1498], [74, -1430], [110, -1456], [250, -1516], [500, -1545], [800, -1525], [1100, -1500], [1700, -1500]],
+  [[21, -2472], [34, -2468], [175, -2468], [200, -2465], [222, -2440], [250, -2457], [340, -2425], [700, -2440], [1000, -2475], [1700, -2475]],
+];
+
+export type CapitalServiceKind = 'cpn' | 'shop' | 'workshop' | 'garage_find' | 'salt_exchange' | 'press_office' | 'cargo_depot' | 'farm_hq';
+
+export interface CapitalServiceSpot {
+  id: string;
+  kind: CapitalServiceKind;
+  name: string;
+  x: number;
+  z: number;
+  carId?: string;
+}
+
+const spot = (id: string, kind: CapitalServiceKind, name: string, x: number, z: number, carId?: string): CapitalServiceSpot =>
+  carId ? { id, kind, name, x, z, carId } : { id, kind, name, x, z };
+
+export const CAPITAL_SERVICE_SPOTS: CapitalServiceSpot[] = [
+  // stacje paliw CPN — przy obwodnicy i w mieście
+  spot('cpn_obw_pd_zach', 'cpn', 'CPN · Obwodnica Południowa I', 3540, 2250),
+  spot('cpn_obw_pd_wsch', 'cpn', 'CPN · Obwodnica Południowa II', 7540, 2250),
+  spot('cpn_obw_pn_zach', 'cpn', 'CPN · Obwodnica Północna I', 3540, -7250),
+  spot('cpn_obw_pn_wsch', 'cpn', 'CPN · Obwodnica Północna II', 7540, -7250),
+  spot('cpn_obw_wsch_1', 'cpn', 'CPN · Obwodnica Wschodnia I', 11210, -4540),
+  spot('cpn_obw_wsch_2', 'cpn', 'CPN · Obwodnica Wschodnia II', 11210, -540),
+  spot('cpn_obw_zach_1', 'cpn', 'CPN · Obwodnica Zachodnia I', 1790, -4540),
+  spot('cpn_obw_zach_2', 'cpn', 'CPN · Obwodnica Zachodnia II', 1790, 210),
+  spot('cpn_zachod', 'cpn', 'CPN · Aleja Solna', 3540, -2540),
+  spot('cpn_handlowa', 'cpn', 'CPN · Strefa Handlowa', 4540, -1540),
+  spot('cpn_wschod', 'cpn', 'CPN · Osiedle Tysiąclecia', 9540, -2540),
+  spot('cpn_polnoc', 'cpn', 'CPN · Północna', 6540, -5540),
+  spot('cpn_poludnie', 'cpn', 'CPN · Górników', 5540, 460),
+  // sklepy
+  spot('shop_spolem_rynek', 'shop', 'Sklep „Społem” · Śródmieście', 6860, -2620),
+  spot('shop_pewex_centrum', 'shop', 'Pewex · Śródmieście', 6160, -2180),
+  spot('shop_spolem_sloneczne', 'shop', 'Sklep „Społem” · Os. Słoneczne', 2880, -3120),
+  spot('shop_spolem_tysiaclecia', 'shop', 'Sklep „Społem” · Os. Tysiąclecia', 8620, -3620),
+  spot('shop_pewex_handlowa', 'shop', 'Pewex · Strefa Handlowa', 4620, -2120),
+  spot('shop_spolem_gornikow', 'shop', 'Sklep „Społem” · Os. Górników', 4880, 380),
+  spot('shop_spolem_polnoc', 'shop', 'Sklep „Społem” · Os. Północne', 6880, -5620),
+  spot('shop_spolem_przedmiescia', 'shop', 'Sklep „Społem” · Przedmieścia', 9120, 880),
+  // zarobek
+  spot('salt_exchange_salina', 'salt_exchange', 'Kantor Soli i Antyków „Salina”', 6370, -2310),
+  spot('workshop_bogdan', 'workshop', 'Warsztat Renowacji Klasyków „Mistrz Bogdan”', 4200, -1800),
+  spot('press_kurier', 'press_office', 'Redakcja „Kuriera Solnogrodzkiego”', 6720, -2380),
+  spot('cargo_terminal', 'cargo_depot', 'Terminal Solanki i Przewozów VIP', 1880, -2380),
+  spot('farm_zloty_klos', 'farm_hq', 'Gospodarstwo Rolne „Złoty Kłos”', 6120, 2820),
+  // porzucone klasyki
+  spot('find_syrena_sport', 'garage_find', 'Zarośnięta stodoła · Syrena Sport', 3200, -8900, 'syrena_sport'),
+  spot('find_stratopolonez', 'garage_find', 'Opuszczony garaż · Stratopolonez', -4200, -6800, 'stratopolonez'),
+  spot('find_warszawa_210', 'garage_find', 'Opuszczony garaż · Warszawa 210', 10800, -5400, 'warszawa_210'),
+  spot('find_mercedes_w123', 'garage_find', 'Stary garaż · Mercedes W123', 9600, 1900, 'mercedes_w123'),
+  spot('find_porsche_911', 'garage_find', 'Stodoła Pewexu · Porsche 911', 4800, 5200, 'porsche_911_pewex'),
+];
+
+/** 12 chatek w lesie (ganek od strony +z, punkt = próg). */
+export const CAPITAL_FOREST_CABINS: ReadonlyArray<{ id: string; x: number; z: number }> = [
+  [-3800, -4600], [-6900, -1200], [-5600, 2800], [-9200, -5200], [-2400, -9600], [1800, -12200],
+  [7200, -10400], [12900, -6400], [-10400, 10200], [-7600, 12800], [-6400, 8400], [-9800, 4200],
+].map(([x, z], i) => ({ id: `cabin_${String(i + 1).padStart(2, '0')}`, x, z }));
+
+const VILLAGES = [
+  { name: 'Kamionka', x: -5200, z: -2000 },
+  { name: 'Lipowiec', x: 2600, z: -10500 },
+  { name: 'Borki', x: -8500, z: 5200 },
+  { name: 'Zarzecze', x: 12800, z: -9000 },
+  { name: 'Brzozówka', x: -6000, z: 5500 },
+  { name: 'Jodłów', x: 7800, z: 14100 },
+  { name: 'Solny Dół', x: -9900, z: -7200 },
+  { name: 'Podgórze', x: 13200, z: -600 },
+] as const;
+
+const LAKES = [
+  { name: 'Jezioro Solne', x: -7000, z: 3000, r: 420 },
+  { name: 'Jezioro Czarne', x: -7800, z: 11200, r: 350 },
+  { name: 'Jezioro Północne', x: 5000, z: -11500, r: 500 },
+  { name: 'Jezioro Żurawie', x: 13800, z: 1500, r: 300 },
+  { name: 'Wielka Toń', x: -9200, z: -10200, r: 600 },
+  { name: 'Jezioro Trzcinowe', x: -9500, z: 8000, r: 250 },
+  { name: 'Glinianka', x: 13200, z: -3000, r: 260 },
+  { name: 'Jezioro Leśne', x: -9300, z: 500, r: 350 },
+] as const;
+
+const CHUNK_SIZE = 500;
+const RADIUS = 2;
+const FLAT_Y = 11.2;
+const HALF = CAPITAL_WORLD_HALF;
+
+interface Rect { x0: number; x1: number; z0: number; z1: number }
+const rect = (x0: number, x1: number, z0: number, z1: number): Rect => ({ x0, x1, z0, z1 });
+
+/** Obszary, w których teren rysują istniejące strefy (moje siatki je omijają). */
+const CUT_VALLEY = rect(-1400, 1400, -1400, 1400);
+const CUT_HIGHWAY = rect(-230, 250, -2620, -545);
+const CUT_MOUNTAIN = rect(-2260, -105, -3560, -1540);
+const CUT_MASSIF = rect(MASSIF_RECT.x0, MASSIF_RECT.x1, MASSIF_RECT.z0, MASSIF_RECT.z1);
+const CUTS = [CUT_VALLEY, CUT_HIGHWAY, CUT_MOUNTAIN, CUT_MASSIF];
+const FARM = rect(CAPITAL_FARM_FIELDS.minX, CAPITAL_FARM_FIELDS.maxX, CAPITAL_FARM_FIELDS.minZ, CAPITAL_FARM_FIELDS.maxZ);
+// krajobraz: punkty, które mają zostać suche i na swoim poziomie, oraz drogi tego modułu
+configureLand({
+  sample: (x, z) => wildHeight(x, z, naturalHeight),
+  half: HALF,
+  ring: CAPITAL_RING,
+  cuts: CUTS,
+  get keeps(): Array<readonly [number, number, number]> {
+    const points = (list: ReadonlyArray<object>, r: number): Array<readonly [number, number, number]> =>
+      list.flatMap((o) => {
+        const p = o as { x?: number; z?: number; position?: { x: number; z: number } };
+        const x = p.x ?? p.position?.x;
+        const z = p.z ?? p.position?.z;
+        return typeof x === 'number' && typeof z === 'number' ? [[x, z, r] as const] : [];
+      });
+    return [
+      ...points(POIS, 9), ...points(ECHOES, 9), ...points(ARTIFACTS, 7), ...points(SALVAGE_SPOTS, 7), ...points(NPCS, 12), ...points(CAPITAL_NPCS, 12),
+      ...points(CAPITAL_CONTEMPLATION_SPOTS, 9), ...points(CAPITAL_INTERIORS, 24), ...points(WILD_CACHES, 8), ...points(WORLD_LIFE_POINTS, 22),
+      ...CAPITAL_SERVICE_SPOTS.map((s) => [s.x, s.z, s.kind === 'garage_find' ? 24 : s.kind === 'farm_hq' ? 60 : 36] as const),
+      ...CAPITAL_FOREST_CABINS.map((c) => [c.x, c.z, 18] as const),
+      ...VILLAGES.map((v) => [v.x, v.z, 140] as const),
+      ...LAKES.map((l) => [l.x, l.z, l.r + 30] as const),
+    ];
+  },
+  get roads(): Array<{ pts: ReadonlyArray<readonly [number, number]>; half: number }> {
+    const R = CAPITAL_RING;
+    return [
+      ...CAPITAL_LINK_ROADS.map((pts) => ({ pts, half: 6.4 })),
+      { pts: SEA_ROAD, half: 5.4 },
+      { pts: CITY_RING, half: CITY_RING_WIDTH / 2 + 3 },
+      ...CITY_STREETS.map((s) => ({ pts: s.pts, half: s.width / 2 + 2 })),
+      { pts: CITY_RIVER.pts, half: CITY_RIVER.width / 2 + 3 },
+      { pts: CITY_RAIL, half: 6 },
+      // dojazd na lotnisko sięga do północnego łuku obwodnicy
+      { pts: [[4500, -9325], [4500, R.minZ], [4500, Math.min(...CITY_RING.filter((p) => Math.abs(p[0] - 4500) < 250).map((p) => p[1]))]] as Array<[number, number]>, half: 7 },
+      { pts: [[6120, R.maxZ], [6120, 2850]] as Array<[number, number]>, half: 5 },
+      ...VILLAGES.map((v) => ({ pts: [[v.x - 130, v.z], [v.x + 130, v.z]] as Array<[number, number]>, half: 3.2 })),
+    ];
+  },
+});
+
+/** złoto zboża, zaorana ziemia, rzepak, łąka, ściernisko */
+const CROPS = [0xc7a648, 0x6b4c32, 0xd6c12c, 0x67863a, 0xb29a5e, 0xc7a648];
+
+const PLAZA = rect(6380, 6620, -2640, -2380);
+export type BlockStyle = 'center' | 'blocks' | 'industry' | 'commerce' | 'suburb' | 'park';
+
+const boundsOf = (poly: ReadonlyArray<readonly [number, number]>): Rect => {
+  const xs = poly.map((p) => p[0]);
+  const zs = poly.map((p) => p[1]);
+  return rect(Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs));
+};
+const DISTRICT_STYLE: Record<CityStyle, BlockStyle> = { oldtown: 'center', center: 'center', blocks: 'blocks', industry: 'industry', commerce: 'commerce', suburb: 'suburb', park: 'park', green: 'suburb', allotments: 'suburb' };
+/** obrysy dzielnic jako prostokąty (dawny kształt danych); dokładne wielokąty: `CITY_AREAS` */
+const DISTRICTS: Array<{ name: string; style: BlockStyle; area: Rect }> = CITY_AREAS.map((a) => ({ name: a.name, style: DISTRICT_STYLE[a.style], area: boundsOf(a.poly) }));
+
+/** Dane dla map: te same obiekty, z których powstaje miasto. */
+export { DISTRICTS as CITY_DISTRICTS, PLAZA as CITY_PLAZA, VILLAGES as PROVINCE_VILLAGES, LAKES as PROVINCE_LAKES };
+/** Dawny prosty kanał zastąpiła rzeka (`CITY_RIVER`); pusty, żeby stare mapy nic nie rysowały. */
+export const CITY_CANAL = { z: -3375, half: 0, x0: 0, x1: 0 } as const;
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Matematyka
+// ─────────────────────────────────────────────────────────────────────────────
+
+const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
+const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+const smooth = (v: number): number => {
+  const t = clamp(v, 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+function hash2(ix: number, iz: number, salt = 0): number {
+  let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iz | 0, 668265263) ^ Math.imul(salt + 1, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function makeRng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function noise(x: number, z: number, salt: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = smooth(x - ix);
+  const fz = smooth(z - iz);
+  return lerp(
+    lerp(hash2(ix, iz, salt), hash2(ix + 1, iz, salt), fx),
+    lerp(hash2(ix, iz + 1, salt), hash2(ix + 1, iz + 1, salt), fx),
+    fz,
+  );
+}
+
+const rectDist = (x: number, z: number, r: Rect): number => Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.z0 - z, 0, z - r.z1));
+const inRect = (x: number, z: number, r: Rect, pad = 0): boolean => x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
+
+function segDist(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+}
+
+function linkDistance(x: number, z: number): number {
+  if (x < -100 || x > 1850 || z < -2650 || z > -1350) return Infinity;
+  let best = Infinity;
+  for (const road of CAPITAL_LINK_ROADS) {
+    for (let i = 1; i < road.length; i++) best = Math.min(best, segDist(x, z, road[i - 1][0], road[i - 1][1], road[i][0], road[i][1]));
+  }
+  return best;
+}
+
+/** Odcinki obwodnicy w kratach 200 m. */
+const ringCells = new Map<number, number[]>();
+for (let i = 1; i < CITY_RING.length; i++) {
+  const [ax, az] = CITY_RING[i - 1];
+  const [bx, bz] = CITY_RING[i];
+  for (let cx = Math.floor((Math.min(ax, bx) - 100) / 200); cx <= Math.floor((Math.max(ax, bx) + 100) / 200); cx++) {
+    for (let cz = Math.floor((Math.min(az, bz) - 100) / 200); cz <= Math.floor((Math.max(az, bz) + 100) / 200); cz++) {
+      const k = cx * 100003 + cz;
+      const list = ringCells.get(k);
+      if (list) list.push(i);
+      else ringCells.set(k, [i]);
+    }
+  }
+}
+
+/** Odległość od osi obwodnicy (Infinity, gdy dalej niż ok. 100 m). */
+function ringDistance(x: number, z: number): number {
+  let best = Infinity;
+  for (const i of ringCells.get(Math.floor(x / 200) * 100003 + Math.floor(z / 200)) ?? []) best = Math.min(best, segDist(x, z, CITY_RING[i - 1][0], CITY_RING[i - 1][1], CITY_RING[i][0], CITY_RING[i][1]));
+  return best;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Wysokość terenu
+// ─────────────────────────────────────────────────────────────────────────────
+
+function hills(x: number, z: number): number {
+  const n = noise(x / 1100, z / 1100, 11) * 0.72 + noise(x / 340, z / 340, 12) * 0.28;
+  return 12 + 36 * smooth((n - 0.22) / 0.56);
+}
+
+/** Płaskie miejsca w lesie: wioski, chatki, garaże poza miastem. */
+let flatSites: Array<{ x: number; z: number; r: number; fade: number; y: number }> | null = null;
+function sites(): NonNullable<typeof flatSites> {
+  if (flatSites) return flatSites;
+  flatSites = [
+    ...VILLAGES.map((v) => ({ x: v.x, z: v.z, r: 130, fade: 140, y: hills(v.x, v.z) })),
+    ...CAPITAL_FOREST_CABINS.map((c) => ({ x: c.x, z: c.z, r: 16, fade: 50, y: hills(c.x, c.z) })),
+    ...CAPITAL_SERVICE_SPOTS.filter((s) => s.kind === 'garage_find' && !inRect(s.x, s.z, rect(1500, 11500, -7500, 2500))).map((s) => ({ x: s.x, z: s.z, r: 24, fade: 60, y: hills(s.x, s.z) })),
+  ];
+  return flatSites;
+}
+
+const lakeLevel = (l: (typeof LAKES)[number]): number => hills(l.x, l.z);
+
+/** Teren poza wpływem łączników: wzgórza → jeziora → polany → miasto → szwy ze strefami. */
+function baseHeight(x: number, z: number): number {
+  let h = hills(x, z);
+  for (const l of LAKES) {
+    const d = Math.hypot(x - l.x, z - l.z);
+    if (d < l.r + 180) h = lerp(lakeLevel(l), h, smooth((d - l.r - 20) / 160));
+  }
+  for (const s of sites()) {
+    if (Math.abs(x - s.x) > s.r + s.fade || Math.abs(z - s.z) > s.r + s.fade) continue;
+    h = lerp(s.y, h, smooth((Math.hypot(x - s.x, z - s.z) - s.r) / s.fade));
+  }
+  const dFarm = rectDist(x, z, FARM);
+  if (dFarm < 500) h = lerp(FLAT_Y + 2.6 * noise(x / 620, z / 620, 91), h, smooth(dFarm / 500));
+  const C = CAPITAL_CITY_BOUNDS;
+  const dCity = rectDist(x, z, rect(C.minX, C.maxX, C.minZ, C.maxZ));
+  if (dCity < 600) h = lerp(FLAT_Y, h, smooth(dCity / 600));
+  if (x < -9000) h = seaProfile(x, z, h);
+
+  // szwy: na krawędzi strefy wysokość równa jest wysokości sąsiada
+  let sum = 0;
+  let weights = 0;
+  let pull = 0;
+  const edge = (cut: Rect, reach: number, sample: (px: number, pz: number) => number | null): void => {
+    const d = rectDist(x, z, cut);
+    if (d >= reach) return;
+    const v = sample(clamp(x, cut.x0, cut.x1), clamp(z, cut.z0, cut.z1));
+    if (v === null) return;
+    const k = smooth(1 - d / reach);
+    const w = k / (d * d + 0.01);
+    sum += v * w;
+    weights += w;
+    pull = Math.max(pull, k);
+  };
+  edge(CUT_VALLEY, 300, getTerrainHeight);
+  edge(CUT_HIGHWAY, 260, (px, pz) => getHighwayZoneHeight(clamp(px, -229, 249), Math.min(pz, -1410)));
+  edge(CUT_MOUNTAIN, 320, getMountainZoneHeight);
+  if (weights > 0) h = lerp(h, sum / weights, pull);
+  return h;
+}
+
+/** Profil wysokości łączników, próbkowany co ~5 m: [x, z, y]. */
+let linkSamples: Float32Array[] | null = null;
+function linkProfiles(): Float32Array[] {
+  if (linkSamples) return linkSamples;
+  linkSamples = CAPITAL_LINK_ROADS.map((road) => {
+    const out: number[] = [];
+    let exitY: number | null = null;
+    for (let i = 1; i < road.length; i++) {
+      const [ax, az] = road[i - 1];
+      const [bx, bz] = road[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 5));
+      for (let k = i === 1 ? 0 : 1; k <= n; k++) {
+        const x = lerp(ax, bx, k / n);
+        const z = lerp(az, bz, k / n);
+        let y: number;
+        if (x <= 250) y = getHighwayZoneHeight(x, z) ?? FLAT_Y;
+        else {
+          exitY ??= getHighwayZoneHeight(249, z) ?? FLAT_Y;
+          const grade = lerp(exitY, FLAT_Y, smooth((x - 250) / 900));
+          y = lerp(baseHeight(x, z), grade, smooth((x - 250) / 120));
+        }
+        out.push(x, z, y);
+      }
+    }
+    return Float32Array.from(out);
+  });
+  return linkSamples;
+}
+
+let seaRoadY: ((x: number) => number) | null = null;
+
+/** Teren przed przeróbkami północy i zachodu (WildlandsBuilder). */
+function naturalHeight(x: number, z: number): number {
+  let h = airportHeight(x, z, baseHeight(x, z), baseHeight);
+  const road = seaRoadDistance(x, z);
+  if (road < 60) {
+    seaRoadY ??= seaRoadProfile(baseHeight);
+    h = lerp(seaRoadY(x), h, smooth((road - 16) / 40));
+  }
+  if (x > 250 && x < 1850 && z > -2620 && z < -1400) {
+    let best = 100 * 100;
+    let y = 0;
+    for (const p of linkProfiles()) {
+      for (let i = 0; i < p.length; i += 3) {
+        const d = (p[i] - x) ** 2 + (p[i + 1] - z) ** 2;
+        if (d < best) {
+          best = d;
+          y = p[i + 2];
+        }
+      }
+    }
+    if (best < 100 * 100) h = lerp(h, y, (1 - smooth((Math.sqrt(best) - 30) / 70)) * smooth((x - 250) / 120));
+  }
+  return h;
+}
+
+/** Wysokość mojego terenu (także na samych krawędziach wycięć). */
+function rawHeight(x: number, z: number): number {
+  return landHeight(x, z, wildHeight(x, z, naturalHeight));
+}
+// masyw północno-wschodni dokleja swoją górę do tego terenu
+setMassifBase(rawHeight);
+
+export function getCapitalWorldHeight(x: number, z: number): number | null {
+  if (Math.abs(x) > HALF || Math.abs(z) > HALF) return null;
+  if (Math.abs(x) < 1410 && Math.abs(z) < 1410) return null;
+  if (z >= -2620 && z <= -545 && Math.abs(x - 10) < 240) return null;
+  if (x >= -2260 && x <= -95 && z >= -3560 && z <= -1540) return null;
+  if (x >= MASSIF_RECT.x0 && x <= MASSIF_RECT.x1 && z >= MASSIF_RECT.z0 && z <= MASSIF_RECT.z1) return null;
+  const h = rawHeight(x, z);
+  return wildDeck(x, z) ?? landDeck(x, z) ?? h;
+}
+
+/** Wysokość powierzchni z uwzględnieniem stref sąsiednich — dla nawierzchni łączników. */
+function surfaceHeight(x: number, z: number): number {
+  return getCapitalWorldHeight(x, z) ?? getHighwayZoneHeight(x, z) ?? FLAT_Y;
+}
+
+const riverDistance = (x: number, z: number): number => {
+  let best = Infinity;
+  const pts = CITY_RIVER.pts;
+  for (let i = 1; i < pts.length; i++) {
+    if (Math.abs(x - pts[i][0]) > 200) continue;
+    best = Math.min(best, segDist(x, z, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]));
+  }
+  return best;
+};
+
+/** Miejsca latarń przy ulicach, pogrupowane po chunkach świata. */
+let lampMap: Map<string, Array<[number, number]>> | null = null;
+function streetLamps(): Map<string, Array<[number, number]>> {
+  if (lampMap) return lampMap;
+  lampMap = new Map();
+  const step = { aleja: 42, ulica: 46, uliczka: 34, bulwar: 30 } as const;
+  for (const s of CITY_STREETS) {
+    let run = 10;
+    let side = 1;
+    for (let i = 1; i < s.pts.length; i++) {
+      const [ax, az] = s.pts[i - 1];
+      const [bx, bz] = s.pts[i];
+      const len = Math.hypot(bx - ax, bz - az);
+      // wąskie uliczki na przedmieściach świecą rzadziej
+      const gap = step[s.kind] * (s.kind === 'uliczka' && cityAreaAt(ax, az)?.style !== 'oldtown' ? 2 : 1);
+      for (; run < len; run += gap) {
+        const off = (s.width / 2 + 1.1) * side;
+        const x = ax + ((bx - ax) * run) / len - ((bz - az) / len) * off;
+        const z = az + ((bz - az) * run) / len + ((bx - ax) / len) * off;
+        side = -side;
+        const k = `${Math.floor(x / CHUNK_SIZE)}:${Math.floor(z / CHUNK_SIZE)}`;
+        const list = lampMap.get(k);
+        if (list) list.push([x, z]);
+        else lampMap.set(k, [[x, z]]);
+      }
+      run -= len;
+    }
+  }
+  return lampMap;
+}
+
+/** Przecięcia ulic z rzeką: środek mostu, kierunek i wymiary balustrad. */
+let bridges: Array<{ x: number; z: number; tx: number; tz: number; half: number; length: number }> | null = null;
+function riverBridges(): NonNullable<typeof bridges> {
+  if (bridges) return bridges;
+  bridges = [];
+  const river = CITY_RIVER.pts;
+  for (const s of CITY_STREETS) {
+    if (s.kind === 'bulwar') continue;
+    for (let i = 1; i < s.pts.length; i++) {
+      const [ax, az] = s.pts[i - 1];
+      const [bx, bz] = s.pts[i];
+      for (let j = 1; j < river.length; j++) {
+        const [cx, cz] = river[j - 1];
+        const [dx, dz] = river[j];
+        const den = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx);
+        if (Math.abs(den) < 1e-6) continue;
+        const t = ((cx - ax) * (dz - cz) - (cz - az) * (dx - cx)) / den;
+        const u = ((cx - ax) * (bz - az) - (cz - az) * (bx - ax)) / den;
+        if (t < 0 || t >= 1 || u < 0 || u >= 1) continue;
+        const len = Math.hypot(bx - ax, bz - az);
+        const tx = (bx - ax) / len;
+        const tz = (bz - az) / len;
+        // im skośniej, tym dłuższy most
+        const sin = Math.max(0.35, Math.abs(tx * ((dz - cz) / Math.hypot(dx - cx, dz - cz)) - tz * ((dx - cx) / Math.hypot(dx - cx, dz - cz))));
+        bridges.push({ x: ax + (bx - ax) * t, z: az + (bz - az) * t, tx, tz, half: s.width / 2 + 1.8, length: CITY_RIVER.width / sin + 4 });
+      }
+    }
+  }
+  return bridges;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Nazwy obszarów
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function getCapitalDistrictAt(x: number, z: number): string | null {
+  if (Math.abs(x) > HALF || Math.abs(z) > HALF) return null;
+  if (linkDistance(x, z) < 16) return 'Obwodnica Solnogrodu';
+  if (getCapitalWorldHeight(x, z) === null) return null;
+  if (ringDistance(x, z) < 24) return 'Obwodnica Solnogrodu';
+  if (inAirport(x, z)) return AIRPORT_NAME;
+  const C = CAPITAL_CITY_BOUNDS;
+  if (x >= C.minX && x <= C.maxX && z >= C.minZ && z <= C.maxZ) {
+    if (inRect(x, z, PLAZA)) return 'Solnogród · Plac Wyborczy';
+    const d = cityAreaAt(x, z);
+    return `Solnogród · ${d ? d.name : 'Zielony Pierścień'}`;
+  }
+  if (x < -9500) {
+    const d = x - coastX(z);
+    if (d < 420 && Math.abs(z - 2420) < 380) return 'Kurort „Słone Piaski”';
+    if (d < -4) return 'Morze';
+    if (d < 180) return 'Wybrzeże';
+  }
+  const lake = LAKES.find((l) => Math.hypot(x - l.x, z - l.z) < l.r + 60);
+  if (lake) return lake.name;
+  const village = VILLAGES.find((v) => Math.hypot(x - v.x, z - v.z) < 200);
+  if (village) return `Wieś ${village.name}`;
+  if (inRect(x, z, FARM)) return 'Pola Solnogrodzkie';
+  if (z < C.minZ) return 'Bory Północne';
+  if (z > C.maxZ) return 'Bory Południowe';
+  if (x > C.maxX) return 'Wzgórza Wschodnie';
+  if (x < -2260) return 'Puszcza Zachodnia';
+  return 'Lasy Podmiejskie';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Geometrie wspólne
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Nieindeksowana kopia z jednolitym kolorem wierzchołków. */
+function paint(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  if (g !== geo) geo.dispose();
+  const k = new THREE.Color(hex);
+  const n = g.getAttribute('position').count;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) col.set([k.r, k.g, k.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+  return g;
+}
+
+function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const g = mergeGeometries(parts, false)!;
+  for (const p of parts) p.dispose();
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** Prostopadłościan z dołem na wysokości `y`. */
+const bx = (w: number, h: number, d: number, x: number, y: number, z: number, hex: number): THREE.BufferGeometry =>
+  paint(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), hex);
+
+/** UV wskazujące kawałek gładkiej ściany w teksturze okien (dachy, balkony). */
+function flatUv(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const uv = g.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.004, 0.004);
+  return g;
+}
+
+const solidPart = (w: number, h: number, d: number, x: number, y: number, z: number, hex: number): THREE.BufferGeometry => flatUv(bx(w, h, d, x, y, z, hex));
+
+/** Ściany z oknami: jeden kafel tekstury = 4 okna × 4 piętra (12,8 × 12 m). */
+function walls(w: number, h: number, d: number, x = 0, y = 0, z = 0): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const uv = g.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) {
+    const face = Math.floor(i / 4);
+    if (face === 2 || face === 3) uv.setXY(i, 0.004, 0.004);
+    else uv.setXY(i, (uv.getX(i) * (face < 2 ? d : w)) / 12.8, (uv.getY(i) * h) / 12);
+  }
+  g.translate(x, y + h / 2, z);
+  return paint(g, 0xffffff);
+}
+
+/** Dach dwuspadowy 1×1×1, kalenica wzdłuż X, podstawa na y = 0. */
+function gable(): THREE.BufferGeometry {
+  const A = [-0.5, 0, -0.5], B = [0.5, 0, -0.5], C = [0.5, 0, 0.5], D = [-0.5, 0, 0.5], E = [-0.5, 1, 0], F = [0.5, 1, 0];
+  const tris = [A, E, F, A, F, B, C, F, E, C, E, D, A, D, E, B, F, C];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(tris.flat(), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(tris.length * 2), 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+const roofPart = (w: number, h: number, d: number, y: number, hex: number): THREE.BufferGeometry => flatUv(paint(gable().scale(w, h, d).translate(0, y, 0), hex));
+
+interface Prefab { geo: THREE.BufferGeometry; w: number; d: number; h: number }
+
+function buildingPrefabs(): Record<string, Prefab> {
+  const roof = 0x55504a;
+  const tenement = (w: number, floors: number, d: number, roofHex: number): Prefab => {
+    const h = floors * 3;
+    const parts = [
+      solidPart(w + 0.3, 3.4, d + 0.3, 0, 0, 0, 0x8f8578),
+      walls(w, h, d, 0, 3.4),
+      solidPart(w + 0.7, 0.4, d + 0.7, 0, h + 3.4, 0, 0xd8d0c0),
+      roofPart(w + 0.6, 3.6, d + 0.6, h + 3.8, roofHex),
+    ];
+    for (let x = -w / 2 + 3; x <= w / 2 - 2; x += 4.4) parts.push(solidPart(2.6, 2.2, 0.2, x, 0.5, d / 2 + 0.18, 0x2b3238));
+    parts.push(solidPart(w, 0.25, 1.1, 0, 2.95, d / 2 + 0.55, 0x7a3a2e));
+    for (const x of [-w / 4, w / 4]) parts.push(solidPart(0.9, 2.2, 0.9, x, h + 5.4, 0, 0x6b4a3c));
+    return { geo: merged(parts), w, d, h: h + 7.4 };
+  };
+  const out: Record<string, Prefab> = {
+    tenA: tenement(22, 4, 13, 0x8a4a38),
+    tenB: tenement(16, 5, 13, 0x4d5a5e),
+    house: {
+      geo: merged([walls(10, 3, 8), solidPart(10.3, 0.4, 8.3, 0, 0, 0, 0x6f6a62), roofPart(11, 3, 9, 3, 0x8a4a38), solidPart(1.3, 2.2, 0.2, 2.6, 0, 4.05, 0x3f4a3a), solidPart(0.7, 2, 0.7, -2.6, 4, 0, 0x7a4a38)]),
+      w: 10, d: 8, h: 6.4,
+    },
+    pav: {
+      geo: merged([solidPart(24, 4.4, 12, 0, 0, 0, 0xe4dfd2), solidPart(21, 2.4, 0.2, -0.5, 0.4, 6.05, 0x22303a), solidPart(25, 0.35, 14, 0, 3.2, 0.9, 0x9c3b2e), solidPart(24.4, 0.5, 12.4, 0, 4.4, 0, roof)]),
+      w: 24, d: 12, h: 4.9,
+    },
+  };
+  return out;
+}
+
+/** Sylwetka auta: profil boczny (dł. × wys.) wyciągnięty na szerokość; przód w stronę +z. */
+function carGeometry(body: number[][], glass: number[][], width: number, paintHex: number, wheelZ: number): THREE.BufferGeometry {
+  const extrude = (pts: number[][], w: number, hex: number): THREE.BufferGeometry => {
+    const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+    const g = new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false });
+    g.translate(0, 0, -w / 2).rotateY(-Math.PI / 2);
+    g.computeVertexNormals();
+    return paint(g, hex);
+  };
+  const parts = [extrude(body, width, paintHex), extrude(glass, width + 0.04, 0x1b252b)];
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      parts.push(paint(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 12).rotateZ(Math.PI / 2).translate(sx * (width / 2 - 0.02), 0.34, sz * wheelZ), 0x121212));
+      parts.push(paint(new THREE.CylinderGeometry(0.17, 0.17, 0.26, 10).rotateZ(Math.PI / 2).translate(sx * (width / 2), 0.34, sz * wheelZ), 0xa8a8a2));
+    }
+    parts.push(bx(0.28, 0.14, 0.08, sx * (width / 2 - 0.28), 0.66, body[0][0] * -1 + 0.02, 0xfff2c8));
+    parts.push(bx(0.28, 0.14, 0.08, sx * (width / 2 - 0.28), 0.7, body[0][0] - 0.02, 0x8a1c16));
+  }
+  return merged(parts);
+}
+
+/** Profile klasyków: nadwozie, przeszklenie, szerokość, rozstaw osi/2. Oś X profilu: tył (−) → przód (+). */
+const CAR_SHAPES: Record<string, { body: number[][]; glass: number[][]; w: number; axle: number; paint: number }> = {
+  syrena_sport: {
+    body: [[-2.05, 0.35], [2.05, 0.35], [2.1, 0.66], [1.6, 0.82], [0.55, 0.9], [-0.05, 1.3], [-0.7, 1.3], [-1.7, 0.9], [-2.1, 0.72]],
+    glass: [[0.42, 0.93], [-0.08, 1.24], [-0.66, 1.24], [-1.4, 0.95]], w: 1.6, axle: 1.3, paint: 0x8f3a30,
+  },
+  stratopolonez: {
+    body: [[-1.9, 0.35], [2.0, 0.3], [2.1, 0.55], [0.6, 0.9], [0.0, 1.28], [-0.9, 1.26], [-1.45, 1.02], [-1.9, 1.05]],
+    glass: [[0.48, 0.92], [-0.04, 1.22], [-0.85, 1.2], [-1.2, 0.98]], w: 1.78, axle: 1.2, paint: 0xd9d4c4,
+  },
+  warszawa_210: {
+    body: [[-2.25, 0.4], [2.25, 0.4], [2.3, 0.95], [1.9, 1.1], [0.85, 1.12], [0.55, 1.66], [-0.9, 1.68], [-1.35, 1.15], [-2.2, 1.05]],
+    glass: [[0.74, 1.15], [0.5, 1.58], [-0.85, 1.6], [-1.2, 1.16]], w: 1.68, axle: 1.42, paint: 0x3f5a4a,
+  },
+  mercedes_w123: {
+    body: [[-2.35, 0.38], [2.35, 0.38], [2.38, 0.9], [2.2, 1.0], [0.95, 1.04], [0.35, 1.5], [-0.95, 1.5], [-1.45, 1.08], [-2.35, 1.02]],
+    glass: [[0.8, 1.06], [0.3, 1.42], [-0.92, 1.42], [-1.32, 1.08]], w: 1.78, axle: 1.45, paint: 0x7a6f52,
+  },
+  porsche_911: {
+    body: [[-2.0, 0.36], [2.05, 0.36], [2.14, 0.62], [1.8, 0.78], [0.75, 0.88], [0.15, 1.3], [-0.55, 1.34], [-1.55, 0.98], [-2.08, 0.86]],
+    glass: [[0.62, 0.91], [0.13, 1.24], [-0.55, 1.27], [-1.25, 1.0]], w: 1.72, axle: 1.22, paint: 0xb8862e,
+  },
+};
+
+function treeGeometries(): Record<'pine' | 'birch' | 'oak' | 'bush', THREE.BufferGeometry> {
+  const trunk = (r: number, h: number, hex: number): THREE.BufferGeometry => paint(new THREE.CylinderGeometry(r * 0.6, r, h, 5, 1, true).translate(0, h / 2, 0), hex);
+  const crown = (r: number, x: number, y: number, z: number, sy: number, hex: number): THREE.BufferGeometry =>
+    paint(new THREE.IcosahedronGeometry(r, 0).scale(1, sy, 1).translate(x, y, z), hex);
+  return {
+    pine: merged([
+      trunk(0.26, 3, 0x5a4030),
+      paint(new THREE.ConeGeometry(2.2, 4.6, 6, 1, true).translate(0, 4.4, 0), 0x2b3d29),
+      paint(new THREE.ConeGeometry(1.5, 3.8, 6, 1, true).translate(0, 6.9, 0), 0x36492f),
+    ]),
+    birch: merged([trunk(0.2, 5.4, 0xd9d6ca), crown(1.7, 0, 6, 0, 1.45, 0x6f8a3c), crown(1.1, 0.7, 4.8, 0.4, 1.1, 0x5f7a34)]),
+    oak: merged([trunk(0.34, 3.4, 0x4e3a2a), crown(2.5, 0, 5, 0, 0.9, 0x3f5c2c), crown(1.7, 1.5, 4.2, 0.5, 0.9, 0x4a6a30), crown(1.6, -1.3, 4.4, -0.7, 0.9, 0x37522a)]),
+    bush: merged([crown(0.9, 0, 0.5, 0, 0.75, 0x3d5530), crown(0.6, 0.7, 0.35, 0.3, 0.8, 0x4b6536)]),
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Materiały, tekstury, zestawy instancji
+// ─────────────────────────────────────────────────────────────────────────────
+
+function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat = false): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d')!);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+function windowTextures(): { map: THREE.CanvasTexture; glow: THREE.CanvasTexture } {
+  const rnd = makeRng(1976);
+  const lit: boolean[] = Array.from({ length: 16 }, () => rnd() < 0.24);
+  const each = (fn: (x: number, y: number, on: boolean) => void): void => {
+    for (let i = 0; i < 16; i++) fn((i % 4) * 64, Math.floor(i / 4) * 64, lit[i]);
+  };
+  const map = canvasTexture(256, 256, (g) => {
+    g.fillStyle = '#dcd7cc';
+    g.fillRect(0, 0, 256, 256);
+    each((x, y) => {
+      g.fillStyle = 'rgba(90,80,70,0.18)';
+      g.fillRect(x, y + 60, 64, 4);
+      g.fillStyle = '#f0ece0';
+      g.fillRect(x + 14, y + 13, 36, 38);
+      g.fillStyle = '#35424e';
+      g.fillRect(x + 17, y + 16, 30, 32);
+      g.fillStyle = '#f0ece0';
+      g.fillRect(x + 31, y + 16, 2, 32);
+    });
+  }, true);
+  const glow = canvasTexture(256, 256, (g) => {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, 256, 256);
+    each((x, y, on) => {
+      if (!on) return;
+      g.fillStyle = '#c98f4a';
+      g.fillRect(x + 17, y + 16, 14, 32);
+      g.fillRect(x + 33, y + 16, 14, 32);
+    });
+  }, true);
+  return { map, glow };
+}
+
+interface Kind { geo: THREE.BufferGeometry; mat: THREE.Material; cast: boolean; near?: boolean }
+
+/** Drobnica, której z dalszego pierścienia chunków i tak nie widać. */
+const DETAIL_KINDS = new Set(['deco', 'crystal', 'bush']);
+
+function makeAssets() {
+  const textures: THREE.Texture[] = [];
+  const track = <T extends THREE.Texture>(t: T): T => {
+    textures.push(t);
+    return t;
+  };
+  const materials: THREE.Material[] = [];
+  const std = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => {
+    const m = applyAtmosphere(new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, ...o }));
+    materials.push(m);
+    return m;
+  };
+  const grain = track(canvasTexture(128, 128, (g) => {
+    const rnd = makeRng(7);
+    g.fillStyle = '#e4e4e4';
+    g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 1400; i++) {
+      const v = Math.round(225 + (rnd() - 0.5) * 80);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(rnd() * 128, rnd() * 128, 1 + rnd() * 3, 1 + rnd() * 2);
+    }
+  }, true));
+  const win = windowTextures();
+  track(win.map);
+  track(win.glow);
+  const glowSprite = track(canvasTexture(64, 64, (g) => {
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.3, 'rgba(255,255,255,0.4)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+  }));
+
+  const plain = std({ color: 0xffffff, map: grain });
+  const tinted = std({ color: 0xffffff, vertexColors: true, flatShading: true });
+  const facade = std({ color: 0xffffff, vertexColors: true, map: win.map, emissive: 0xffffff, emissiveMap: win.glow, emissiveIntensity: 0.75 });
+  const carPaint = std({ color: 0xffffff, vertexColors: true, roughness: 0.55, metalness: 0.25 });
+  const salt = std({ color: 0xf2efe6, emissive: 0x2c3438, roughness: 0.3, flatShading: true });
+  const glow = applyAtmosphere(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  // klosze latarń gasną w dzień, szyldy i tablice świecą zawsze
+  const bulb = applyAtmosphere(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  materials.push(glow, bulb);
+
+  const ground = patchCityGround(patchFields(std({ vertexColors: true, map: grain, roughness: 1 })));
+  const surface = std({ vertexColors: true, map: grain, roughness: 0.86, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const marking = std({ vertexColors: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const water = std({ color: 0x2c4a52, roughness: 0.12, metalness: 0.35, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+
+  const points = (color: number, size: number, opacity: number): THREE.PointsMaterial => {
+    const m = new THREE.PointsMaterial({ map: glowSprite, color, size, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    materials.push(m);
+    return m;
+  };
+
+  const prefabs = buildingPrefabs();
+  const trees = treeGeometries();
+  const unit = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    g.computeBoundingSphere();
+    return g;
+  };
+  const kinds: Record<string, Kind> = {
+    box: { geo: unit(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)), mat: plain, cast: true },
+    deco: { geo: unit(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)), mat: plain, cast: false },
+    glow: { geo: unit(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)), mat: glow, cast: false },
+    bulb: { geo: unit(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)), mat: bulb, cast: false },
+    cyl: { geo: unit(new THREE.CylinderGeometry(0.5, 0.5, 1, 10).translate(0, 0.5, 0)), mat: plain, cast: true },
+    cone: { geo: unit(new THREE.ConeGeometry(0.5, 1, 8).translate(0, 0.5, 0)), mat: plain, cast: true },
+    gable: { geo: unit(gable()), mat: plain, cast: true },
+    crystal: { geo: unit(new THREE.OctahedronGeometry(0.5, 0).translate(0, 0.35, 0)), mat: salt, cast: false },
+    rock: { geo: unit(new THREE.DodecahedronGeometry(1, 0)), mat: plain, cast: false },
+    pine: { geo: trees.pine, mat: tinted, cast: true, near: true },
+    birch: { geo: trees.birch, mat: tinted, cast: true, near: true },
+    oak: { geo: trees.oak, mat: tinted, cast: true, near: true },
+    bush: { geo: trees.bush, mat: tinted, cast: false },
+    car: { geo: carGeometry(CAR_SHAPES.mercedes_w123.body, CAR_SHAPES.mercedes_w123.glass, 1.68, 0xffffff, 1.4), mat: carPaint, cast: true },
+  };
+  for (const [name, p] of Object.entries(prefabs)) kinds[name] = { geo: p.geo, mat: facade, cast: true };
+  for (const [name, c] of Object.entries(CAR_SHAPES)) kinds[name] = { geo: carGeometry(c.body, c.glass, c.w, 0xffffff, c.axle), mat: carPaint, cast: true };
+
+  const signCache = new Map<string, { geo: THREE.PlaneGeometry; mat: THREE.Material }>();
+  const sign = (lines: string[], w: number, h: number, bg: string, fg: string): { geo: THREE.PlaneGeometry; mat: THREE.Material } => {
+    const key = `${lines.join('|')}:${w}:${h}:${bg}:${fg}`;
+    let s = signCache.get(key);
+    if (s) return s;
+    const cw = 512;
+    const ch = clamp(Math.round((cw * h) / w), 48, 768);
+    const tex = track(canvasTexture(cw, ch, (g) => {
+      g.fillStyle = bg;
+      g.fillRect(0, 0, cw, ch);
+      g.strokeStyle = fg;
+      g.lineWidth = 5;
+      g.strokeRect(9, 9, cw - 18, ch - 18);
+      g.fillStyle = fg;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      const size = Math.min((ch * 0.74) / lines.length, (cw * 1.6) / Math.max(...lines.map((l) => l.length)));
+      g.font = `bold ${size}px "Arial Narrow", "DejaVu Sans Condensed", Arial, sans-serif`;
+      lines.forEach((line, i) => g.fillText(line, cw / 2, ch / 2 + (i - (lines.length - 1) / 2) * size * 1.14, cw * 0.92));
+    }));
+    s = { geo: new THREE.PlaneGeometry(w, h), mat: std({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.45, side: THREE.DoubleSide }) };
+    signCache.set(key, s);
+    return s;
+  };
+
+  const dispose = (): void => {
+    for (const k of Object.values(kinds)) k.geo.dispose();
+    for (const s of signCache.values()) s.geo.dispose();
+    for (const m of materials) m.dispose();
+    for (const t of textures) t.dispose();
+    signCache.clear();
+  };
+
+  return {
+    kinds, prefabs, sign, dispose, ground, surface, marking, water,
+    bulb,
+    lampPoints: points(0xffa640, 3.2, 0.8),
+    glintPoints: points(0xfff6d8, 1.4, 0.9),
+    beaconPoints: points(0xff3020, 9, 0.9),
+  };
+}
+
+type Assets = ReturnType<typeof makeAssets>;
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Budowa jednego chunku
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface Walker { i: number; x0: number; z0: number; x1: number; z1: number; y: number; speed: number; phase: number }
+
+interface Chunk {
+  cx: number;
+  cz: number;
+  group: THREE.Group;
+  boxes: LiveBox[];
+  /** geometrie należące tylko do tego chunku */
+  own: THREE.BufferGeometry[];
+  instanced: THREE.InstancedMesh[];
+  nearCasters: THREE.InstancedMesh[];
+  /** drobnica i szyldy chowane poza sąsiedztwem 3 × 3 */
+  details: THREE.Object3D[];
+  walkers: Walker[];
+  people: Crowd | null;
+}
+
+interface Inst { x: number; y: number; z: number; ry: number; sx: number; sy: number; sz: number; color: number }
+
+class Surface {
+  pos: number[] = [];
+  col: number[] = [];
+  private readonly c = new THREE.Color();
+
+  /** Czworokąt a-b-c-d (przeciwnie do zegara patrząc z góry). */
+  quad(a: number[], b: number[], c: number[], d: number[], hex: number): void {
+    this.c.set(hex);
+    for (const p of [a, b, c, a, c, d]) {
+      this.pos.push(p[0], p[1], p[2]);
+      this.col.push(this.c.r, this.c.g, this.c.b);
+    }
+  }
+
+  /** Wstęga wzdłuż odcinka; `off` przesuwa ją w bok, wysokość z `height` co `step` metrów. */
+  ribbon(ax: number, az: number, bx_: number, bz: number, half: number, hex: number, lift: number, height: (x: number, z: number) => number, off = 0, step = 10): void {
+    const len = Math.hypot(bx_ - ax, bz - az);
+    if (len < 0.05) return;
+    const nx = -(bz - az) / len;
+    const nz = (bx_ - ax) / len;
+    const n = Math.ceil(len / step);
+    const at = (t: number, side: number): number[] => {
+      const x = lerp(ax, bx_, t) + nx * (off + side * half);
+      const z = lerp(az, bz, t) + nz * (off + side * half);
+      return [x, height(x, z) + lift, z];
+    };
+    for (let i = 0; i < n; i++) {
+      const t0 = i / n;
+      const t1 = (i + 1) / n;
+      this.quad(at(t0, -1), at(t0, 1), at(t1, 1), at(t1, -1), hex);
+    }
+  }
+
+  build(mat: THREE.Material): THREE.Mesh | null {
+    if (!this.pos.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    const uv = new Float32Array((this.pos.length / 3) * 2);
+    for (let i = 0, j = 0; i < this.pos.length; i += 3, j += 2) {
+      uv[j] = this.pos[i] / 6;
+      uv[j + 1] = this.pos[i + 2] / 6;
+    }
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, mat);
+    m.receiveShadow = true;
+    m.matrixAutoUpdate = false;
+    return m;
+  }
+}
+
+const PASTELS = [0xd8c49a, 0xc9c6bb, 0xb9c4a8, 0xd2a98e, 0xc4b7a0, 0xa9bac2, 0xdcccae, 0xc7a27c];
+class ChunkBuilder {
+  readonly chunk: Chunk;
+  private readonly buckets = new Map<string, Inst[]>();
+  private readonly surf = new Surface();
+  private readonly marks = new Surface();
+  private readonly wet = new Surface();
+  private readonly lamps: number[] = [];
+  private readonly glints: number[] = [];
+  private readonly rnd: () => number;
+  private readonly x0: number;
+  private readonly z0: number;
+  private readonly x1: number;
+  private readonly z1: number;
+  private readonly reserved: Array<{ x: number; z: number; r: number }> = [];
+
+  constructor(private readonly a: Assets, cx: number, cz: number) {
+    this.x0 = cx * CHUNK_SIZE;
+    this.z0 = cz * CHUNK_SIZE;
+    this.x1 = this.x0 + CHUNK_SIZE;
+    this.z1 = this.z0 + CHUNK_SIZE;
+    this.rnd = makeRng(Math.floor(hash2(cx, cz, 5) * 4294967296));
+    const group = new THREE.Group();
+    group.name = `capital-chunk-${cx}:${cz}`;
+    this.chunk = { cx, cz, group, boxes: [], own: [], instanced: [], nearCasters: [], details: [], walkers: [], people: null };
+
+    const reserve = (x: number, z: number, r: number): void => {
+      if (x + r > this.x0 - 60 && x - r < this.x1 + 60 && z + r > this.z0 - 60 && z - r < this.z1 + 60) this.reserved.push({ x, z, r });
+    };
+    for (const s of CAPITAL_SERVICE_SPOTS) reserve(s.x, s.z, s.kind === 'garage_find' ? 22 : s.kind === 'farm_hq' ? 44 : 34);
+    for (const c of CAPITAL_FOREST_CABINS) reserve(c.x, c.z, 16);
+    for (const v of VILLAGES) reserve(v.x, v.z, 130);
+    reserve(6500, -2590, 70);
+    reserve(6320, -2432, 24);
+    reserve(6720, -2394, 26);
+    reserve(5100, -4215, 55);
+    reserve(6440, -2420, 14);
+    reserve(5600, -4380, 80);
+  }
+
+  private here(x: number, z: number): boolean {
+    return x >= this.x0 && x < this.x1 && z >= this.z0 && z < this.z1;
+  }
+
+  /** Czy w kole o promieniu `r` można coś postawić. */
+  private free(x: number, z: number, r: number): boolean {
+    if (Math.abs(x) > HALF - r || Math.abs(z) > HALF - r) return false;
+    for (const c of CUTS) if (inRect(x, z, c, r + 2)) return false;
+    for (const q of this.reserved) if ((x - q.x) ** 2 + (z - q.z) ** 2 < (q.r + r) ** 2) return false;
+    if (ringDistance(x, z) < 20 + r) return false;
+    if (airportReserved(x, z, r)) return false;
+    // zjazd z obwodnicy do gospodarstwa
+    if (Math.abs(x - 6120) < 8 + r && z > CAPITAL_RING.maxZ && z < 2850) return false;
+    if (linkDistance(x, z) < 12 + r) return false;
+    if (seaRoadDistance(x, z) < 8 + r) return false;
+    if (x < -9500) {
+      const d = x - coastX(z);
+      if (d < 68 + r) return false;
+      if (d < 420 && z > 2100 - r && z < 2760 + r) return false;
+    }
+    const street = nearestStreet(x, z, 14 + r);
+    if (street && street.dist < street.street.width / 2 + 1 + r) return false;
+    if (riverDistance(x, z) < CITY_RIVER.width / 2 + 3 + r) return false;
+    for (const l of LAKES) if (Math.hypot(x - l.x, z - l.z) < l.r + 8 + r) return false;
+    if (wildReserved(x, z, r)) return false;
+    return true;
+  }
+
+  private put(kind: string, x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number, ry = 0): void {
+    let list = this.buckets.get(kind);
+    if (!list) this.buckets.set(kind, (list = []));
+    list.push({ x, y, z, ry, sx, sy, sz, color });
+  }
+
+  private box(x: number, y: number, z: number, w: number, h: number, d: number, color: number, ry = 0): void {
+    this.put(h < 0.6 || Math.max(w, d) < 0.5 ? 'deco' : 'box', x, y, z, w, h, d, color, ry);
+  }
+
+  private glow(x: number, y: number, z: number, w: number, h: number, d: number, color: number, ry = 0): void {
+    this.put('glow', x, y, z, w, h, d, color, ry);
+  }
+
+  private cyl(x: number, y: number, z: number, r: number, h: number, color: number): void {
+    this.put('cyl', x, y, z, r * 2, h, r * 2, color);
+  }
+
+  /** Kolizja prostokąta o osiach świata. */
+  private solid(x: number, z: number, w: number, d: number): void {
+    this.chunk.boxes.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+  }
+
+  private sign(lines: string[], x: number, y: number, z: number, w: number, h: number, ry = 0, bg = '#17202a', fg = '#f1efe4'): void {
+    const s = this.a.sign(lines, w, h, bg, fg);
+    const m = new THREE.Mesh(s.geo, s.mat);
+    m.position.set(x, y, z);
+    m.rotation.y = ry;
+    m.updateMatrix();
+    m.matrixAutoUpdate = false;
+    this.chunk.group.add(m);
+    this.chunk.details.push(m);
+  }
+
+  private tree(kind: 'pine' | 'birch' | 'oak', x: number, y: number, z: number, s: number): void {
+    const shade = 0.82 + this.rnd() * 0.18;
+    this.put(kind, x, y - 0.2, z, s, s * (0.85 + this.rnd() * 0.35), s, new THREE.Color(shade, shade, shade).getHex(), this.rnd() * 6.283);
+    this.solid(x, z, 0.55 * s, 0.55 * s);
+  }
+
+  private lamp(x: number, z: number, y = FLAT_Y, park = false): void {
+    const h = park ? 3.6 : 7.5;
+    this.box(x, y, z, 0.18, h, 0.18, 0x3c4042);
+    this.put('bulb', x, y + h, z, park ? 0.36 : 0.7, 0.22, park ? 0.36 : 0.45, park ? 0xfff0c8 : 0xffb04a);
+    this.lamps.push(x, y + h - 0.1, z);
+    this.solid(x, z, 0.3, 0.3);
+  }
+
+  private bench(x: number, z: number, ry: number, y = FLAT_Y): void {
+    this.box(x, y + 0.42, z, 1.8, 0.09, 0.5, 0x7a5532, ry);
+    this.box(x - Math.sin(ry) * 0.22, y + 0.55, z - Math.cos(ry) * 0.22, 1.8, 0.45, 0.07, 0x7a5532, ry);
+    this.box(x, y, z, 1.5, 0.42, 0.12, 0x34383a, ry);
+    this.solid(x, z, Math.abs(Math.cos(ry)) > 0.5 ? 1.8 : 0.55, Math.abs(Math.cos(ry)) > 0.5 ? 0.55 : 1.8);
+  }
+
+  private parkedCar(x: number, z: number, ry: number, color: number, kind = 'car', y = FLAT_Y): void {
+    this.put(kind, x, y + 0.02, z, 1, 1, 1, color, ry);
+    this.solidAlong(x, z, Math.sin(ry), Math.cos(ry), 2.3, 0.95);
+  }
+
+  /** Wykwit solny: kępka kryształów. */
+  private saltCluster(x: number, y: number, z: number, s: number): void {
+    for (let i = 0; i < 4; i++) {
+      const k = s * (i === 0 ? 1 : 0.35 + this.rnd() * 0.4);
+      const ox = i === 0 ? 0 : (this.rnd() - 0.5) * s * 1.6;
+      const oz = i === 0 ? 0 : (this.rnd() - 0.5) * s * 1.6;
+      this.put('crystal', x + ox, y - k * 0.1, z + oz, k * 0.7, k * 1.5, k * 0.7, 0xffffff, this.rnd() * 3);
+    }
+  }
+
+  private walker(x0: number, z0: number, x1: number, z1: number): void {
+    this.chunk.walkers.push({ i: this.chunk.walkers.length, x0, z0, x1, z1, y: rawHeight(x0, z0), speed: 0.8 + this.rnd() * 0.7, phase: this.rnd() });
+    this.rnd(); // zachowuje kolejność losowania reszty chunku (dawniej kolor płaszcza)
+  }
+
+  // ── teren ──
+
+  private terrain(): void {
+    const axis = (from: number, to: number, cuts: number[]): number[] => {
+      const set = new Set<number>();
+      for (let v = from; v <= to; v += 20) set.add(v);
+      for (const c of cuts) if (c > from && c < to) set.add(c);
+      return [...set].sort((p, q) => p - q);
+    };
+    const xs = axis(Math.max(this.x0, -HALF), Math.min(this.x1, HALF), CUTS.flatMap((c) => [c.x0, c.x1]));
+    const zs = axis(Math.max(this.z0, -HALF), Math.min(this.z1, HALF), [...CUTS.flatMap((c) => [c.z0, c.z1]), this.z0 + 250, FARM.z0]);
+    const nx = xs.length;
+    const cut = (i: number, j: number): boolean => {
+      const x = (xs[i] + xs[i + 1]) / 2;
+      const z = (zs[j] + zs[j + 1]) / 2;
+      return CUTS.some((c) => inRect(x, z, c));
+    };
+    const pos = new Float32Array(nx * zs.length * 3);
+    const col = new Float32Array(nx * zs.length * 3);
+    const uv = new Float32Array(nx * zs.length * 2);
+    const done = new Uint8Array(nx * zs.length);
+    const c = new THREE.Color();
+    const other = new THREE.Color();
+    const C = CAPITAL_CITY_BOUNDS;
+    const vertex = (i: number, j: number): number => {
+      const v = j * nx + i;
+      if (done[v]) return v;
+      done[v] = 1;
+      const x = xs[i];
+      const z = zs[j];
+      let y = rawHeight(x, z) - 0.04;
+      // pod brzegiem siatki autostrady chowamy się, żeby nie migotać
+      if (rectDist(x, z, CUT_HIGHWAY) < 15) y -= 0.5;
+      pos.set([x, y, z], v * 3);
+      uv.set([x / 9, z / 9], v * 2);
+      const n = noise(x / 90, z / 90, 31);
+      if (x >= C.minX && x <= C.maxX && z >= C.minZ && z <= C.maxZ && ringDistance(x, z) > 30) {
+        const style = cityAreaAt(x, z)?.style ?? 'green';
+        if (inRect(x, z, PLAZA, 1)) c.set(0x8a8478);
+        else if (style === 'park') c.set(0x45602f).lerp(other.set(0x5d7638), n);
+        else if (style === 'center' || style === 'commerce' || style === 'oldtown') c.set(0x6d6a62).lerp(other.set(0x7c776c), n);
+        else if (style === 'green') c.set(0x4c6330).lerp(other.set(0x687c3c), n);
+        else if (style === 'industry') c.set(0x5c544a).lerp(other.set(0x6e675c), n);
+        else c.set(0x55623a).lerp(other.set(0x736d55), n);
+      } else {
+        c.set(0x39482a).lerp(other.set(0x66703a), smooth((n - 0.3) / 0.45));
+        c.lerp(other.set(0x7a7369), smooth((y - 52) / 30));
+        for (const l of WILD_LAKES) {
+          if (Math.abs(x - l.x) > l.r + 80 || Math.abs(z - l.z) > l.r + 80) continue;
+          const d = polyDist(x, z, l.poly);
+          if (d < 30) c.lerp(other.set(l.id === 'zalew' ? 0x8f8a5e : 0xb3a67e), 1 - smooth((d - 8) / 22));
+        }
+        // białe łaty soli w gruncie
+        if (noise(x / 140, z / 140, 77) > 0.8) c.lerp(other.set(0xcfccc0), 0.55);
+        wildColor(x, z, c);
+        if (inAirport(x, z, 30)) c.set(0x55663a).lerp(other.set(0x737a45), noise(x / 45, z / 160, 33));
+      }
+      // morze: piaszczyste dno i plaża, na wydmach piach przerasta trawą
+      if (x < -9500) {
+        const d = x - coastX(z);
+        const flat = Math.abs(z - 2420) < 340 && d < 120;
+        if (d < 190) {
+          const sand = d < -30 ? 0x8d8262 : d < 2.5 ? 0xa48a5e : 0xd9bd85;
+          other.set(sand).offsetHSL(0, 0, (noise(x / 23, z / 23, 61) - 0.5) * 0.07);
+          c.lerp(other, flat || d < 80 ? 1 : 1 - smooth((d - 80 - 60 * noise(x / 40, z / 40, 62)) / 50));
+        }
+        // koszony trawnik ośrodka za promenadą
+        if (d >= 120 && d < 330 && z > 2090 && z < 2770) c.set(0x6d7a42).lerp(other.set(0x8a8a50), noise(x / 26, z / 26, 63));
+      }
+      col.set([c.r, c.g, c.b], v * 3);
+      return v;
+    };
+    const index: number[] = [];
+    const skirt: number[] = [];
+    /** pole: cztery własne wierzchołki komórki, żeby granice upraw były ostre */
+    const fieldCells: Array<[number, number, number]> = [];
+    for (let j = 0; j < zs.length - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        if (cut(i, j)) continue;
+        const mx = (xs[i] + xs[i + 1]) / 2;
+        const mz = (zs[j] + zs[j + 1]) / 2;
+        if (inRect(mx, mz, FARM) && plotAt(mx, mz).inside) {
+          const crop = Math.floor(hash2(Math.floor(mx / 500), Math.floor(mz / 250), 63) * CROPS.length);
+          fieldCells.push([i, j, crop]);
+          continue;
+        }
+        const a = vertex(i, j);
+        const b = vertex(i + 1, j);
+        const d = vertex(i, j + 1);
+        const e = vertex(i + 1, j + 1);
+        index.push(a, d, b, d, e, b);
+        // fartuch w dół przy krawędzi wycięcia zasłania szczeliny między siatkami
+        if (i > 0 && cut(i - 1, j)) skirt.push(a, d);
+        if (i < nx - 2 && cut(i + 1, j)) skirt.push(e, b);
+        if (j > 0 && cut(i, j - 1)) skirt.push(b, a);
+        if (j < zs.length - 2 && cut(i, j + 1)) skirt.push(d, e);
+      }
+    }
+    if (!index.length && !fieldCells.length) return;
+    for (const [i, j] of fieldCells) {
+      vertex(i, j);
+      vertex(i + 1, j);
+      vertex(i, j + 1);
+      vertex(i + 1, j + 1);
+    }
+    const P = Array.from(pos);
+    const K = Array.from(col);
+    const U = Array.from(uv);
+    for (const [i, j, crop] of fieldCells) {
+      const base = P.length / 3;
+      // bruzdy i ścieżki technologiczne: co drugi pas odrobinę ciemniejszy
+      const stripe = (crop === 1 ? 0.84 : 0.94) + ((i % 2) * (crop === 1 ? 0.16 : 0.06));
+      c.set(CROPS[crop]).multiplyScalar(stripe * (0.96 + 0.08 * noise(xs[i] / 130, zs[j] / 130, 64)));
+      for (const v of [j * nx + i, j * nx + i + 1, (j + 1) * nx + i, (j + 1) * nx + i + 1]) {
+        P.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
+        K.push(c.r, c.g, c.b);
+        U.push(uv[v * 2], uv[v * 2 + 1]);
+      }
+      index.push(base, base + 2, base + 1, base + 2, base + 3, base + 1);
+    }
+    for (let s = 0; s < skirt.length; s += 2) {
+      const a = skirt[s];
+      const b = skirt[s + 1];
+      const base = P.length / 3;
+      for (const v of [a, b]) {
+        P.push(pos[v * 3], pos[v * 3 + 1] - 4, pos[v * 3 + 2]);
+        K.push(col[v * 3], col[v * 3 + 1], col[v * 3 + 2]);
+        U.push(uv[v * 2], uv[v * 2 + 1]);
+      }
+      index.push(a, b, base, b, base + 1, base);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(K, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    landPaint(geo);
+    const mesh = new THREE.Mesh(geo, this.a.ground);
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    this.chunk.own.push(geo);
+    this.chunk.group.add(mesh);
+  }
+
+  // ── drogi miejskie, obwodnica i rzeka ──
+
+  /** Latarnie przy ulicach, tablice przy obwodnicy. Jezdnie rysuje CityStreetsMesh. */
+  private streetside(): void {
+    for (const [x, z] of streetLamps().get(`${Math.floor(this.x0 / CHUNK_SIZE)}:${Math.floor(this.z0 / CHUNK_SIZE)}`) ?? []) {
+      const n = nearestStreet(x, z, 20);
+      if ((n && n.dist < n.street.width / 2 + 0.3) || this.occupied(x, z, 0.2) || inRect(x, z, PLAZA, 1) || riverDistance(x, z) < CITY_RIVER.width / 2 + 1) continue;
+      this.lamp(x, z);
+    }
+    // tablice kierunkowe
+    for (const [x, z, text] of [[1760, -1580, '← AUTOSTRADA A-47'], [1760, -2390, '← A-47 · OSADA SZYB-7'], [6500, 2268, 'OBWODNICA SOLNOGRODU'], [6600, -7130, 'OBWODNICA SOLNOGRODU'], [11220, -2500, 'CENTRUM · ŚRÓDMIEŚCIE']] as const) {
+      if (!this.here(x, z)) continue;
+      const n = nearestStreet(x, z, 200);
+      if (!n) continue;
+      const off = n.street.width / 2 + 5;
+      const side = (x - n.x) * -n.tz + (z - n.z) * n.tx >= 0 ? 1 : -1;
+      const px = n.x - n.tz * off * side;
+      const pz = n.z + n.tx * off * side;
+      const ry = Math.atan2(n.tx, n.tz);
+      this.sign([text], px, FLAT_Y + 5, pz, 9, 2, ry, '#1d5a3a');
+      for (const k of [-3.4, 3.4]) this.box(px + Math.cos(ry) * k, FLAT_Y, pz - Math.sin(ry) * k, 0.25, 4, 0.25, 0x9a9d98);
+    }
+  }
+
+  /** Obrócony prostokąt kolizji: środek, oś wzdłuż (ux, uz), połowy boków. */
+  private solidAlong(x: number, z: number, ux: number, uz: number, hx: number, hz: number): void {
+    const ex = Math.abs(ux) * hx + Math.abs(uz) * hz;
+    const ez = Math.abs(uz) * hx + Math.abs(ux) * hz;
+    this.chunk.boxes.push({ minX: x - ex, maxX: x + ex, minZ: z - ez, maxZ: z + ez, ux, uz, hx, hz });
+  }
+
+  /** Woda, nabrzeża i bariery Słonki; mosty tam, gdzie przecina ją ulica. */
+  private river(): void {
+    const flat = (): number => FLAT_Y;
+    const half = CITY_RIVER.width / 2;
+    const pts = CITY_RIVER.pts;
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, az] = pts[i - 1];
+      const [bx, bz] = pts[i];
+      if (!this.here((ax + bx) / 2, (az + bz) / 2)) continue;
+      const len = Math.hypot(bx - ax, bz - az);
+      const ux = (bx - ax) / len;
+      const uz = (bz - az) / len;
+      this.wet.ribbon(ax, az, bx, bz, half, 0xffffff, 0.045, flat, 0, 250);
+      const n = Math.ceil(len / 6);
+      for (let k = 0; k < n; k++) {
+        const x = ax + ux * len * ((k + 0.5) / n);
+        const z = az + uz * len * ((k + 0.5) / n);
+        const street = nearestStreet(x, z, 40);
+        const bridge = !!street && street.dist < street.street.width / 2 + 2.5;
+        if (!bridge) this.solidAlong(x, z, ux, uz, len / n / 2 + 0.3, half + 0.6);
+        for (const s of [-1, 1]) {
+          const ex = x - uz * s * (half + 0.6);
+          const ez = z + ux * s * (half + 0.6);
+          const road = nearestStreet(ex, ez, 20);
+          if (road && road.dist < road.street.width / 2 + 2) continue;
+          this.box(ex, FLAT_Y - 0.1, ez, len / n + 0.15, 0.7, 1, 0x8f897c, Math.atan2(-uz, ux));
+          if (this.rnd() < 0.22) this.saltCluster(ex, FLAT_Y + 0.5, ez, 0.3 + this.rnd() * 0.5);
+        }
+      }
+    }
+    for (const b of riverBridges()) {
+      if (!this.here(b.x, b.z)) continue;
+      const ry = Math.atan2(-b.tz, b.tx);
+      for (const s of [-1, 1]) {
+        const x = b.x - b.tz * s * b.half;
+        const z = b.z + b.tx * s * b.half;
+        this.box(x, FLAT_Y, z, b.length, 0.35, 0.6, 0x9a948a, ry);
+        this.box(x, FLAT_Y + 1.05, z, b.length, 0.1, 0.12, 0x3f5a4d, ry);
+        for (let u = -b.length / 2; u <= b.length / 2; u += 2.6) this.box(x + b.tx * u, FLAT_Y + 0.35, z + b.tz * u, 0.1, 0.75, 0.1, 0x3f5a4d, ry);
+        this.solidAlong(x, z, b.tx, b.tz, b.length / 2, 0.35);
+        this.lamp(x + b.tx * (b.length / 2), z + b.tz * (b.length / 2), FLAT_Y, true);
+      }
+    }
+  }
+
+  // ── kwartały miasta ──
+
+  private block(bx0: number, bz0: number): void {
+    const pick = (): number => PASTELS[Math.floor(this.rnd() * PASTELS.length)];
+    // budynki rysuje CityArchitecture — tu tylko kolizje i drobiazgi według tego samego planu
+    const plan = planBlock(bx0 / 250, bz0 / 250);
+    for (const q of plan.rects) this.chunk.boxes.push({ minX: q.x0, maxX: q.x1, minZ: q.z0, maxZ: q.z1, ux: q.ux, uz: q.uz, hx: q.hx, hz: q.hz });
+    for (const [x, z, ry] of plan.parked) this.parkedCar(x, z, ry, pick());
+    for (const [x0, z0, x1, z1] of plan.walks) this.walker(x0, z0, x1, z1);
+    if (plan.kiosk) this.kiosk(plan.kiosk[0], plan.kiosk[1]);
+    if (plan.playground) this.playground(plan.playground[0], plan.playground[1]);
+    const birchy = plan.style === 'industry';
+    const kinds: Array<'oak' | 'birch' | 'pine'> = birchy ? ['birch', 'pine'] : plan.style === 'green' ? ['oak', 'birch', 'pine'] : ['oak', 'birch', 'oak'];
+    // poza zabudową (kliny zieleni) rosną zagajniki
+    const count = plan.style === 'green' ? (hash2(bx0, bz0, 71) < 0.55 ? 70 : 8) : plan.style === 'park' ? 0 : plan.trees;
+    let cx = 0;
+    let cz = 0;
+    for (let i = 0; i < count; i++) {
+      // kępami po kilka drzew
+      if (i % 5 === 0) {
+        cx = bx0 + 6 + this.rnd() * 238;
+        cz = bz0 + 6 + this.rnd() * 238;
+      }
+      const x = cx + (this.rnd() - 0.5) * 16;
+      const z = cz + (this.rnd() - 0.5) * 16;
+      if (!this.here(x, z) || !this.free(x, z, 2) || this.occupied(x, z, 2) || inRect(x, z, PLAZA, 4)) continue;
+      this.tree(kinds[Math.floor(this.rnd() * kinds.length)], x, FLAT_Y, z, 0.65 + this.rnd() * 0.55);
+    }
+  }
+
+  private occupied(x: number, z: number, pad: number): boolean {
+    return this.chunk.boxes.some((b) => x > b.minX - pad && x < b.maxX + pad && z > b.minZ - pad && z < b.maxZ + pad);
+  }
+
+  /** Parki: gęste kępy i aleje, staw o nierównym brzegu z mostkiem, pagórki, ławki. */
+  private parks(): void {
+    for (const area of CITY_AREAS) {
+      if (area.style !== 'park') continue;
+      const b = boundsOf(area.poly);
+      if (b.x1 < this.x0 || b.x0 > this.x1 || b.z1 < this.z0 || b.z0 > this.z1) continue;
+      const cx = (b.x0 + b.x1) / 2;
+      const cz = (b.z0 + b.z1) / 2;
+      const rnd = makeRng(Math.round(cx * 7 + cz * 13));
+      const keep = (x: number, z: number, r: number): boolean => cityKeepPoints().every((k) => Math.hypot(k.x - x, k.z - z) > k.r + r);
+      // staw
+      const size = Math.min(b.x1 - b.x0, b.z1 - b.z0);
+      const px = cx - (b.x1 - b.x0) * 0.16;
+      const pz = cz + (b.z1 - b.z0) * 0.08;
+      const pr = Math.min(48, size * 0.13);
+      const rim = Array.from({ length: 30 }, (_, i): [number, number] => {
+        const a = (i / 30) * Math.PI * 2;
+        const k = 1 + 0.28 * Math.sin(a * 3 + cx) + 0.16 * Math.sin(a * 5 + cz);
+        return [px + Math.cos(a) * pr * 1.45 * k, pz + Math.sin(a) * pr * k];
+      });
+      const pondOk = rim.every(([x, z]) => keep(x, z, 3));
+      if (pondOk && this.here(px, pz)) {
+        for (let i = 0; i < rim.length; i++) {
+          const p = rim[i];
+          const q = rim[(i + 1) % rim.length];
+          this.wet.quad([px, FLAT_Y + 0.16, pz], [q[0], FLAT_Y + 0.16, q[1]], [p[0], FLAT_Y + 0.16, p[1]], [px, FLAT_Y + 0.16, pz], 0xffffff);
+          const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+          const ry = Math.atan2(-(q[1] - p[1]), q[0] - p[0]);
+          if (Math.abs((p[0] + q[0]) / 2 - px) > 3.4) this.box((p[0] + q[0]) / 2, FLAT_Y, (p[1] + q[1]) / 2, len + 0.3, 0.3, 0.9, 0x8f897c, ry);
+          if (i % 4 === 0) this.saltCluster(p[0], FLAT_Y + 0.2, p[1], 0.35);
+        }
+        // kolizja stawu pasami, z przerwą na mostek
+        let zMin = Infinity;
+        let zMax = -Infinity;
+        for (const p of rim) {
+          zMin = Math.min(zMin, p[1]);
+          zMax = Math.max(zMax, p[1]);
+        }
+        for (let z = zMin + 1; z < zMax; z += 2) {
+          let lo = Infinity;
+          let hi = -Infinity;
+          for (let i = 0; i < rim.length; i++) {
+            const p = rim[i];
+            const q = rim[(i + 1) % rim.length];
+            if ((p[1] - z) * (q[1] - z) > 0 || p[1] === q[1]) continue;
+            const x = p[0] + ((q[0] - p[0]) * (z - p[1])) / (q[1] - p[1]);
+            lo = Math.min(lo, x);
+            hi = Math.max(hi, x);
+          }
+          if (lo < px - 2.4) this.solid((lo + px - 2.4) / 2, z, px - 2.4 - lo, 2);
+          if (hi > px + 2.4) this.solid((px + 2.4 + hi) / 2, z, hi - px - 2.4, 2);
+        }
+        // mostek
+        const len = zMax - zMin + 6;
+        const mid = (zMin + zMax) / 2;
+        this.box(px, FLAT_Y + 0.18, mid, 4, 0.16, len, 0x8a6a48);
+        for (let z = mid - len / 2; z <= mid + len / 2; z += 1.2) this.box(px, FLAT_Y + 0.34, z, 4.1, 0.05, 0.5, 0x7a5532);
+        for (const s of [-1, 1]) {
+          this.box(px + s * 2.1, FLAT_Y + 1.2, mid, 0.14, 0.12, len, 0xe6e2d5);
+          for (let z = mid - len / 2; z <= mid + len / 2; z += 2.4) this.box(px + s * 2.1, FLAT_Y + 0.3, z, 0.14, 0.95, 0.14, 0xe6e2d5);
+          this.solid(px + s * 2.3, mid, 0.25, len - 4);
+        }
+      }
+      // fontanna solankowa pośrodku
+      if (this.here(cx, cz) && keep(cx, cz, 12)) {
+        this.cyl(cx, FLAT_Y, cz, 9, 0.7, 0xb8b2a4);
+        this.cyl(cx, FLAT_Y + 0.55, cz, 8.2, 0.18, 0x4d8a96);
+        this.cyl(cx, FLAT_Y, cz, 1, 3, 0xd8d4c8);
+        this.saltCluster(cx, FLAT_Y + 3, cz, 2);
+        this.solid(cx, cz, 16, 16);
+      }
+      // ławki i latarnie wzdłuż pętli
+      area.poly.forEach(([x, z], i) => {
+        const lx = cx + (x - cx) * 0.69;
+        const lz = cz + (z - cz) * 0.69;
+        if (!this.here(lx, lz) || !this.free(lx, lz, 1) || !keep(lx, lz, 2)) return;
+        if (i % 2) this.lamp(lx, lz, FLAT_Y, true);
+        else this.bench(lx, lz, Math.atan2(cx - lx, cz - lz));
+      });
+      // gęste kępy, między nimi polany; wzdłuż pętli szpaler
+      const dPond = (x: number, z: number): number => Math.hypot((x - px) / 1.45, z - pz);
+      const plant = (x: number, z: number, kind: 'oak' | 'birch' | 'pine', sc: number): void => {
+        if (!this.here(x, z) || !pointInCityPoly(x, z, area.poly) || (pondOk && dPond(x, z) < pr * 1.5) || Math.hypot(x - cx, z - cz) < 16) return;
+        if (!this.free(x, z, 2) || this.occupied(x, z, 1.5) || !keep(x, z, 2)) return;
+        this.tree(kind, x, FLAT_Y, z, sc);
+      };
+      const clumps = Math.round(((b.x1 - b.x0) * (b.z1 - b.z0)) / 2600);
+      for (let c = 0; c < clumps; c++) {
+        const gx = b.x0 + rnd() * (b.x1 - b.x0);
+        const gz = b.z0 + rnd() * (b.z1 - b.z0);
+        const kind = (['oak', 'birch', 'pine'] as const)[Math.floor(rnd() * 3)];
+        const n = 7 + Math.floor(rnd() * 9);
+        for (let i = 0; i < n; i++) {
+          const a = rnd() * 6.283;
+          const d = Math.sqrt(rnd()) * 14;
+          plant(gx + Math.cos(a) * d, gz + Math.sin(a) * d, rnd() < 0.8 ? kind : 'oak', 0.7 + rnd() * 0.7);
+        }
+      }
+      for (let i = 1; i < area.poly.length; i++) {
+        const [ax, az] = area.poly[i - 1];
+        const [bx, bz] = area.poly[i];
+        const len = Math.hypot(bx - ax, bz - az);
+        for (let u = 0; u < len; u += 9) {
+          const x = ax + ((bx - ax) * u) / len;
+          const z = az + ((bz - az) * u) / len;
+          for (const k of [0.6, 0.72]) plant(cx + (x - cx) * k, cz + (z - cz) * k, 'birch', 0.85);
+        }
+      }
+    }
+  }
+
+  private playground(x: number, z: number): void {
+    if (!this.free(x, z, 14)) return;
+    this.box(x, FLAT_Y, z, 22, 0.12, 16, 0xc7b184);
+    for (const s of [-2, 2]) this.box(x - 6 + s, FLAT_Y, z, 0.15, 2.6, 0.15, 0x35587a);
+    this.box(x - 6, FLAT_Y + 2.55, z, 4.3, 0.12, 0.12, 0x35587a);
+    this.box(x - 6, FLAT_Y + 0.6, z, 0.7, 0.08, 0.35, 0x9c2f26);
+    this.box(x + 5, FLAT_Y, z - 2, 1.4, 1.8, 1.4, 0xd9a02a);
+    this.put('gable', x + 5, FLAT_Y + 1.8, z - 2, 1.8, 0.9, 1.8, 0x9c2f26);
+    this.box(x + 6.6, FLAT_Y + 0.6, z - 2, 2.2, 0.15, 0.8, 0xa9a9a4);
+    this.box(x + 2, FLAT_Y, z + 4, 4, 0.35, 4, 0xe0cf9a);
+    this.solid(x - 6, z, 4.4, 0.6);
+    this.solid(x + 5, z - 2, 1.5, 1.5);
+    this.walker(x - 9, z + 6, x + 9, z + 6);
+  }
+
+  private kiosk(x: number, z: number): void {
+    if (!this.free(x, z, 3)) return;
+    this.box(x, FLAT_Y, z, 3.2, 2.5, 2.4, 0x3f7a58);
+    this.box(x, FLAT_Y + 2.5, z, 3.8, 0.3, 3, 0xe6e2d5);
+    this.glow(x, FLAT_Y + 1.1, z + 1.21, 2.2, 0.8, 0.04, 0xc79a5a);
+    this.sign(['KIOSK „RUCH”'], x, FLAT_Y + 2.15, z + 1.24, 2.8, 0.45, 0, '#1d5a3a');
+    this.solid(x, z, 3.3, 2.5);
+  }
+
+  private tank(x: number, z: number, r: number, h: number): void {
+    this.cyl(x, FLAT_Y, z, r, h, 0xb7bab4);
+    this.put('cone', x, FLAT_Y + h, z, r * 2, 2.6, r * 2, 0x8a8f8c);
+    this.cyl(x, FLAT_Y + h * 0.55, z, r + 0.15, 1.4, 0x35587a);
+    this.sign(['SOLANKA'], x, FLAT_Y + h * 0.55 + 0.7, z + r + 0.4, 7, 1.2, 0, '#35587a');
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      this.saltCluster(x + Math.cos(a) * (r + 0.6), FLAT_Y, z + Math.sin(a) * (r + 0.6), 0.6 + this.rnd() * 0.9);
+    }
+    this.solid(x, z, r * 1.8, r * 1.8);
+  }
+
+  private railSiding(x0: number, x1: number, z: number): void {
+    if (!this.free(x0 + 20, z, 3) || !this.free(x1 - 20, z, 3)) return;
+    this.box((x0 + x1) / 2, FLAT_Y, z, x1 - x0, 0.1, 3.4, 0x6f665a);
+    for (const s of [-0.75, 0.75]) this.box((x0 + x1) / 2, FLAT_Y + 0.14, z + s, x1 - x0, 0.14, 0.1, 0x5a5f62);
+    for (let x = x0 + 1; x < x1; x += 2.2) this.box(x, FLAT_Y + 0.08, z, 0.3, 0.1, 2.4, 0x4a3a2c);
+    for (let i = 0; i < 3; i++) {
+      const x = x0 + 30 + i * 15;
+      this.box(x, FLAT_Y + 0.8, z, 13, 0.3, 2.6, 0x2c2e30);
+      this.box(x, FLAT_Y + 1.1, z, 12.4, 2.4, 2.8, i % 2 ? 0x7c4a33 : 0x556052);
+      this.saltCluster(x, FLAT_Y + 3.4, z, 1.1);
+      this.solid(x, z, 13, 2.8);
+    }
+  }
+
+  // ── punkty usług i landmarki ──
+
+  private services(): void {
+    for (const s of CAPITAL_SERVICE_SPOTS) {
+      if (!this.here(s.x, s.z)) continue;
+      if (s.kind === 'cpn') this.cpn(s.x, s.z);
+      else if (s.kind === 'shop') this.shop(s.x, s.z, s.name);
+      else if (s.kind === 'workshop') this.workshop(s.x, s.z);
+      else if (s.kind === 'salt_exchange') this.saltExchange(s.x, s.z);
+      else if (s.kind === 'cargo_depot') this.cargoDepot(s.x, s.z);
+      else if (s.kind === 'press_office') this.pressOffice(s.x, s.z);
+      else if (s.kind === 'farm_hq') this.farmBase(s.x, s.z);
+      else if (s.carId) this.garageFind(s.x, s.z);
+    }
+  }
+
+  /** Punkt stacji leży na placu między dystrybutorami a kioskiem. */
+  private cpn(x: number, z: number): void {
+    const y = FLAT_Y;
+    this.box(x, y, z, 34, 0.08, 26, 0x6a6964);
+    this.box(x, y + 4.8, z + 5, 18, 0.7, 10, 0xf1efe4);
+    this.box(x, y + 4.82, z + 5, 18.2, 0.3, 10.2, 0xe8701a);
+    for (const sx of [-7.5, 7.5]) {
+      this.box(x + sx, y, z + 5, 0.45, 4.8, 0.45, 0xe8701a);
+      this.solid(x + sx, z + 5, 0.5, 0.5);
+    }
+    for (const sx of [-4, 0, 4]) {
+      this.box(x + sx, y, z + 6, 2.2, 0.2, 1, 0xa9a498);
+      this.box(x + sx, y + 0.2, z + 6, 0.8, 1.6, 0.6, 0xe8701a);
+      this.glow(x + sx, y + 1.35, z + 6.31, 0.55, 0.3, 0.02, 0xfff0c8);
+      this.solid(x + sx, z + 6, 0.9, 0.7);
+      this.glow(x + sx, y + 4.75, z + 5, 1.6, 0.06, 0.5, 0xfff4d6);
+    }
+    this.box(x, y, z - 8, 12, 3.6, 6, 0xf1efe4);
+    this.box(x, y + 3.6, z - 8, 12.6, 0.5, 6.6, 0xe8701a);
+    this.glow(x - 2, y + 0.9, z - 4.98, 6, 1.7, 0.04, 0xc79a5a);
+    this.box(x + 3.8, y, z - 4.97, 1.3, 2.4, 0.06, 0x3f4f55);
+    this.solid(x, z - 8, 12, 6);
+    this.sign(['CPN', 'ETYLINA 94 · ON'], x - 15, y + 7.2, z + 10, 4.4, 3, 0, '#e8701a', '#ffffff');
+    this.box(x - 15, y, z + 9.9, 0.4, 5.8, 0.15, 0x9a9d98);
+    this.solid(x - 15, z + 9.9, 0.5, 0.5);
+    this.sign(['CPN'], x, y + 5.15, z + 10.15, 4, 0.66, 0, '#e8701a', '#ffffff');
+    this.lamp(x + 15, z + 11, y);
+    this.lamps.push(x, y + 4.5, z + 5);
+  }
+
+  private shop(x: number, z: number, name: string): void {
+    const pewex = name.startsWith('Pewex');
+    this.put('pav', x, FLAT_Y, z - 11, 1, 1, 1, pewex ? 0xf3d9a0 : 0xffffff);
+    this.solid(x, z - 11, 24, 12);
+    this.sign([pewex ? 'PEWEX' : 'SPOŁEM'], x, FLAT_Y + 5.9, z - 4.8, 10, 1.8, 0, pewex ? '#1d3f7a' : '#8a2a22', '#fff4d6');
+    this.box(x, FLAT_Y, z, 24, 0.08, 9, 0x8f897c);
+    for (const s of [-1, 1]) this.lamp(x + s * 14, z - 2);
+  }
+
+  private workshop(x: number, z: number): void {
+    const y = FLAT_Y;
+    this.box(x, y, z + 2, 36, 0.08, 20, 0x5a5750);
+    this.box(x, y, z - 17, 30, 7, 14, 0x9a6a4e);
+    this.put('gable', x, y + 7, z - 17, 31, 3, 15, 0x6d6f6a);
+    this.solid(x, z - 17, 30, 14);
+    for (const sx of [-9, 0, 9]) {
+      this.box(x + sx, y, z - 9.95, 6.4, 4.6, 0.12, sx === 0 ? 0x1b1b1d : 0x3f5a4d);
+      if (sx === 0) this.glow(x, y + 3.9, z - 9.85, 5.6, 0.2, 0.05, 0xfff0c8);
+      else for (let k = 0.6; k < 4.4; k += 0.75) this.box(x + sx, y + k, z - 9.86, 6.4, 0.08, 0.04, 0x2c3f36);
+    }
+    this.sign(['WARSZTAT RENOWACJI KLASYKÓW', '„MISTRZ BOGDAN”'], x, y + 6, z - 9.8, 18, 2.4, 0, '#24415e', '#ffd98a');
+    for (const [dx, kind, color] of [[-13, 'warszawa_210', 0x35587a], [13, 'syrena_sport', 0xb03a30]] as const) this.parkedCar(x + dx, z - 2, 0, color, kind);
+    for (const [dx, dz] of [[-17, -8], [-17, -6], [17, -8]] as const) {
+      this.cyl(x + dx, y, z + dz, 0.45, 1.1, 0x7c4a33);
+      this.solid(x + dx, z + dz, 0.9, 0.9);
+    }
+    this.lamp(x - 17, z + 9);
+    this.lamp(x + 17, z + 9);
+  }
+
+  private saltExchange(x: number, z: number): void {
+    const y = FLAT_Y;
+    this.box(x, y, z - 10, 18, 9, 11, 0xd8d4c8);
+    this.box(x, y + 9, z - 10, 19, 0.6, 12, 0x5a7a80);
+    this.solid(x, z - 10, 18, 11);
+    this.glow(x - 4.5, y + 0.8, z - 4.45, 6, 2.4, 0.05, 0x9fd4dc);
+    this.glow(x + 4.5, y + 0.8, z - 4.45, 6, 2.4, 0.05, 0x9fd4dc);
+    this.box(x, y, z - 4.47, 2, 3, 0.1, 0x3a2c22);
+    this.sign(['KANTOR SOLI I ANTYKÓW', '„SALINA”'], x, y + 6, z - 4.3, 15, 2.8, 0, '#0f3038', '#bff4ff');
+    this.sign(['SKUP KRYSZTAŁÓW · ZNALEZISK'], x, y + 3.9, z - 4.35, 12, 0.8, 0, '#d8cfb4', '#3a2c22');
+    for (const s of [-1, 1]) {
+      this.box(x + s * 10.2, y, z - 4, 1.6, 0.8, 1.6, 0x8f897c);
+      this.saltCluster(x + s * 10.2, y + 0.8, z - 4, 1.6);
+      this.solid(x + s * 10.2, z - 4, 1.6, 1.6);
+    }
+    this.put('crystal', x, y + 9.6, z - 10, 3, 5, 3, 0xffffff);
+    this.lamps.push(x, y + 10.5, z - 10);
+  }
+
+  private pressOffice(x: number, z: number): void {
+    const y = FLAT_Y;
+    this.put('tenA', x, y, z - 11, 1, 1, 1, 0xc99e86);
+    this.solid(x, z - 11, 22, 13);
+    this.sign(['REDAKCJA', '„KURIERA SOLNOGRODZKIEGO”'], x, y + 4.4, z - 4.35, 14, 2.1, 0, '#1b1b1d', '#f1efe4');
+    this.sign(['SZUKAMY FOTOREPORTERÓW', 'ZENIT-E MILE WIDZIANY'], x + 7, y + 1.7, z - 4.33, 4, 1.4, 0, '#d8cfb4', '#6e1f1b');
+    this.box(x - 8, y, z - 2.5, 1, 1.3, 0.7, 0x9c2f26);
+    this.solid(x - 8, z - 2.5, 1, 0.7);
+  }
+
+  private cargoDepot(x: number, z: number): void {
+    const y = FLAT_Y;
+    this.box(x, y, z, 70, 0.08, 56, 0x55534f);
+    this.box(x - 16, y, z - 20, 26, 6, 11, 0xb9bfa4);
+    this.box(x - 16, y + 6, z - 20, 27, 0.5, 12, 0x55504a);
+    this.glow(x - 16, y + 1.4, z - 14.45, 18, 1.4, 0.05, 0xc79a5a);
+    this.solid(x - 16, z - 20, 26, 11);
+    this.sign(['TERMINAL SOLANKI I PRZEWOZÓW VIP'], x - 16, y + 4.6, z - 14.3, 22, 1.8, 0, '#0f3038', '#bff4ff');
+    this.tank(x + 17, z - 17, 7, 9);
+    this.tank(x + 33, z - 17, 7, 9);
+    for (let i = 0; i < 2; i++) {
+      const tz = z + 6 + i * 11;
+      this.box(x + 18, y + 0.9, tz, 3, 2.4, 2.6, 0x35587a);
+      this.box(x + 24.5, y + 0.9, tz, 9, 0.3, 2.4, 0x2c2e30);
+      for (let k = 0; k < 5; k++) this.put('cyl', x + 21 + k * 1.8, y + 1.2, tz, 2.5, 2.2, 2.5, 0xc9ccc6);
+      for (const wx of [18, 22, 27]) for (const s of [-1.2, 1.2]) this.box(x + wx, y, tz + s, 1, 1, 0.4, 0x141414);
+      this.solid(x + 22.7, tz, 13, 2.8);
+    }
+    this.parkedCar(x - 18, z + 10, Math.PI / 2, 0x141416, 'mercedes_w123');
+    this.parkedCar(x - 18, z + 16, Math.PI / 2, 0x141416, 'mercedes_w123');
+    this.sign(['POSTÓJ VIP'], x - 18, y + 2.8, z + 21, 5, 1, 0, '#1b1b1d', '#e6d3a4');
+    this.box(x - 18, y, z + 20.9, 0.15, 2.4, 0.15, 0x9a9d98);
+    this.lamp(x - 32, z + 24);
+    this.lamp(x + 32, z + 24);
+  }
+
+  /** Otwarta od +z szopa z porzuconym klasykiem pośrodku (auto stoi dokładnie w punkcie). */
+  private garageFind(x: number, z: number): void {
+    const y = rawHeight(x, z);
+    this.box(x, y, z, 8, 0.06, 9, 0x5c5446);
+    this.box(x, y, z - 4.4, 8, 3.4, 0.3, 0x6b5138);
+    for (const s of [-1, 1]) {
+      this.box(x + s * 3.9, y, z, 0.3, 3.4, 9, 0x6b5138);
+      this.box(x + s * 3.6, y, z + 4.5, 0.35, 3.5, 0.35, 0x4a3a2c);
+      this.solid(x + s * 3.9, z, 0.3, 9);
+    }
+    this.solid(x, z - 4.4, 8, 0.3);
+    this.put('gable', x, y + 3.4, z, 9.6, 1.8, 9, 0x7c4a33, Math.PI / 2);
+    // przekrzywiona brama oparta o ścianę
+    this.box(x + 5, y, z + 4.6, 2.4, 2.8, 0.14, 0x7c4a33, 0.35);
+    // sam wrak stawia engine/JobsWorld.ts — znika, gdy trafi do warsztatu
+    for (let i = 0; i < 46; i++) {
+      const a = this.rnd() * Math.PI * 2;
+      const r = 6 + this.rnd() * 13;
+      const px = x + Math.cos(a) * r;
+      const pz = z + Math.sin(a) * r;
+      // od frontu zostaje dojście
+      if (pz > z + 3 && Math.abs(px - x) < 4) continue;
+      const s = 0.6 + this.rnd() * 1.1;
+      this.put('bush', px, rawHeight(px, pz), pz, s, s * (0.7 + this.rnd()), s, 0xffffff, a);
+    }
+    for (const [dx, dz] of [[-6, -5], [5.5, -6], [-7, 2]] as const) this.tree('birch', x + dx, rawHeight(x + dx, z + dz), z + dz, 0.9);
+    this.saltCluster(x - 4.6, y, z + 3.6, 0.8);
+  }
+
+  private landmarks(): void {
+    const y = FLAT_Y;
+    const L = CAPITAL_LANDMARKS;
+    if (this.here(L.ratusz.x, L.ratusz.z)) this.townHall(L.ratusz.x, L.ratusz.z);
+    if (this.here(L.kawiarnia.x, L.kawiarnia.z)) this.cafe(L.kawiarnia.x, L.kawiarnia.z);
+    if (this.here(L.podsluchownia.x, L.podsluchownia.z)) this.listeningStation(L.podsluchownia.x, L.podsluchownia.z);
+    // zejście do Metra M-47 z kryształowymi pylonami
+    if (this.here(6440, -2420)) {
+      this.box(6440, y, -2424, 8, 0.6, 0.4, 0x8f897c);
+      for (const s of [-1, 1]) {
+        this.box(6440 + s * 4, y, -2420, 0.4, 1.1, 8, 0x8f897c);
+        this.put('crystal', 6440 + s * 4, y + 1.1, -2416.5, 0.9, 2.4, 0.9, 0xffffff);
+        this.solid(6440 + s * 4, -2420, 0.5, 8);
+        this.lamps.push(6440 + s * 4, y + 2.4, -2416.5);
+      }
+      this.solid(6440, -2424, 8, 0.5);
+      this.box(6440, y, -2421, 7.4, 0.05, 6, 0x141414);
+      this.sign(['METRO M-47', 'PLAC WYBORCZY'], 6440, y + 3.4, -2416, 6, 1.6, 0, '#6e1f1b', '#f1efe4');
+      for (const s of [-3.1, 3.1]) this.box(6440 + s, y, -2416.1, 0.2, 3.2, 0.2, 0x3c4042);
+    }
+    // Stacja Wodociągowa i Huta: baterie zbiorników solanki
+    if (this.here(5600, -4380)) {
+      for (const [dx, dz] of [[-40, 0], [0, 0], [40, 0], [-20, 40], [20, 40]] as const) this.tank(5600 + dx, -4380 + dz, 15, 13);
+      this.sign(['STACJA WODOCIĄGOWA · HUTA SOLNA'], 5600, y + 5, -4316, 30, 2.6, 0, '#24415e', '#e8f7ff');
+      for (const s of [-13, 13]) this.box(5600 + s, y, -4316.2, 0.4, 4, 0.4, 0x9a9d98);
+    }
+  }
+
+  private townHall(x: number, z: number): void {
+    const y = FLAT_Y;
+    const front = z - 8;
+    const cz = front - 14;
+    const stone = 0xd9cdb0;
+    this.box(x, y, cz, 66, 1.2, 30, 0x8f897c);
+    this.box(x, y + 1.2, cz, 62, 17, 26, stone);
+    this.box(x, y + 18.2, cz, 64, 1.2, 28, 0xbdb29a);
+    this.put('gable', x, y + 19.4, cz, 62, 6, 27, 0x6a4638);
+    this.solid(x, cz, 66, 30);
+    for (let k = -27; k <= 27; k += 6) {
+      for (const h of [3, 8, 13]) {
+        if (Math.abs(k) < 12) continue;
+        this.glow(x + k, y + h, front - 0.96, 2, 2.8, 0.08, h === 8 ? 0xc99a5a : 0x4a5660);
+      }
+    }
+    // portyk z kolumnami
+    for (let k = -10; k <= 10; k += 4) {
+      this.cyl(x + k, y + 1.2, front + 1.6, 0.7, 13, 0xeae4d4);
+      this.solid(x + k, front + 1.6, 1.4, 1.4);
+    }
+    this.box(x, y + 14.2, front + 0.6, 24, 1.6, 4, 0xeae4d4);
+    this.put('gable', x, y + 15.8, front + 0.6, 4, 4, 24, 0xeae4d4, Math.PI / 2);
+    this.box(x, y + 1.2, front - 0.9, 5, 6, 0.2, 0x3a2c22);
+    this.sign(['RATUSZ WOJEWÓDZKI · SOLNOGRÓD'], x, y + 15, front + 2.7, 21, 1.3, 0, '#2f2a24', '#e6d3a4');
+    // wieża zegarowa zwieńczona kryształem soli
+    this.box(x, y + 19, cz, 9, 24, 9, stone);
+    this.box(x, y + 43, cz, 10.4, 1, 10.4, 0xbdb29a);
+    this.glow(x, y + 36, cz + 4.55, 4.4, 4.4, 0.1, 0xfff0c8);
+    this.box(x, y + 38.2, cz + 4.66, 0.25, 1.7, 0.06, 0x17171a);
+    this.box(x + 0.6, y + 38, cz + 4.66, 1.4, 0.25, 0.06, 0x17171a);
+    this.put('cone', x, y + 44, cz, 9, 9, 9, 0x4d5a5e);
+    this.put('crystal', x, y + 52.5, cz, 3.4, 7, 3.4, 0xffffff);
+    this.lamps.push(x, y + 56, cz);
+    // plakaty wyborcze na fasadzie i słupach ogłoszeniowych
+    const kowal = ['KOWAL', 'SOLNOGRÓD BEZ STRACHU', 'GŁOSUJ!'];
+    const radecki = ['RADECKI', 'PORZĄDEK I PRACA', 'GŁOSUJ!'];
+    this.sign(kowal, x - 20, y + 7, front - 0.8, 6, 8, 0, '#8a2a22', '#fff4d6');
+    this.sign(radecki, x + 20, y + 7, front - 0.8, 6, 8, 0, '#1d3f7a', '#fff4d6');
+    for (const [i, dx] of [-44, -26, 26, 44].entries()) {
+      const pz = z + 14;
+      this.cyl(x + dx, y, pz, 1, 3.6, 0x8f897c);
+      this.cyl(x + dx, y + 3.6, pz, 1.25, 0.3, 0x3f5a4d);
+      this.sign(i % 2 ? radecki : kowal, x + dx, y + 2, pz + 1.06, 1.7, 2.4, 0, i % 2 ? '#1d3f7a' : '#8a2a22', '#fff4d6');
+      this.solid(x + dx, pz, 2.1, 2.1);
+    }
+    // pomnik Solidarności Solnej: cokół i kryształ
+    const mz = z + 90;
+    this.box(x, y, mz, 12, 0.8, 12, 0x8f897c);
+    this.box(x, y + 0.8, mz, 6, 2.4, 6, 0x77716a);
+    this.put('crystal', x, y + 3.2, mz, 4.5, 13, 4.5, 0xffffff);
+    for (let i = 0; i < 4; i++) this.saltCluster(x + (i % 2 ? 4.4 : -4.4), y + 0.8, mz + (i < 2 ? 4.4 : -4.4), 1.5);
+    this.sign(['SÓL TEJ ZIEMI', 'MIESZKAŃCOM SOLNOGRODU'], x, y + 2, mz + 3.1, 4.6, 1.4, 0, '#2f2a24', '#d9c79a');
+    this.solid(x, mz, 12, 12);
+    this.lamps.push(x, y + 16, mz);
+    for (const s of [-1, 1]) {
+      for (let k = 30; k <= 150; k += 24) {
+        this.lamp(x + s * 46, z + k, y, true);
+        this.bench(x + s * 40, z + k + 12, s > 0 ? -Math.PI / 2 : Math.PI / 2);
+      }
+      this.cyl(x + s * 36, y, front + 6, 0.15, 14, 0x9a9d98);
+      this.box(x + s * 36 + 1.6, y + 11.8, front + 6, 3, 1, 0.08, 0xf1efe4);
+      this.box(x + s * 36 + 1.6, y + 10.8, front + 6, 3, 1, 0.08, 0x9c2f26);
+      this.solid(x + s * 36, front + 6, 0.4, 0.4);
+    }
+    for (let i = 0; i < 6; i++) this.walker(x - 60 + i * 8, z + 30 + i * 17, x + 30 + i * 6, z + 30 + i * 17);
+  }
+
+  private cafe(x: number, z: number): void {
+    const y = FLAT_Y;
+    this.put('tenB', x, y, z - 12, 1, 1, 1, 0xdcccae);
+    this.solid(x, z - 12, 16, 13);
+    this.sign(['KAWIARNIA „MOZAIKA”'], x, y + 4.3, z - 5.25, 12, 1.5, 0, '#3a1f2c', '#ffd98a');
+    const tiles = [0x9c2f26, 0x35587a, 0xd9a02a, 0x3f7a58, 0xf1efe4];
+    for (let i = 0; i < 32; i++) {
+      for (let j = 0; j < 3; j++) this.glow(x - 7.75 + i * 0.5, y + 2.9 + j * 0.24, z - 5.3, 0.46, 0.22, 0.06, tiles[(i * 3 + j * 7) % tiles.length]);
+    }
+    for (const dx of [-6, -2, 2, 6]) {
+      this.cyl(x + dx, y, z + 1.5, 0.06, 0.75, 0x34383a);
+      this.cyl(x + dx, y + 0.75, z + 1.5, 0.6, 0.06, 0xe6e2d5);
+      this.cyl(x + dx, y, z + 1.5, 0.04, 2.3, 0x9a9d98);
+      this.put('cone', x + dx, y + 2.2, z + 1.5, 2.4, 0.6, 2.4, dx % 4 ? 0x9c2f26 : 0x3f7a58);
+      this.solid(x + dx, z + 1.5, 1.2, 1.2);
+    }
+  }
+
+  private listeningStation(x: number, z: number): void {
+    const y = FLAT_Y;
+    this.box(x, y, z - 15, 40, 9, 18, 0x8b8a80);
+    this.box(x, y + 9, z - 15, 41, 0.6, 19, 0x55524c);
+    this.solid(x, z - 15, 40, 18);
+    for (let k = -16; k <= 16; k += 8) this.glow(x + k, y + 7, z - 5.95, 2.4, 0.5, 0.05, k === 8 ? 0xc99a5a : 0x1b252b);
+    this.box(x - 12, y, z - 5.95, 2.2, 3, 0.1, 0x2c3f36);
+    this.sign(['ŁĄCZNOŚĆ WOJEWÓDZKA', 'WSTĘP WZBRONIONY'], x, y + 4.4, z - 5.8, 12, 2.2, 0, '#d8cfb4', '#6e1f1b');
+    for (const [dx, dz] of [[-14, -18], [-6, -13], [13, -17]] as const) {
+      this.cyl(x + dx, y + 9.6, z + dz, 0.15, 1.6, 0x9a9d98);
+      this.put('cone', x + dx, y + 11.2, z + dz, 4, 1.2, 4, 0xe6e2d5);
+    }
+    // ogrodzenie
+    for (const s of [-1, 1]) {
+      this.box(x + s * 28, y, z - 20, 0.2, 2.2, 40, 0x5a5f62);
+      this.solid(x + s * 28, z - 20, 0.3, 40);
+    }
+    this.box(x, y, z - 40, 56, 2.2, 0.2, 0x5a5f62);
+    this.solid(x, z - 40, 56, 0.3);
+  }
+
+  // ── poza miastem ──
+
+  private cabin(x: number, z: number): void {
+    const y = rawHeight(x, z);
+    const cz = z - 4.5;
+    this.box(x, y, cz, 7.4, 0.35, 6.2, 0x77716a);
+    this.box(x, y + 0.35, cz, 7, 2.8, 5.8, 0x6b4a30);
+    for (let h = 0.8; h < 3; h += 0.5) this.box(x, y + h, cz, 7.12, 0.07, 5.92, 0x4a321f);
+    this.put('gable', x, y + 3.15, cz, 8.2, 2.6, 7, 0xa0522d);
+    this.box(x + 2.2, y + 3.4, cz, 0.8, 2.7, 0.8, 0x7a4a38);
+    this.box(x, y, z - 0.6, 7, 0.25, 2, 0x7a5a3c);
+    this.box(x, y + 2.75, z - 0.6, 7.4, 0.14, 2.3, 0xa0522d);
+    for (const s of [-3.3, 3.3]) {
+      this.box(x + s, y, z + 0.3, 0.18, 2.8, 0.18, 0x4a321f);
+      this.solid(x + s, z + 0.3, 0.2, 0.2);
+    }
+    this.box(x - 0.6, y + 0.35, z - 1.56, 1.1, 2.2, 0.1, 0x3f4a3a);
+    this.glow(x + 1.9, y + 1.3, z - 1.57, 1.3, 1, 0.06, 0xffc070);
+    this.glow(x + 0.45, y + 1.9, z - 1.45, 0.2, 0.28, 0.2, 0xfff0c8);
+    this.lamps.push(x + 0.45, y + 2, z - 1.3);
+    this.solid(x, cz, 7.2, 6);
+    for (let i = 0; i < 6; i++) this.put('cyl', x - 4.6, y + Math.floor(i / 3) * 0.34, cz - 0.6 + (i % 3) * 0.4, 0.36, 0.34, 0.36, 0x8a6a44);
+    this.saltCluster(x + 4.8, y, z + 0.5, 0.6);
+  }
+
+  private village(name: string, x: number, z: number): void {
+    const y = rawHeight(x, z);
+    const h = (px: number, pz: number): number => rawHeight(px, pz);
+    this.surf.ribbon(x - 130, z, x + 130, z, 3.2, 0x8a775a, 0.2, h);
+    for (let i = -4; i <= 4; i++) {
+      if (i === 0) continue;
+      for (const s of [-1, 1]) {
+        const px = x + i * 24 + (this.rnd() - 0.5) * 5;
+        const pz = z + s * (16 + this.rnd() * 6);
+        this.put('house', px, h(px, pz), pz, 1, 1, 1, PASTELS[Math.floor(this.rnd() * PASTELS.length)], s > 0 ? Math.PI : 0);
+        this.solid(px, pz, 10, 8);
+        this.box(px, y, z + s * 6, 14, 0.9, 0.12, 0x8a7455);
+        if (this.rnd() < 0.6) this.tree('oak', px + 10, h(px + 10, pz + s * 9), pz + s * 9, 0.7);
+      }
+    }
+    // kapliczka, studnia, tablica
+    this.box(x, y, z - 30, 7, 5, 9, 0xe6e2d5);
+    this.put('gable', x, y + 5, z - 30, 10, 2.8, 8, 0x8a4a38, Math.PI / 2);
+    this.box(x, y + 5, z - 27, 2, 4, 2, 0xe6e2d5);
+    this.put('cone', x, y + 9, z - 27, 2.8, 3, 2.8, 0x4d5a5e);
+    this.solid(x, z - 30, 7, 9);
+    this.cyl(x, y, z + 14, 1.1, 1, 0x8f897c);
+    this.solid(x, z + 14, 2.2, 2.2);
+    this.sign([name.toUpperCase()], x - 126, y + 2.4, z + 6, 5, 1.1, -Math.PI / 2, '#f1efe4', '#17171a');
+    this.box(x - 126, y, z + 6, 0.15, 2, 0.15, 0x9a9d98);
+    for (let i = -3; i <= 3; i += 2) this.lamp(x + i * 30, z + 4.4, y, true);
+  }
+
+  private dirtRoadDistance(x: number, z: number): number {
+    const kx = Math.round((x - 300) / 1000);
+    const kz = Math.round((z - 700) / 1500);
+    return Math.min(
+      Math.abs(x - (kx * 1000 + 300 + 70 * Math.sin(z / 310 + kx))),
+      Math.abs(z - (kz * 1500 + 700 + 80 * Math.sin(x / 410 + kz))),
+    );
+  }
+
+  /** Proste drogi polne co 1 km, zielone miedze i pojedyncze słupki — nic z tego nie koliduje. */
+  private fields(): void {
+    const p = Math.max(this.x0, FARM.x0);
+    const q = Math.min(this.x1, FARM.x1);
+    const a = Math.max(this.z0, FARM.z0);
+    const b = Math.min(this.z1, FARM.z1);
+    if (q <= p || b <= a) return;
+    const h = (x: number, z: number): number => rawHeight(x, z);
+    for (let z = Math.ceil(a / 250) * 250; z < b; z += 250) {
+      if (z % 1000 === 0) {
+        this.surf.ribbon(p, z, q, z, 2.8, 0x93805c, 0.14, h, 0, 20);
+        for (let x = p + 20; x < q; x += 60) this.put('deco', x, h(x, z + 4), z + 4, 0.14, 1.1, 0.14, 0x6b5138);
+      } else this.surf.ribbon(p, z, q, z, 0.8, 0x5f7a34, 0.1, h, 0, 20);
+    }
+    const road = Math.floor(this.x0 / 1000) * 1000 + 120;
+    if (road >= p && road < q) this.surf.ribbon(road, a, road, b, 2.8, 0x93805c, 0.15, h, 0, 20);
+    if (this.x0 >= p && this.x0 < q) this.surf.ribbon(this.x0, a, this.x0, b, 0.8, 0x5f7a34, 0.11, h, 0, 20);
+  }
+
+  private farmBase(x: number, z: number): void {
+    const y = rawHeight(x, z);
+    const h = (px: number, pz: number): number => rawHeight(px, pz);
+    // zjazd z obwodnicy prosto przez podwórze w pola
+    this.surf.ribbon(x, CAPITAL_RING.maxZ + 11, x, FARM.z0 + 20, 3.4, 0x93805c, 0.22, h);
+    this.box(x, y - 0.3, z, 76, 0.36, 46, 0x8a8478);
+    for (let i = 0; i < 3; i++) {
+      const sx = x - 30 + i * 11;
+      this.cyl(sx, y, z - 12, 4.8, 17, 0xc9ccc6);
+      this.put('cone', sx, y + 17, z - 12, 10, 3.6, 10, 0x8a8f8c);
+      for (const k of [5, 11]) this.cyl(sx, y + k, z - 12, 4.95, 0.3, 0x8a8f8c);
+      this.solid(sx, z - 12, 9, 9);
+    }
+    this.box(x + 24, y, z - 8, 24, 7, 17, 0x8f4a36);
+    this.put('gable', x + 24, y + 7, z - 8, 25, 4, 18, 0x55524c);
+    this.box(x + 18, y, z + 0.55, 7, 5, 0.12, 0x3f4f55);
+    this.box(x + 30, y, z + 0.55, 7, 5, 0.12, 0x1b1b1d);
+    this.solid(x + 24, z - 8, 24, 17);
+    // ciągniki na postoju
+    for (const [dx, color] of [[14, 0xb03a30], [21, 0x3f7a58]] as const) {
+      this.box(x + dx, y + 0.8, z + 10, 1.3, 0.9, 3.2, color);
+      this.box(x + dx, y + 1.7, z + 9.2, 1.4, 1.4, 1.4, 0x2c3a44);
+      for (const s of [-0.9, 0.9]) {
+        this.box(x + dx + s, y, z + 9.2, 0.45, 1.7, 1.7, 0x141414);
+        this.box(x + dx + s, y, z + 11.2, 0.35, 0.9, 0.9, 0x141414);
+      }
+      this.solid(x + dx, z + 10, 2.3, 3.6);
+    }
+    this.sign(['GOSPODARSTWO ROLNE', '„ZŁOTY KŁOS”'], x - 14, y + 4.4, z - 0.5, 11, 2.8, 0, '#2f4a24', '#ffe9a8');
+    for (const s of [-4.6, 4.6]) {
+      this.box(x - 14 + s, y, z - 0.6, 0.25, 4.4, 0.15, 0x6b5138);
+      this.solid(x - 14 + s, z - 0.6, 0.3, 0.3);
+    }
+    this.lamp(x - 36, z + 20, y);
+    this.lamp(x + 36, z + 20, y);
+  }
+
+  private wilderness(): void {
+    const C = CAPITAL_CITY_BOUNDS;
+    const R = CAPITAL_RING;
+    const inCityRing = (x: number, z: number): boolean => x > R.minX - 24 && x < R.maxX + 24 && z > R.minZ - 24 && z < R.maxZ + 24;
+    const inCity = (x: number, z: number): boolean => x > C.minX && x < C.maxX && z > C.minZ && z < C.maxZ;
+    // polne drogi (w kawałkach po 10 m, z pominięciem miasta i stref)
+    const h = (x: number, z: number): number => rawHeight(x, z);
+    const dirt = (ax: number, az: number, ex: number, ez: number): void => {
+      if (ax < coastX(az) + 130 || inRect(ax, az, FARM) || inCityRing(ax, az) || !this.free((ax + ex) / 2, (az + ez) / 2, 2)) return;
+      if (waterEdge(ax, az) < 3 || waterEdge(ex, ez) < 3) return;
+      this.surf.ribbon(ax, az, ex, ez, 2.3, 0x8a775a, 0.25, h);
+    };
+    for (let k = Math.floor((this.x0 - 370) / 1000); k <= Math.ceil((this.x1 - 230) / 1000); k++) {
+      const fx = (z: number): number => k * 1000 + 300 + 70 * Math.sin(z / 310 + k);
+      for (let z = this.z0; z < this.z1; z += 10) if (fx(z) >= this.x0 && fx(z) < this.x1) dirt(fx(z), z, fx(z + 10), z + 10);
+    }
+    for (let k = Math.floor((this.z0 - 780) / 1500); k <= Math.ceil((this.z1 - 620) / 1500); k++) {
+      const fz = (x: number): number => k * 1500 + 700 + 80 * Math.sin(x / 410 + k);
+      for (let x = this.x0; x < this.x1; x += 10) if (fz(x) >= this.z0 && fz(x) < this.z1) dirt(x, fz(x), x + 10, fz(x + 10));
+    }
+    this.fields();
+    if (this.x0 >= FARM.x0 && this.x1 <= FARM.x1 && this.z0 >= FARM.z0 && this.z1 <= FARM.z1) return;
+    // drzewa, krzewy i głazy poza miastem sadzi LandscapeBuilder
+    // solne wychodnie na polanach
+    if (this.rnd() < 0.35) {
+      const x = this.x0 + 60 + this.rnd() * 380;
+      const z = this.z0 + 60 + this.rnd() * 380;
+      if (!inCityRing(x, z) && !inRect(x, z, FARM) && this.free(x, z, 6)) {
+        this.saltCluster(x, rawHeight(x, z), z, 2.2 + this.rnd() * 2);
+        this.solid(x, z, 3, 3);
+      }
+    }
+  }
+
+  /** Droga Nadmorska: asfalt od obwodnicy do parkingu kurortu. */
+  private seaRoad(): void {
+    if (this.z1 < 2300 || this.z0 > 2600) return;
+    const x0 = Math.max(this.x0, SEA_ROAD[SEA_ROAD.length - 1][0]);
+    const x1 = Math.min(this.x1, SEA_ROAD[0][0]);
+    const h = (x: number, z: number): number => rawHeight(x, z);
+    for (let x = x0; x < x1; x += 10) {
+      const e = Math.min(x + 10, x1);
+      const az = seaRoadZ(x);
+      const ez = seaRoadZ(e);
+      this.surf.ribbon(x, az, e, ez, 5.4, 0x6f695c, 0.22, h);
+      this.surf.ribbon(x, az, e, ez, 4.1, 0x3a3937, 0.29, h);
+      for (const off of [-3.7, 3.7]) this.marks.ribbon(x, az, e, ez, 0.1, 0xe4e0d0, 0.33, h, off);
+      if (Math.round(x / 10) % 2 === 0) this.marks.ribbon(x, az, e, ez, 0.1, 0xe4e0d0, 0.33, h);
+      // słupki drogowe
+      if (Math.round(x / 10) % 5 === 0) {
+        for (const s of [-6.2, 6.2]) this.put('deco', x, h(x, az + s), az + s, 0.16, 1, 0.16, 0xe9e4d6);
+      }
+    }
+    for (const sx of [1300, -3600, -8200]) {
+      const z = seaRoadZ(sx) - 8;
+      if (!this.here(sx, z)) continue;
+      const y = rawHeight(sx, z);
+      for (const k of [-2, 2]) this.box(sx, y, z + k, 0.16, 2.6, 0.16, 0x9a9d98);
+      // tablica zwrócona na wschód — czyta ją jadący nad morze
+      this.sign(['KURORT „SŁONE PIASKI”', `${Math.round((sx + 10450) / 1000)} km · plaża i molo`], sx, y + 3.2, z, 5.6, 1.5, Math.PI / 2, '#1d4a7a', '#fbf4dc');
+    }
+  }
+
+  // ── złożenie ──
+
+  build(): Chunk {
+    const R = CAPITAL_RING;
+    const chunk = this.chunk;
+    if (this.x1 <= -HALF || this.x0 >= HALF || this.z1 <= -HALF || this.z0 >= HALF) return chunk;
+    this.terrain();
+    for (const s of CAPITAL_FOREST_CABINS) if (this.here(s.x, s.z)) this.cabin(s.x, s.z);
+    for (const v of VILLAGES) if (this.here(v.x, v.z)) this.village(v.name, v.x, v.z);
+    this.services();
+    this.landmarks();
+    const city = this.x1 > R.minX && this.x0 < R.maxX && this.z1 > R.minZ && this.z0 < R.maxZ;
+    if (city) {
+      this.river();
+      this.parks();
+      for (const dx of [0, 250]) for (const dz of [0, 250]) this.block(this.x0 + dx, this.z0 + dz);
+    }
+    this.streetside();
+    this.seaRoad();
+    if (!(this.x0 >= R.minX && this.x1 <= R.maxX && this.z0 >= R.minZ && this.z1 <= R.maxZ)) this.wilderness();
+    this.flush();
+    return chunk;
+  }
+
+  private flush(): void {
+    const chunk = this.chunk;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const p = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    const c = new THREE.Color();
+    for (const [name, list] of this.buckets) {
+      const kind = this.a.kinds[name];
+      const im = new THREE.InstancedMesh(kind.geo, kind.mat, list.length);
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i];
+        m.compose(p.set(it.x, it.y, it.z), q.setFromAxisAngle(up, it.ry), s.set(it.sx, it.sy, it.sz));
+        im.setMatrixAt(i, m);
+        im.setColorAt(i, c.set(it.color));
+      }
+      im.computeBoundingSphere();
+      im.castShadow = kind.cast;
+      im.receiveShadow = true;
+      im.matrixAutoUpdate = false;
+      chunk.group.add(im);
+      chunk.instanced.push(im);
+      if (kind.near) chunk.nearCasters.push(im);
+      if (DETAIL_KINDS.has(name)) chunk.details.push(im);
+    }
+    if (chunk.walkers.length) {
+      const crowd = createCrowd(chunk.walkers.length);
+      for (const w of chunk.walkers) {
+        // wygląd z hasha, żeby nie przesuwać losowania reszty chunku
+        const look = cityLook(makeRng(Math.floor(hash2(chunk.cx * 977 + w.i, chunk.cz, 77) * 4294967296)));
+        crowd.dress(w.i, look, CROWD_WALK, w.phase * 6.283, w.speed * 4.5);
+        crowd.place(w.i, w.x0, w.y, w.z0, 0);
+      }
+      crowd.commit();
+      crowd.setBounds((this.x0 + this.x1) / 2, FLAT_Y, (this.z0 + this.z1) / 2, 620);
+      chunk.people = crowd;
+      chunk.group.add(crowd.group);
+      chunk.details.push(crowd.group);
+    }
+    for (const [surface, mat] of [[this.surf, this.a.surface], [this.marks, this.a.marking], [this.wet, this.a.water]] as const) {
+      const mesh = surface.build(mat);
+      if (!mesh) continue;
+      chunk.own.push(mesh.geometry);
+      chunk.group.add(mesh);
+    }
+    for (const [list, mat] of [[this.lamps, this.a.lampPoints], [this.glints, this.a.glintPoints]] as const) {
+      if (!list.length) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(list, 3));
+      g.computeBoundingSphere();
+      const points = new THREE.Points(g, mat);
+      points.renderOrder = 3;
+      chunk.own.push(g);
+      chunk.group.add(points);
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Elementy stałe: łączniki z A-47, jeziora, maszt
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Jezdnie łączników leżą na profilu terenu (w pasie autostrady — na jej skarpach). */
+function buildLinks(a: Assets): THREE.Mesh[] {
+  const asphalt = new Surface();
+  const lines = new Surface();
+  const profile = linkProfiles();
+  profile.forEach((p) => {
+    for (let i = 3; i < p.length; i += 3) {
+      const ax = p[i - 3], az = p[i - 2], ex = p[i], ez = p[i + 1];
+      const h = (x: number, z: number): number => surfaceHeight(x, z);
+      asphalt.ribbon(ax, az, ex, ez, 6.4, 0x6f695c, 0.3, h);
+      asphalt.ribbon(ax, az, ex, ez, 5, 0x3a3937, 0.38, h);
+      for (const off of [-4.5, 4.5]) lines.ribbon(ax, az, ex, ez, 0.1, 0xe4e0d0, 0.42, h, off);
+      if (i % 9 === 0) lines.ribbon(ax, az, ex, ez, 0.1, 0xe4e0d0, 0.42, h);
+    }
+  });
+  return [asphalt.build(a.surface)!, lines.build(a.marking)!];
+}
+
+/** Zdejmuje kolizje bariery i drzew autostrady tam, gdzie wchodzą na łączniki. */
+function openHighwayJunctions(collision: CollisionWorld): void {
+  const count = collision.shapes.length;
+  for (let i = 0; i < count; i++) {
+    const s = collision.shapes[i];
+    if (!(s.mask & GROUND) || s.x < -230 || s.x > 250 || s.z < -2630 || s.z > -1410) continue;
+    if (s.round) {
+      // sosny i głazy na skarpie
+      if (s.hx < 2.7 && linkDistance(s.x, s.z) < 5.5 + s.hx) s.mask = 0;
+    } else if (Math.abs(s.x - 18.2) < 0.02 && Math.abs(s.hx - 0.18) < 0.001 && s.maxZ > -1509 && s.minZ < -1491) {
+      // wschodnia bariera A-47 przy MOP: wycinamy bramę szeroką na 18 m
+      s.mask = 0;
+      for (const [z0, z1] of [[s.minZ, -1509], [-1491, s.maxZ]]) {
+        if (z1 - z0 > 0.2) collision.addBox(s.x, (z0 + z1) / 2, 1, 0, 0.18, (z1 - z0) / 2, GROUND);
+      }
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Całość
+// ─────────────────────────────────────────────────────────────────────────────
+
+const LIVE_RADIUS = 90;
+const MAST = { x: 5135, z: -4225, h: 130 } as const;
+
+export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Group; update(t: number, playerX: number, playerZ: number): void; dispose(): void } {
+  const assets = makeAssets();
+  const group = new THREE.Group();
+  group.name = 'capital-world';
+  const fixedGeos: THREE.BufferGeometry[] = [];
+  const fixedShapes: Shape[] = [];
+
+  openHighwayJunctions(collision);
+  for (const mesh of buildLinks(assets)) {
+    fixedGeos.push(mesh.geometry);
+    group.add(mesh);
+  }
+
+  // jeziora: tafle stałe, widoczne z daleka
+  const lakes: Array<{ mesh: THREE.Mesh; x: number; z: number; r: number }> = [];
+  const turquoise = applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0x1fa6a0, emissive: 0x0a3a38, roughness: 0.15, metalness: 0.2 }));
+  for (const l of WILD_LAKES) {
+    // obrys w płaszczyźnie XY (y = −z), potem położony na wodzie
+    const geo = new THREE.ShapeGeometry(new THREE.Shape(l.poly.map(([px, pz]) => new THREE.Vector2(px - l.x, l.z - pz)))).rotateX(-Math.PI / 2);
+    fixedGeos.push(geo);
+    const mesh = new THREE.Mesh(geo, l.id === 'turkus' ? turquoise : assets.water);
+    mesh.position.set(l.x, lakeLevelOf(l, hills(l.x, l.z)) + 0.12, l.z);
+    mesh.updateMatrix();
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+    lakes.push({ mesh, x: l.x, z: l.z, r: l.r });
+    // kolizja wody: pasy co 8 m przez wnętrze obrysu
+    const zs = l.poly.map((p) => p[1]);
+    for (let z = Math.min(...zs) + 4; z < Math.max(...zs); z += 8) {
+      const cross: number[] = [];
+      for (let i = 0, j = l.poly.length - 1; i < l.poly.length; j = i++) {
+        const [ax, az] = l.poly[j];
+        const [ex, ez] = l.poly[i];
+        if (az > z !== ez > z) cross.push(ax + ((ex - ax) * (z - az)) / (ez - az));
+      }
+      cross.sort((p, q) => p - q);
+      for (let i = 0; i + 1 < cross.length; i += 2) {
+        if (cross[i + 1] - cross[i] < 3) continue;
+        collision.addAabb(cross[i] + 1, cross[i + 1] - 1, z - 4, z + 4, GROUND);
+        fixedShapes.push(collision.shapes[collision.shapes.length - 1]);
+      }
+    }
+  }
+
+  // maszt Tajnej Podsłuchowni — punkt orientacyjny
+  const mast = new THREE.Group();
+  {
+    const parts: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 13; i++) {
+      const y = i * 10;
+      const half = 4 - i * 0.26;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(bx(0.35, 10, 0.35, sx * half, y, sz * half, i % 2 ? 0xd9d6ca : 0x9c2f26));
+      for (const s of [-1, 1]) {
+        parts.push(bx(half * 2, 0.2, 0.2, 0, y + 9.8, s * half, 0x55595c), bx(0.2, 0.2, half * 2, s * half, y + 9.8, 0, 0x55595c));
+      }
+    }
+    for (const y of [92, 108]) parts.push(paint(new THREE.CylinderGeometry(3, 3, 0.8, 12).rotateX(Math.PI / 2).translate(0, y, 2.6), 0xe6e2d5));
+    const geo = merged(parts);
+    fixedGeos.push(geo);
+    mast.add(new THREE.Mesh(geo, assets.kinds.pine.mat));
+    const beaconGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, MAST.h + 1, 0, 0, 70, 0], 3));
+    fixedGeos.push(beaconGeo);
+    mast.add(new THREE.Points(beaconGeo, assets.beaconPoints));
+    mast.position.set(MAST.x, FLAT_Y, MAST.z);
+    group.add(mast);
+    collision.addBox(MAST.x, MAST.z, 1, 0, 4.2, 4.2, GROUND);
+    fixedShapes.push(collision.shapes[collision.shapes.length - 1]);
+  }
+
+  const airport = buildAirport(collision);
+  group.add(airport.group);
+  const city = buildCityArchitecture();
+  group.add(city.group);
+  const landscape = buildLandscape(collision);
+  group.add(landscape.group);
+
+  const chunks = new Map<string, Chunk>();
+  let queue: Array<[number, number]> = [];
+  let centerKey = '';
+  let lastX = Infinity;
+  let lastZ = Infinity;
+  let dirty = true;
+  const owned = new Set<LiveBox>();
+
+  const drop = (chunk: Chunk): void => {
+    group.remove(chunk.group);
+    chunk.people?.dispose();
+    for (const im of chunk.instanced) im.dispose();
+    for (const g of chunk.own) g.dispose();
+    chunk.group.clear();
+  };
+
+  const load = (cx: number, cz: number): void => {
+    const chunk = new ChunkBuilder(assets, cx, cz).build();
+    chunks.set(`${cx}:${cz}`, chunk);
+    group.add(chunk.group);
+    dirty = true;
+  };
+
+  const setNear = (chunk: Chunk, near: boolean): void => {
+    for (const im of chunk.nearCasters) im.castShadow = near;
+    for (const o of chunk.details) o.visible = near;
+  };
+
+  const retarget = (pcx: number, pcz: number): void => {
+    for (const [key, chunk] of chunks) {
+      if (Math.max(Math.abs(chunk.cx - pcx), Math.abs(chunk.cz - pcz)) <= RADIUS) continue;
+      drop(chunk);
+      chunks.delete(key);
+      dirty = true;
+    }
+    queue = [];
+    for (let dx = -RADIUS; dx <= RADIUS; dx++) {
+      for (let dz = -RADIUS; dz <= RADIUS; dz++) if (!chunks.has(`${pcx + dx}:${pcz + dz}`)) queue.push([pcx + dx, pcz + dz]);
+    }
+    queue.sort((p, q) => (p[0] - pcx) ** 2 + (p[1] - pcz) ** 2 - ((q[0] - pcx) ** 2 + (q[1] - pcz) ** 2));
+    for (const chunk of chunks.values()) {
+      const near = Math.max(Math.abs(chunk.cx - pcx), Math.abs(chunk.cz - pcz)) <= 1;
+      setNear(chunk, near);
+    }
+  };
+
+  const refreshCollision = (x: number, z: number): void => {
+    const others = collision.live.filter((b) => !owned.has(b));
+    owned.clear();
+    for (const chunk of chunks.values()) {
+      for (const b of chunk.boxes) {
+        if (b.minX > x + LIVE_RADIUS || b.maxX < x - LIVE_RADIUS || b.minZ > z + LIVE_RADIUS || b.maxZ < z - LIVE_RADIUS) continue;
+        owned.add(b);
+      }
+    }
+    collision.live = [...others, ...owned];
+  };
+
+  const update = (t: number, playerX: number, playerZ: number): void => {
+    const pcx = Math.floor(playerX / CHUNK_SIZE);
+    const pcz = Math.floor(playerZ / CHUNK_SIZE);
+    const key = `${pcx}:${pcz}`;
+    const jumped = Math.abs(playerX - lastX) > 250 || Math.abs(playerZ - lastZ) > 250;
+    if (key !== centerKey) {
+      centerKey = key;
+      retarget(pcx, pcz);
+    }
+    // po starcie i teleporcie od razu 3 × 3, potem po jednym chunku na klatkę
+    let budget = 1;
+    while (queue.length && (budget > 0 || (jumped && Math.max(Math.abs(queue[0][0] - pcx), Math.abs(queue[0][1] - pcz)) <= 1))) {
+      const [cx, cz] = queue.shift()!;
+      load(cx, cz);
+      const near = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= 1;
+      setNear(chunks.get(`${cx}:${cz}`)!, near);
+      budget--;
+    }
+    if (dirty || jumped || Math.abs(playerX - lastX) > 15 || Math.abs(playerZ - lastZ) > 15) {
+      refreshCollision(playerX, playerZ);
+      lastX = playerX;
+      lastZ = playerZ;
+      dirty = false;
+    }
+
+    for (const chunk of chunks.values()) {
+      if (!chunk.people || Math.abs(chunk.cx - pcx) > 1 || Math.abs(chunk.cz - pcz) > 1) continue;
+      for (const w of chunk.walkers) {
+        const len = Math.hypot(w.x1 - w.x0, w.z1 - w.z0);
+        const cycle = ((t * w.speed) / (len * 2) + w.phase) % 1;
+        const f = cycle < 0.5 ? cycle * 2 : 2 - cycle * 2;
+        const heading = Math.atan2(w.x1 - w.x0, w.z1 - w.z0) + (cycle < 0.5 ? 0 : Math.PI);
+        chunk.people.place(w.i, lerp(w.x0, w.x1, f), w.y, lerp(w.z0, w.z1, f), heading);
+      }
+      chunk.people.tick(t);
+      chunk.people.commit();
+    }
+
+    airport.update(t, playerX, playerZ);
+
+    city.update(playerX, playerZ);
+    landscape.update(t, playerX, playerZ);
+
+    for (const l of lakes) l.mesh.visible = Math.hypot(playerX - l.x, playerZ - l.z) - l.r < 2000;
+    mast.visible = Math.hypot(playerX - MAST.x, playerZ - MAST.z) < 2600;
+    assets.beaconPoints.opacity = Math.sin(t * 2.6) > 0.2 ? 0.95 : 0.15;
+    const lit = THREE.MathUtils.smoothstep(cityNight(), 0.3, 0.6);
+    assets.lampPoints.opacity = 0.8 * lit;
+    assets.lampPoints.visible = lit > 0.01;
+    assets.bulb.color.setScalar(0.38 + 0.62 * lit);
+    assets.glintPoints.opacity = 0.2 + 0.8 * Math.pow(Math.max(0, Math.sin(t * 2.1)), 6);
+  };
+
+  const dispose = (): void => {
+    for (const chunk of chunks.values()) drop(chunk);
+    chunks.clear();
+    queue = [];
+    centerKey = '';
+    collision.live = collision.live.filter((b) => !owned.has(b));
+    owned.clear();
+    airport.dispose();
+    city.dispose();
+    landscape.dispose();
+    turquoise.dispose();
+    for (const s of fixedShapes) s.mask = 0;
+    for (const g of fixedGeos) g.dispose();
+    assets.dispose();
+    group.clear();
+    group.removeFromParent();
+  };
+
+  return { group, update, dispose };
+}

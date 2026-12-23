@@ -1,0 +1,7 @@
+node_modules/
+# za duże na repo, są w wydaniu (Releases)
+trailer/*.mp4
+*.zip
+# pozostałość po błędnej ścieżce; skrypt jest w tools/
+/~/
+.claude/

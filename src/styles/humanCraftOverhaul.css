@@ -1,0 +1,1663 @@
+/* ==========================================================================
+   Sól Zapomnienia — rzemieślniczy overhaul interfejsu (1987)
+
+   Źródła języka: polska teczka akt, kartoteka, stempel, stenogram,
+   pasek z dalekopisu, klawisz z bakelitu i mosiądzu.
+
+   Zasady (trzymaj się ich, dodając nowe elementy):
+     1. Bez backdrop-filter i bez poświat. Cień jest twardy i przesunięty.
+     2. Krawędzie 0–2 px. Okrągłe zostają tylko śruby, diody i punkty mapy.
+     3. Ramka z jednej strony (4 px) albo tabela: góra 2 px, wnętrze 1 px.
+     4. Etykiety: IBM Plex Mono, nigdy poniżej 10,5 px. Tekst: 14 px i więcej.
+     5. Klawisz: cień 2px 2px 0, na :active przesunięcie o 1px.
+
+   Kolejność: ten plik ładuje się po main.css. Style wstrzykiwane z .ts
+   (.szx, narrator, PRL, Radmor, cutscenki) lądują w <head> później, dlatego
+   ich nadpisania mają przedrostek `html body`.
+   ========================================================================== */
+
+:root {
+  --card: #e9e1cc;
+  --card-deep: #dfd5bc;
+  --card-shade: #cbbf9f;
+  --lacquer: #16191d;
+  --lacquer-2: #1e2228;
+  --ink: #201c17;
+  --ink-soft: #3d362c;
+  --ink-faint: #4b4337;
+  --rust: #7a3318;
+  --archive: #1f3147;
+  --paper-on-dark: #ede5d0;
+  --dim-on-dark: #c6bda6;
+  --rule: rgba(32, 28, 23, 0.75);
+  --rule-thin: rgba(32, 28, 23, 0.32);
+  --hard: 3px 3px 0 rgba(16, 13, 10, 0.42);
+  --hard-key: 2px 2px 0 rgba(16, 13, 10, 0.5);
+  --hard-window: 8px 8px 0 rgba(8, 6, 4, 0.55);
+  --measure: 62ch;
+}
+
+/* ── Wspólne: klawisze i przyciski ───────────────────────────────────────── */
+
+#ui-root kbd {
+  border: 1px solid currentColor;
+  border-bottom-width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  font-size: max(10.5px, 0.7em);
+}
+
+#ui-root button:focus-visible {
+  outline: 2px solid var(--archive);
+  outline-offset: 2px;
+}
+
+#ui-root .title-screen button:focus-visible {
+  outline-color: var(--rust);
+}
+
+#ui-root .journal__top button:focus-visible,
+#ui-root .ending-screen button:focus-visible {
+  outline-color: #d9a441;
+}
+
+.hud-btn,
+.ink-btn,
+.journal__close,
+.dialogue-close,
+.title-screen__mute,
+.stop-btn,
+.coach__actions button,
+.help-card__close,
+.combat-lvl,
+.combat-heal,
+.combat-slot,
+.radio__step,
+.workshop-btn,
+.weapon-upgrade-btn,
+.skill-upgrade-btn,
+.weapon-equip-btn {
+  border-radius: 1px;
+  box-shadow: var(--hard-key);
+  transition: background-color 0.08s linear, color 0.08s linear;
+}
+
+.hud-btn:active,
+.journal__close:active,
+.dialogue-close:active,
+.title-screen__mute:active,
+.stop-btn:active:not(:disabled),
+.coach__actions button:active,
+.help-card__close:active,
+.combat-lvl:active,
+.combat-heal:active:not(:disabled),
+.combat-slot:active:not(:disabled),
+.radio__step:active:not(:disabled),
+.workshop-btn:active:not(:disabled),
+.weapon-upgrade-btn:active:not(:disabled),
+.skill-upgrade-btn:active:not(:disabled),
+.weapon-equip-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 rgba(16, 13, 10, 0.5);
+}
+
+button:disabled {
+  box-shadow: none;
+}
+
+/* ── Ekran tytułowy: otwarta teczka akt terenowych ───────────────────────── */
+
+.title-screen {
+  color: var(--ink);
+}
+
+.title-screen__veil {
+  background: linear-gradient(90deg, rgba(12, 10, 8, 0.86) 0%, rgba(12, 10, 8, 0.6) 100%);
+  backdrop-filter: none;
+}
+
+.title-screen__sheet {
+  width: min(1160px, 100%);
+  min-height: min(76vh, 700px);
+  margin: auto;
+  padding: 16px clamp(18px, 3vw, 40px) 12px clamp(26px, 4vw, 56px);
+  background-color: var(--card);
+  background-image: var(--grain);
+  background-blend-mode: multiply;
+  /* grzbiet teczki */
+  border-left: 14px solid var(--lacquer-2);
+  box-shadow: var(--hard-window);
+}
+
+/* zakładka teczki */
+.title-screen__sheet::before {
+  content: 'TECZKA 04/1987 · AKTA TERENOWE';
+  position: absolute;
+  bottom: 100%;
+  right: 36px;
+  padding: 5px 18px 4px;
+  background: var(--card-shade);
+  color: var(--ink);
+  font: 600 11px var(--mono);
+  letter-spacing: 0.14em;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 100%, 0 100%);
+}
+
+.title-screen__masthead {
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--ink);
+  box-shadow: 0 4px 0 -3px var(--ink);
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.title-screen__masthead-mid {
+  color: var(--rust);
+  font-weight: 600;
+}
+
+.title-screen__mute {
+  min-height: 26px;
+  border: 1px solid var(--ink);
+  color: var(--ink);
+  font-size: 10.5px;
+}
+
+.title-screen__mute:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper-on-dark);
+}
+
+.title-screen__mute kbd,
+.title-screen__mute:hover kbd {
+  border-color: currentColor;
+  color: inherit;
+}
+
+.title-screen__body {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
+  gap: clamp(24px, 4vw, 60px);
+  padding: clamp(16px, 2.6vh, 34px) 0;
+}
+
+.title-screen__over {
+  margin-bottom: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--rust);
+}
+
+.title-screen__over::before {
+  width: 46px;
+  height: 7px;
+  background: var(--rust);
+  opacity: 1;
+}
+
+.title-screen__title {
+  color: var(--ink);
+}
+
+.title-screen__title-main {
+  max-width: 7em;
+  font-size: clamp(54px, min(8vw, 13.5vh), 118px);
+  font-weight: 700;
+  line-height: 0.92;
+  letter-spacing: -0.045em;
+  text-shadow: none;
+}
+
+/* skład asymetryczny: podtytuł wcięty, z belką jak na plakacie */
+.title-screen__title-sub {
+  width: fit-content;
+  margin: 0.65em 0 0 clamp(0px, 6vw, 92px);
+  padding: 4px 0 0;
+  border-top: 4px solid var(--rust);
+  font-family: var(--serif);
+  font-size: clamp(24px, min(2.6vw, 4.6vh), 38px);
+  font-weight: 600;
+  color: var(--archive);
+}
+
+.title-screen__premise {
+  max-width: 58ch;
+  margin: clamp(12px, 2vh, 22px) 0 clamp(14px, 2.2vh, 24px);
+  font-size: clamp(15px, 1.15vw, 17px);
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+/* menu = spis spraw w kartotece */
+.title-screen__menu {
+  gap: 0;
+  width: min(100%, 560px);
+  border-top: 2px solid var(--ink);
+  counter-reset: sprawa;
+}
+
+.title-btn {
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 12px 8px 46px;
+  border: 0;
+  border-bottom: 1px solid var(--rule-thin);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  box-shadow: none;
+  transition: none;
+  counter-increment: sprawa;
+}
+
+.title-btn::before {
+  content: counter(sprawa, decimal-leading-zero);
+  position: absolute;
+  left: 8px;
+  top: 12px;
+  font: 600 12px var(--mono);
+  color: var(--rust);
+}
+
+.title-btn__label {
+  font-size: 23px;
+  line-height: 1.05;
+}
+
+.title-btn__meta {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+}
+
+.title-btn:hover,
+.title-btn:focus-visible {
+  padding-left: 46px;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper-on-dark);
+}
+
+.title-btn:hover::before,
+.title-btn:focus-visible::before {
+  content: '▸';
+  color: #e8a86f;
+}
+
+.title-btn:hover .title-btn__meta,
+.title-btn:focus-visible .title-btn__meta {
+  color: var(--dim-on-dark);
+}
+
+.title-btn:active {
+  transform: translate(1px, 1px);
+}
+
+.title-btn--primary {
+  border-bottom: 1px solid var(--lacquer);
+  border-left: 6px solid var(--rust);
+  background: var(--lacquer);
+  color: var(--paper-on-dark);
+  box-shadow: var(--hard);
+  padding-left: 40px;
+}
+
+.title-btn--primary::before {
+  left: 4px;
+  color: #e8a86f;
+}
+
+.title-btn--primary .title-btn__meta {
+  color: var(--dim-on-dark);
+}
+
+.title-btn--primary:hover,
+.title-btn--primary:focus-visible {
+  padding-left: 40px;
+  background-color: var(--rust);
+  border-color: var(--lacquer);
+  color: #fff6e2;
+  transform: none;
+}
+
+.title-btn--primary:hover::before,
+.title-btn--primary:hover .title-btn__meta,
+.title-btn--primary:focus-visible::before,
+.title-btn--primary:focus-visible .title-btn__meta {
+  color: #fff6e2;
+}
+
+.title-btn--primary:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 rgba(16, 13, 10, 0.5);
+}
+
+.title-btn--ghost {
+  flex-direction: row;
+  align-items: baseline;
+  margin-top: 0;
+  padding: 8px 12px 8px 46px;
+}
+
+.title-btn--ghost::before {
+  content: '?';
+  top: 8px;
+}
+
+.title-btn--ghost .title-btn__label {
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.title-btn--ghost .title-btn__meta {
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.title-btn--ghost:hover,
+.title-btn--ghost:focus-visible {
+  padding-left: 46px;
+  background: var(--ink);
+}
+
+.title-btn--ghost:hover .title-btn__label,
+.title-btn--ghost:focus-visible .title-btn__label {
+  color: var(--paper-on-dark);
+}
+
+.title-btn--ghost:hover .title-btn__meta,
+.title-btn--ghost:focus-visible .title-btn__meta {
+  color: var(--dim-on-dark);
+}
+
+.title-screen__controls {
+  border: 0;
+  border-left: 4px solid var(--archive);
+  background: var(--card-deep);
+  backdrop-filter: none;
+}
+
+.title-screen__controls .controls-grid dd,
+.title-screen__controls .controls-note,
+.title-screen__controls .controls-grid kbd {
+  color: var(--ink);
+}
+
+.title-screen__controls .controls-note {
+  font-size: 11px;
+  border-top-color: var(--rule-thin);
+}
+
+.title-screen__controls .controls-grid kbd {
+  border-color: var(--ink);
+  background: transparent;
+}
+
+/* mapa wklejona do teczki, przypięta spinaczem z taśmy */
+.title-plate__paper {
+  border: 1px solid var(--rule);
+  box-shadow: var(--hard);
+  transform: rotate(1.2deg);
+}
+
+.title-plate__paper::after {
+  left: 26%;
+  height: 18px;
+  background: #b9a878;
+  box-shadow: none;
+  opacity: 0.9;
+}
+
+.title-plate__stamp {
+  border-radius: 0;
+  border-style: double;
+  border-width: 4px;
+  box-shadow: none;
+  color: var(--rust);
+  opacity: 0.92;
+}
+
+.title-plate__stamp span,
+.title-plate__stamp small {
+  font-size: 10.5px;
+}
+
+.title-screen__motto {
+  max-width: 30ch;
+  font-size: 15.5px;
+  color: var(--ink-soft);
+}
+
+.title-screen__foot {
+  border-top: 2px solid var(--ink);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--ink-faint);
+}
+
+@media (max-width: 1080px) {
+  .title-screen__body {
+    grid-template-columns: minmax(0, 1fr) 236px;
+  }
+}
+
+@media (max-width: 980px) {
+  .title-screen__sheet {
+    max-width: 760px;
+  }
+
+  .title-screen__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .title-screen__sheet {
+    padding: 12px 14px 10px 16px;
+    border-left-width: 8px;
+  }
+
+  .title-screen__title-main {
+    font-size: clamp(46px, 13vw, 70px);
+  }
+
+  .title-screen__title-sub {
+    margin-left: 0;
+    font-size: clamp(22px, 5.8vw, 28px);
+  }
+}
+
+/* niskie okna (1280×720 przy DPR 1,5): mniej powietrza, nic nie ucięte */
+@media (max-height: 800px) and (min-width: 981px) {
+  .title-screen {
+    padding-top: 30px;
+    padding-bottom: 14px;
+  }
+
+  .title-screen__sheet {
+    min-height: 0;
+  }
+
+  .title-screen__body {
+    padding: 12px 0;
+  }
+
+  .title-screen__premise {
+    font-size: 14.5px;
+    line-height: 1.45;
+    margin: 10px 0 12px;
+  }
+
+  .title-screen__title-sub {
+    margin-top: 0.55em;
+  }
+
+  .title-btn {
+    padding-top: 6px;
+    padding-bottom: 5px;
+  }
+
+  .title-btn__label {
+    font-size: 20px;
+  }
+
+  .title-btn::before {
+    top: 8px;
+  }
+}
+
+/* ── HUD: przyrządy terenowe ─────────────────────────────────────────────── */
+
+.hud-label {
+  font-size: 11px;
+}
+
+/* karta celu = wycinek z notatnika */
+.hud-card {
+  background-color: var(--card);
+  background-image: var(--grain);
+  background-blend-mode: multiply;
+  border: 0;
+  border-top: 2px solid var(--ink);
+  border-left: 4px solid var(--rust);
+  box-shadow: var(--hard);
+}
+
+.hud-card::after,
+.hud-card__pin {
+  display: none;
+}
+
+.hud-card__kicker {
+  margin-top: 0;
+  font-size: 10.5px;
+  color: var(--rust);
+  opacity: 1;
+}
+
+.hud-card__region {
+  line-height: 1.02;
+  letter-spacing: -0.025em;
+}
+
+.hud-card__sub {
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.water-gauge,
+.goal {
+  border-top: 1px solid var(--rule-thin);
+}
+
+.water-gauge__water {
+  background: var(--archive);
+}
+
+.water-gauge__marker {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.water-gauge__tick b {
+  font-size: 10.5px;
+  opacity: 1;
+}
+
+.goal .goal__title {
+  font-family: var(--body);
+  font-size: 15.5px;
+  line-height: 1.3;
+}
+
+.goal .goal__detail,
+.goal .goal__note,
+.goal .goal__progress {
+  font-family: var(--body);
+  font-size: 14px;
+}
+
+.goal__head .hud-label {
+  font-size: 11px;
+}
+
+.goal__live {
+  font-size: 13px;
+}
+
+.hud-card__actions {
+  gap: 7px;
+}
+
+.hud-btn {
+  border: 1px solid var(--ink);
+  background: var(--card-deep);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+.hud-btn kbd {
+  border-color: var(--rust);
+  color: var(--rust);
+  font-size: 10.5px;
+}
+
+.hud-btn:hover {
+  background: var(--ink);
+  color: var(--paper-on-dark);
+}
+
+.hud-btn:hover kbd {
+  border-color: #e8a86f;
+  color: #e8a86f;
+}
+
+.hud-btn.is-muted {
+  opacity: 1;
+  color: var(--ink-faint);
+  border-style: dashed;
+}
+
+.scope__head,
+.scope__foot {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--paper-on-dark);
+}
+
+.scope__foot {
+  color: var(--dim-on-dark);
+}
+
+.scope__led {
+  box-shadow: none;
+}
+
+.scope__bezel {
+  border-radius: 2px;
+  background: var(--lacquer-2);
+  border-top: 3px solid var(--brass);
+  box-shadow: var(--hard);
+}
+
+.scope__screen,
+.scope__glass {
+  border-radius: 1px;
+}
+
+/* powiadomienie = pasek prosto z dalekopisu */
+.toast {
+  background-color: var(--card);
+  background-image: var(--grain);
+  background-blend-mode: multiply;
+  border: 0;
+  border-top: 1px dashed var(--rule);
+  border-bottom: 1px dashed var(--rule);
+  border-left: 6px solid var(--brass);
+  box-shadow: var(--hard);
+}
+
+.toast--echo {
+  border-left-color: var(--archive);
+}
+
+.toast--testimony,
+.toast--warning {
+  border-left-color: var(--rust);
+}
+
+.toast--warning {
+  background-color: #e8d3b8;
+}
+
+.toast::after {
+  opacity: 1;
+  color: var(--ink-soft);
+}
+
+.toast__kicker,
+.toast__meta {
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+}
+
+.toast__kicker {
+  color: var(--ink-soft);
+}
+
+.toast__title {
+  font-size: 22px;
+}
+
+.toast__text {
+  max-width: var(--measure);
+  font-size: 14.5px;
+}
+
+/* prompt [E] = tuszowa etykieta z mosiężnym klawiszem */
+.interaction-prompt {
+  padding: 6px 16px 6px 6px;
+  background: var(--lacquer);
+  border: 0;
+  border-left: 4px solid var(--brass-light);
+  color: var(--paper-on-dark);
+  box-shadow: var(--hard);
+}
+
+.interaction-prompt__label {
+  color: var(--paper-on-dark);
+}
+
+.interaction-prompt__sub {
+  font-size: 10.5px;
+  color: var(--dim-on-dark);
+}
+
+.keycap {
+  background: var(--brass-light);
+  color: var(--lacquer);
+  border: 1px solid #5c4724;
+  border-radius: 1px;
+  box-shadow: 2px 2px 0 #5c4724;
+  font-size: 12px;
+}
+
+.space-hint {
+  background: var(--lacquer);
+  border: 0;
+  border-left: 4px solid var(--brass);
+  box-shadow: var(--hard);
+  color: var(--paper-on-dark);
+  text-shadow: none;
+}
+
+/* ── Znacznik celu, samouczek, pomoc ─────────────────────────────────────── */
+
+.goal-marker__pin {
+  border-radius: 0;
+  box-shadow: var(--hard-key);
+}
+
+.goal-marker__dist {
+  border-radius: 0;
+  box-shadow: var(--hard-key);
+}
+
+.coach {
+  background-color: var(--card);
+  border: 0;
+  border-top: 2px solid var(--ink);
+  border-left: 4px solid var(--archive);
+  box-shadow: var(--hard);
+}
+
+.coach .coach__title {
+  font-family: var(--serif);
+  font-size: 21px;
+  line-height: 1.1;
+}
+
+.coach .coach__text {
+  max-width: var(--measure);
+  font-family: var(--body);
+  font-size: 14.5px;
+}
+
+.coach__title.is-done i {
+  border-radius: 0;
+}
+
+.coach kbd,
+.help-card kbd {
+  border: 1px solid var(--ink);
+  border-radius: 1px;
+  background: var(--card-deep);
+  color: var(--ink);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.coach__actions button,
+.help-card__close {
+  border: 1px solid var(--ink);
+}
+
+.coach__actions button:hover,
+.help-card__close:hover {
+  background: var(--ink);
+  color: var(--paper-on-dark);
+}
+
+.help-overlay {
+  background: rgba(12, 10, 8, 0.86);
+}
+
+.help-card {
+  background-color: var(--card);
+  border: 0;
+  border-left: 14px solid var(--lacquer-2);
+  box-shadow: var(--hard-window);
+}
+
+.help-card__head {
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--ink);
+  box-shadow: 0 4px 0 -3px var(--ink);
+}
+
+.help-card h2 {
+  font-size: clamp(30px, 3.4vw, 40px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.help-card h3 {
+  padding-bottom: 3px;
+  border-bottom: 2px solid var(--rust);
+  color: var(--rust);
+}
+
+.help-card__basics,
+.help-card dd,
+.help-card__pad {
+  font-family: var(--body);
+  font-size: 14.5px;
+}
+
+.help-card__basics li {
+  max-width: var(--measure);
+}
+
+.help-card dl div {
+  border-bottom: 1px solid var(--rule-thin);
+}
+
+/* ── Dialog: stenogram z teczki przesłuchań ──────────────────────────────── */
+
+.dialogue-panel {
+  background-color: var(--card);
+  background-image: var(--grain);
+  background-blend-mode: multiply;
+  border: 0;
+  border-left: 14px solid var(--lacquer-2);
+  box-shadow: var(--hard-window);
+}
+
+.dialogue-panel__ribbon {
+  display: none;
+}
+
+.dialogue-panel__head {
+  border-bottom: 2px solid var(--ink);
+  box-shadow: 0 4px 0 -3px var(--ink);
+  padding-bottom: 11px;
+}
+
+/* monogram jak miejsce na fotografię w aktach */
+.dialogue-monogram {
+  height: 52px;
+  border: 3px solid var(--card-deep);
+  border-radius: 0;
+  outline: 1px solid var(--rule);
+  box-shadow: var(--hard-key);
+}
+
+.dialogue-role {
+  font-size: 11px;
+  color: var(--rust);
+  filter: none;
+}
+
+.dialogue-name {
+  font-size: clamp(28px, 3vw, 36px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+}
+
+.dialogue-close {
+  border: 1px solid var(--ink);
+  color: var(--ink);
+  font-size: 10.5px;
+}
+
+.dialogue-close:hover {
+  background: var(--ink);
+  color: var(--paper-on-dark);
+}
+
+.dialogue-text {
+  margin: 12px 0 10px;
+  padding: 0 0 0 16px;
+  border-left: 4px solid var(--npc-accent, var(--brass));
+}
+
+.dialogue-text__quote {
+  display: none;
+}
+
+.dialogue-text p {
+  max-width: var(--measure);
+  font-size: clamp(16px, 1.45vw, 18px);
+}
+
+.dialogue-choices {
+  gap: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.dialogue-choice {
+  padding: 8px 10px 8px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--rule-thin);
+  font-size: 16px;
+  transition: none;
+}
+
+.dialogue-choice__num {
+  justify-content: flex-end;
+  min-width: 22px;
+  height: auto;
+  border: 0;
+  color: var(--rust);
+  filter: none;
+  font-size: 13px;
+  transform: none;
+}
+
+.dialogue-choice__num::after {
+  content: '.';
+}
+
+.dialogue-choice:hover:not(:disabled),
+.dialogue-choice:focus-visible:not(:disabled) {
+  padding-left: 6px;
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper-on-dark);
+}
+
+.dialogue-choice:active:not(:disabled) {
+  background: var(--rust);
+}
+
+.dialogue-choice:hover:not(:disabled) .dialogue-choice__num,
+.dialogue-choice:focus-visible:not(:disabled) .dialogue-choice__num {
+  color: #e8a86f;
+}
+
+.dialogue-choice.is-locked,
+.dialogue-choice:disabled {
+  opacity: 1;
+  color: var(--ink-faint);
+}
+
+.dialogue-choice:disabled .dialogue-choice__num {
+  color: var(--ink-faint);
+}
+
+/* sygnatury maszynopisowe zamiast etykietek */
+.dialogue-choice__tag {
+  padding: 1px 5px;
+  border: 1px dashed currentColor;
+  border-radius: 0;
+  color: var(--archive);
+  font-size: 10.5px;
+}
+
+.dialogue-choice__tag--ending {
+  color: var(--rust);
+}
+
+.dialogue-choice:hover:not(:disabled) .dialogue-choice__tag,
+.dialogue-choice:focus-visible:not(:disabled) .dialogue-choice__tag {
+  color: var(--paper-on-dark);
+}
+
+.dialogue-choice__lock {
+  font-size: 10.5px;
+  color: var(--rust);
+  white-space: normal;
+  max-width: 26ch;
+  text-align: right;
+}
+
+.dialogue-panel__foot {
+  border-top: 0;
+  font-size: 10.5px;
+  color: var(--ink-faint);
+}
+
+@media (max-width: 560px) {
+  .dialogue-panel {
+    border-left-width: 6px;
+  }
+
+  .dialogue-choice__lock,
+  .dialogue-choice__tag {
+    max-width: 100%;
+  }
+}
+
+/* ── Kodeks: kartoteka z przekładkami ────────────────────────────────────── */
+
+.journal-overlay {
+  background: rgba(10, 8, 6, 0.9);
+  backdrop-filter: none;
+}
+
+.journal__top {
+  margin-bottom: 8px;
+  padding: 8px 14px 9px;
+  background: var(--lacquer);
+  border-left: 4px solid var(--brass);
+}
+
+.journal__kicker,
+.journal__stamp small,
+.journal__close {
+  font-size: 10.5px;
+}
+
+.journal__title {
+  line-height: 1.02;
+  letter-spacing: -0.025em;
+}
+
+.journal__stamp {
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.journal__close:hover {
+  background: var(--paper-on-dark);
+  color: var(--lacquer);
+}
+
+.journal__close:hover kbd {
+  border-color: currentColor;
+  color: inherit;
+}
+
+.journal__tabs {
+  gap: 2px;
+}
+
+.journal-tab {
+  border: 0;
+  border-top: 3px solid var(--ink-faint);
+  border-radius: 0;
+  background: var(--card-shade);
+  color: var(--ink);
+  font-size: 10.5px;
+}
+
+.journal-tab:hover {
+  background: var(--card-deep);
+}
+
+.journal-tab.is-active {
+  background-color: var(--card);
+  border-top-color: var(--rust);
+  box-shadow: none;
+}
+
+.journal-tab__num {
+  color: var(--rust);
+}
+
+.journal__book {
+  border-radius: 0;
+  border-left: 14px solid var(--lacquer-2);
+  box-shadow: var(--hard-window);
+}
+
+.journal__ribbon {
+  display: none;
+}
+
+.journal__spread {
+  background-color: var(--card);
+}
+
+.journal__spread::before {
+  width: 22px;
+  background: rgba(40, 28, 16, 0.14);
+}
+
+.page-head {
+  border-bottom: 2px solid var(--ink);
+  box-shadow: 0 4px 0 -3px var(--ink);
+  padding-bottom: 8px;
+}
+
+.page-head h3 {
+  font-size: clamp(25px, 2.5vw, 31px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.page-head span,
+.section-label,
+.page-footnote--sealed,
+.record__num,
+.record__year,
+.record__meta,
+.record__more summary,
+.record__stamp,
+.deduction-slot__label,
+.clue-chip__kind,
+.clue-chip__mark,
+.hint-list__year,
+.stat-row__head strong,
+.gauge-big__ticks,
+.meta-list dt,
+.stop-btn__meta,
+.map-side__legend h4,
+.quest-card__status,
+.quest-card__meta,
+.weapon-card__lock,
+.weapon-tier-badge,
+.weapon-card__stats,
+.weapon-card__kind,
+.skill-card__bonus,
+.skill-card__rank small,
+.skill-upgrade-btn,
+.weapon-equip-btn,
+.workshop-btn,
+.weapon-upgrade-btn,
+.enemy-tally__label,
+.achievement-card__stamp,
+.achievement-card__date {
+  font-size: 10.5px;
+}
+
+.page-intro,
+.record__desc,
+.record__more p,
+.record--testimony .record__fulltext,
+.page-footnote,
+.hint-list li,
+.map-side__hint {
+  max-width: var(--measure);
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.record__desc {
+  color: var(--ink);
+}
+
+.section-label {
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--archive);
+}
+
+.record {
+  border-bottom: 1px solid var(--rule-thin);
+}
+
+.record__stamp {
+  border: 1px dashed currentColor;
+}
+
+.empty-note {
+  border: 0;
+  border-left: 4px solid var(--brass);
+  background: var(--card-deep);
+}
+
+.ink-btn {
+  border: 1px solid var(--ink);
+  background: var(--card-deep);
+  box-shadow: var(--hard-key);
+}
+
+.ink-btn:hover:not(:disabled) {
+  transform: none;
+  box-shadow: var(--hard-key);
+}
+
+.ink-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 rgba(16, 13, 10, 0.5);
+}
+
+.ink-btn:disabled {
+  opacity: 0.55;
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.ink-btn--primary {
+  background: var(--ink);
+  color: var(--paper-on-dark);
+}
+
+.ink-btn--primary:hover:not(:disabled) {
+  background: var(--rust);
+  border-color: var(--ink);
+}
+
+.deduction-slot,
+.gauge-big,
+.quest-card,
+.achievement-card,
+.skill-card,
+.weapon-card,
+.char-stat,
+.char-banner__lvl,
+.char-banner__pts,
+.workshop-box,
+.radio-log__item,
+.clue-chip,
+.map-frame {
+  border-radius: 0;
+}
+
+.workshop-box {
+  box-shadow: none;
+}
+
+.clue-chip__mark {
+  border-radius: 0;
+}
+
+.stop-btn:hover:not(:disabled) {
+  transform: none;
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.stop-btn:hover:not(:disabled) :is(.stop-btn__name, .stop-btn__meta, .stop-btn__arrow) {
+  color: var(--paper-on-dark);
+}
+
+.combat-slot.is-active,
+.char-banner__lvl {
+  box-shadow: var(--hard-key);
+}
+
+/* radio i nakładki w świecie: matowe, bez rozmycia i poświat */
+.radio-layer,
+.photo-hint {
+  backdrop-filter: none;
+}
+
+.radio__live[data-state='locked'] i,
+.radio__needle::before {
+  box-shadow: none;
+}
+
+.radio__case,
+.radio__grille,
+.radio__face,
+.radio__screen {
+  border-radius: 2px;
+}
+
+/* ── Epilog ──────────────────────────────────────────────────────────────── */
+
+.ending-screen__veil {
+  backdrop-filter: none;
+}
+
+.ending-sheet {
+  background-color: var(--card);
+  border: 0;
+  border-left: 14px solid var(--lacquer-2);
+  box-shadow: var(--hard-window);
+}
+
+.ending-sheet__head,
+.ending-sheet__stats {
+  border-color: var(--ink);
+  border-bottom-width: 2px;
+}
+
+.ending-sheet__head,
+.ending-sheet__stats dt,
+.ending-sheet__stats dd small,
+.ending-sheet__seal span,
+.ending-sheet__seal small,
+.ending-sheet__foot {
+  font-size: 10.5px;
+}
+
+.ending-sheet__title {
+  line-height: 1.02;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.ending-sheet__quote {
+  border-left: 4px solid var(--rust);
+}
+
+.ending-sheet__body {
+  font-size: 15.5px;
+}
+
+.ending-sheet__seal {
+  border: 4px double currentColor;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--rust);
+}
+
+.ending-sheet__foot {
+  color: var(--ink-faint);
+}
+
+@media (max-width: 700px) {
+  .ending-sheet {
+    border-left-width: 6px;
+  }
+}
+
+/* ── Okna .szx: Sklep, Tablica, Opcje, Eksploracja, Gospodarstwo ─────────── */
+
+html body .szx-corner .szx-bar {
+  background: var(--card);
+  border: 0;
+  border-top: 2px solid var(--ink);
+  box-shadow: var(--hard);
+}
+
+html body .szx button {
+  border: 1px solid var(--ink, #201c17);
+  border-radius: 1px;
+  background: var(--card-deep);
+  color: var(--ink, #201c17);
+  box-shadow: var(--hard-key);
+}
+
+html body .szx button:hover:not(:disabled) {
+  background: var(--ink, #201c17);
+  color: var(--paper-on-dark);
+}
+
+html body .szx button:hover:not(:disabled) :is(kbd, small, strong, span) {
+  color: inherit;
+}
+
+html body .szx button:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 rgba(16, 13, 10, 0.5);
+}
+
+html body .szx button:disabled {
+  border-style: dashed;
+  box-shadow: none;
+  opacity: 0.6;
+}
+
+html body .szx button.is-on,
+html body .szx button.is-on:hover,
+html body .szx .szx-preset.is-active {
+  background: var(--archive);
+  border-color: var(--lacquer);
+  color: #f4eedd;
+  box-shadow: inset 0 -3px 0 #d9a441;
+}
+
+html body .szx-map {
+  box-shadow: var(--hard);
+}
+
+html body .szx-boss-track {
+  box-shadow: var(--hard);
+}
+
+html body .szx-overlay .szx-sheet {
+  background-color: var(--card);
+  background-image: var(--grain);
+  background-blend-mode: multiply;
+  border: 0;
+  border-left: 14px solid var(--lacquer-2);
+  box-shadow: var(--hard-window);
+}
+
+html body .szx-head {
+  border-bottom: 2px solid var(--ink, #201c17);
+  box-shadow: 0 4px 0 -3px var(--ink, #201c17);
+  padding-bottom: 10px;
+}
+
+html body .szx-head h2 {
+  font-size: clamp(28px, 3vw, 36px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  color: var(--ink, #201c17);
+}
+
+html body .szx-good {
+  background: var(--card-deep);
+  border: 0;
+  border-top: 2px solid var(--ink, #201c17);
+}
+
+html body .szx-good h3 {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--rule-thin);
+  line-height: 1.1;
+}
+
+html body .szx-good p {
+  max-width: var(--measure);
+  font-family: var(--body);
+}
+
+html body .szx-stamp {
+  border: 1px dashed currentColor;
+}
+
+html body .szx-group {
+  background: var(--card-deep);
+  border: 0;
+  border-top: 2px solid var(--ink, #201c17);
+}
+
+html body .szx-note {
+  background: var(--card-deep);
+}
+
+html body .szx .szx-card {
+  border-radius: 0;
+  box-shadow: var(--hard);
+}
+
+html body .szx .szx-card small,
+html body .szx .szx-card .szx-card-lock,
+html body .szx-photo small {
+  font-size: 10.5px;
+}
+
+html body .szx-window,
+html body .szx-flash {
+  border-radius: 2px;
+}
+
+html body .sz-explo-badge {
+  border: 1px dashed currentColor;
+  background: transparent;
+}
+
+html body .sz-explo-hint,
+html body .szx .sz-agri-card p,
+html body .szx .sz-agri-note {
+  max-width: var(--measure);
+  font: 14px/1.45 var(--body);
+  color: var(--ink-soft);
+}
+
+html body .sz-explo-sub {
+  font-size: 11px;
+  opacity: 1;
+}
+
+html body .sz-agri-card {
+  background: var(--card-deep);
+  border: 0;
+  border-top: 2px solid var(--ink, #201c17);
+}
+
+html body .sz-agri-card.is-owned {
+  border-left: 4px solid #3f6236;
+}
+
+/* ── Narrator i „Chwila Zadumy” ──────────────────────────────────────────── */
+
+html body .sz-narrator__box {
+  background: var(--lacquer);
+  border: 0;
+  border-left: 4px solid var(--brass-light, #c9ab72);
+  border-radius: 0;
+  box-shadow: var(--hard);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html body .sz-narrator__text {
+  max-width: var(--measure);
+  text-shadow: none;
+}
+
+html body .sz-narrator__kicker,
+html body .sz-narrator__pause-tag,
+html body .sz-narrator__next,
+html body .sz-narrator__next kbd {
+  font-size: 10.5px;
+}
+
+html body .sz-narrator__next {
+  border-radius: 1px;
+  box-shadow: 2px 2px 0 #000;
+}
+
+html body .sz-narrator__next:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 #000;
+}
+
+html body .sz-narrator__track {
+  border-radius: 0;
+}
+
+html body .sz-narrator__fill {
+  background: var(--brass-light, #c9ab72);
+}
+
+html body .sz-contemplation__sheet {
+  background: var(--lacquer);
+  border-top: 4px double var(--brass-light, #c9ab72);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html body .sz-contemplation__body {
+  max-width: var(--measure);
+  text-shadow: none;
+}
+
+html body .sz-contemplation__notes {
+  background: var(--lacquer-2);
+  border: 0;
+  border-top: 2px solid var(--brass-light, #c9ab72);
+  border-radius: 0;
+  box-shadow: var(--hard);
+}
+
+html body .sz-contemplation__btn {
+  border-radius: 1px;
+  box-shadow: 2px 2px 0 #000;
+}
+
+html body .sz-contemplation__btn:hover:not(:disabled) {
+  background: var(--paper-on-dark);
+  color: var(--lacquer);
+}
+
+html body .sz-contemplation__btn:hover:not(:disabled) kbd {
+  color: inherit;
+}
+
+html body .sz-contemplation__btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 #000;
+}
+
+html body .sz-contemplation__pip {
+  border-radius: 0;
+}
+
+html body .sz-contemplation__notes-toggle,
+html body .sz-contemplation__btn kbd {
+  font-size: 10.5px;
+}
+
+/* ── Cutscenki, automaty PRL, Radmor: tylko usunięcie rozmyć ─────────────── */
+
+html body .sz-cs-paused-badge,
+html body .sz-cs-ctrl,
+html body .prl-overlay,
+html body .radmor-overlay {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html body .sz-cs-paused-badge,
+html body .sz-cs-ctrl {
+  background-color: var(--lacquer);
+}
+
+html body .sz-cs-ctrl.is-active,
+html body .sz-cs-ctrl:hover:not(:disabled) {
+  background-color: #3a3327;
+}
+
+html body .prl-overlay,
+html body .radmor-overlay {
+  background: rgba(10, 9, 8, 0.9);
+}
+
+.photo-hint,
+.photo-hint * {
+  font-size: 10.5px;
+}
+
+/* myśl bohatera na dole ekranu: komunikaty wędrują pod kompas, żeby się nie zasłaniały */
+body:has(.sz-narrator.is-visible) .toasts {
+  position: fixed;
+  top: 150px;
+  left: 50%;
+  width: min(530px, calc(100vw - 36px));
+  transform: translateX(-50%);
+}
+
+.stop-btn.is-active {
+  background: #24354a;
+  color: #f4ecd6;
+}
+
+.story-list { list-style: none; margin: 0 0 6px; padding: 0; }
+.story-list__row {
+  display: flex; align-items: center; gap: 12px; justify-content: space-between;
+  padding: 8px 10px; border-bottom: 1px solid rgba(43, 38, 32, 0.22);
+}
+.story-list__row.is-active { background: rgba(36, 53, 74, 0.1); border-left: 3px solid #24354a; }
+.story-list__name { font-weight: 600; }
+.story-list__name small { display: block; font-weight: 400; opacity: 0.8; }
+.story-list__here { font: 600 11px 'IBM Plex Mono', monospace; color: #24354a; }
+
+/* mapa, Kodeks i inne pełne okna: myśl bohatera poczeka pod spodem */
+body:has(#ui-root:is([data-overlay='codex'], [data-overlay='map'], [data-overlay='dialogue'], [data-overlay='ending'])) .sz-narrator { visibility: hidden; }
+
+.map-frame { position: relative; }
+.map-zoom { position: absolute; left: 66px; top: 62px; display: grid; gap: 4px; }
+.map-zoom button {
+  width: 34px; height: 34px; padding: 0; border: 1.5px solid #24354a; border-radius: 0;
+  background: #f0e7d0; color: #24354a; font: 700 18px/1 'IBM Plex Mono', monospace; cursor: pointer;
+  box-shadow: 2px 2px 0 rgba(36, 53, 74, 0.5);
+}
+.map-zoom button:hover { background: #24354a; color: #f4ecd6; }
+.map-zoom button:active { transform: translate(2px, 2px); box-shadow: none; }
+.water-gauge[hidden] { display: none; }
+
+/* pieczątka „KONIEC” nie zachodzi na ostatni wiersz epilogu */
+html body .ending-sheet__seal {
+  margin-top: 14px;
+}
+
+/* Wyłącznik oscyloskopu: zostaje w rogu także po schowaniu panelu. */
+.scope__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border: 1px solid rgba(232, 222, 198, 0.28);
+  border-radius: 2px;
+  background: rgba(18, 16, 13, 0.72);
+  color: rgba(232, 222, 198, 0.86);
+  font: 500 11px/1.3 var(--mono);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.scope__toggle:hover,
+.scope__toggle:focus-visible {
+  border-color: rgba(232, 222, 198, 0.7);
+}
+.scope__toggle-off,
+body.scope-off .scope__toggle-on,
+body.scope-off .scope > :not(.scope__toggle) {
+  display: none;
+}
+body.scope-off .scope__toggle-off {
+  display: inline;
+}

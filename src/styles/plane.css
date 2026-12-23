@@ -1,0 +1,26 @@
+/* Przyrządy awionetki i kartoteka aeroklubu — papier i bakelit (1987). */
+.plane-hud, .plane-card, .plane-note { display: none; position: fixed; left: 50%; transform: translateX(-50%); z-index: 40; font-family: 'IBM Plex Mono', monospace; }
+.plane-hud.is-on { display: flex; bottom: 14px; gap: 2px; padding: 4px; background: #16191d; box-shadow: 4px 4px 0 rgba(16, 13, 10, 0.45); pointer-events: none; }
+.plane-hud__cell { min-width: 96px; padding: 5px 10px 8px; background: #e9e1cc; color: #201c17; text-align: center; }
+.plane-hud__cell span { display: block; font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: #4b4337; }
+.plane-hud__cell b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.plane-hud__cell i { margin-left: 3px; font-size: 11px; font-style: normal; }
+.plane-hud__bar { height: 4px; background: #cbbf9f; }
+.plane-hud__bar::after { content: ''; display: block; height: 100%; width: calc(var(--gas, 0) * 100%); background: #7a3318; }
+.plane-hud.is-stall .plane-hud__cell:first-child { background: #7a3318; color: #ede5d0; }
+.plane-hud.is-stall .plane-hud__cell:first-child span { color: #ede5d0; }
+.plane-hud__hints { display: none; position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); width: min(820px, 92vw); padding: 10px 14px; background: #e9e1cc; color: #201c17; border-top: 4px solid #7a3318; box-shadow: 3px 3px 0 rgba(16, 13, 10, 0.42); font-size: 13px; flex-wrap: wrap; gap: 6px 18px; justify-content: center; }
+.plane-hud__hints.is-on { display: flex; }
+.plane-hud__hints kbd { margin-right: 3px; padding: 0 5px; border: 1px solid #201c17; border-bottom-width: 2px; border-radius: 1px; }
+.plane-card.is-on { display: block; top: 26%; width: min(440px, 92vw); padding: 18px 22px; background: #e9e1cc; color: #201c17; border-top: 4px solid #1f3147; box-shadow: 8px 8px 0 rgba(8, 6, 4, 0.55); pointer-events: auto; font-size: 14px; }
+.plane-card h3 { margin: 0 0 8px; font-size: 17px; text-transform: uppercase; letter-spacing: 0.06em; }
+.plane-card dl { display: grid; grid-template-columns: 1fr auto; margin: 12px 0; border-top: 2px solid #201c17; }
+.plane-card dt, .plane-card dd { margin: 0; padding: 5px 0; border-bottom: 1px solid rgba(32, 28, 23, 0.32); text-align: left; }
+.plane-card dd { text-align: right; font-weight: 700; }
+.plane-card__actions { display: flex; gap: 10px; }
+.plane-card button { flex: 1; padding: 9px; font: inherit; background: #dfd5bc; color: #201c17; border: 1px solid #201c17; border-radius: 1px; box-shadow: 2px 2px 0 rgba(16, 13, 10, 0.5); cursor: pointer; }
+.plane-note.is-on { display: block; top: 17%; max-width: 92vw; padding: 9px 16px; background: #1e2228; color: #ede5d0; border-left: 4px solid #d9a441; box-shadow: 3px 3px 0 rgba(16, 13, 10, 0.42); font-size: 14px; pointer-events: none; }
+body.plane-crash::after { content: ''; position: fixed; inset: 0; z-index: 39; background: #0b0a09; animation: plane-crash 1.4s ease-in forwards; pointer-events: none; }
+@keyframes plane-crash { from { opacity: 0; } 70%, to { opacity: 0.96; } }
+/* w locie znikają przyrządy piesze — miejsce należy do tablicy samolotu */
+body.is-flying #ui-root :is(.scope, .combat-hud, .space-hint) { display: none; }
