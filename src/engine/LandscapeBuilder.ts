@@ -12,16 +12,18 @@ import { getTerrainHeight } from './Terrain';
 import { makeLog, makeRock, makeShrub, makeTuft } from './SceneBuilder';
 import { makeGrassTuft, makeReeds, makeTwigs } from './ProceduralTextures';
 import { Kit, blob, merge, paint, textPlane, type Sign } from './wildKit';
-import { ROAD_HALF, ROAD_LINES, clamp, hash2, inWildForest, lerp, noise, smooth, wildReserved } from './wildTerrain';
+import { RIVER_LINE, ROAD_HALF, ROAD_LINES, clamp, lakeLevelOf, pointInPoly, hash2, inWildForest, lerp, noise, smooth, wildReserved } from './wildTerrain';
 import {
   LAND_ALLOTMENTS, LAND_AVENUES, LAND_DITCHES, LAND_HOUSES, LAND_SHRINES, type WoodKind,
 } from '../data/landscape';
+import { WILD_LAKES } from '../data/wildlands';
 import { AIRPORT_Y, airportReserved, inAirport } from '../data/airport';
 import {
   PONDS, WATERS, WATER_HALF, approachZone, landDeck, landMask, nearFlow, nearKeep, plotAt, pondDist, prepareLand, roadEdge, standingCrop, waterEdge, woodAt, urbanGap } from './landTerrain';
 import { coastX, seaTownGap } from './SeaBuilder';
+import { flowGeometry, inlandWater, lakeGeometry } from './InlandWater';
 import { townPaved } from './SeasidePlan';
-import { PROVINCE_VILLAGES } from './CapitalWorldBuilder';
+import { PROVINCE_VILLAGES, provinceHills } from './CapitalWorldBuilder';
 import { FAR_TINT, GROUP, GROUPS, LEAF_TINT, TRUNK, V, leafMaterial, treeKit, ranged, type Quality, type Range } from './landTrees';
 
 const CELL = 500;
@@ -274,6 +276,40 @@ function bankPoints(out: Map<string, number[]>, reeds: Map<string, number[]>): v
         const far = 12 + h * 26;
         tree(ax + ((ax - p.x) / rl) * far, az + ((az - p.z) / rl) * far, hash2(i, Math.round(p.z), 484));
       }
+    }
+  }
+  // jeziora: trzcinowiska zatokami, między nimi otwarty brzeg
+  for (const l of WILD_LAKES) {
+    if (l.id === 'turkus') continue;
+    const zalew = l.id === 'zalew';
+    const level = lakeLevelOf(l, provinceHills(l.x, l.z)) + 0.12;
+    for (let i = 0; i < l.poly.length; i++) {
+      const [ax, az] = l.poly[i];
+      const [bx, bz] = l.poly[(i + 1) % l.poly.length];
+      const len = Math.hypot(bx - ax, bz - az) || 1;
+      const out3 = pointInPoly((ax + bx) / 2 - ((bz - az) / len) * 3, (az + bz) / 2 + ((bx - ax) / len) * 3, l.poly) ? 1 : -1;
+      for (let d = 0; d < len; d += 1.6) {
+        const x = lerp(ax, bx, d / len), z = lerp(az, bz, d / len);
+        if (zalew && x < -4600) continue;
+        const belt = noise(x / 46, z / 46, 487);
+        if (belt < 0.5) continue;
+        const h = hash2(Math.round(x * 3), Math.round(z * 3), 488);
+        // zalew ma strome skarpy: linia wody leży dalej od obrysu
+        const off = (zalew ? 17 : -1.5) + (h - 0.5) * (4 + (belt - 0.5) * 22);
+        reed(x + ((bz - az) / len) * out3 * off, z - ((bx - ax) / len) * out3 * off, level);
+      }
+    }
+  }
+  // Solanka
+  for (let i = 0; i < RIVER_LINE.n - 1; i++) {
+    const ax = RIVER_LINE.xz[i * 2], az = RIVER_LINE.xz[i * 2 + 1], dx = RIVER_LINE.xz[i * 2 + 2] - ax, dz = RIVER_LINE.xz[i * 2 + 3] - az;
+    if (ax > -4700 && ax < -3850) continue;
+    const l = Math.hypot(dx, dz) || 1;
+    for (const side of [-1, 1]) for (let k = 0; k < 6; k++) {
+      const h = hash2(i * 6 + k, side, 489);
+      const off = (26.5 + h * 4) * side, t = (k + 0.4) / 6;
+      const x = ax + dx * t - (dz / l) * off, z = az + dz * t + (dx / l) * off;
+      if (noise(x / 40, z / 40, 480) > 0.5) reed(x, z, RIVER_LINE.y[i] + 0.05);
     }
   }
   for (const d of LAND_DITCHES) {
@@ -953,7 +989,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
       }
       collision.live = others;
     }
-    statics.update(t, px, pz);
+    statics.update(px, pz);
   };
 
   const dispose = (): void => {
@@ -1012,7 +1048,7 @@ function ribbonGeometry(xz: number[], y: number[] | ((x: number, z: number) => n
   return g;
 }
 
-function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THREE.Material[], textures: THREE.Texture[], geos: THREE.BufferGeometry[]): { group: THREE.Group; update(t: number, px: number, pz: number): void } {
+function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THREE.Material[], textures: THREE.Texture[], geos: THREE.BufferGeometry[]): { group: THREE.Group; update(px: number, pz: number): void } {
   const group = new THREE.Group();
   group.name = 'landscape-static';
   const std = <T extends THREE.Material>(m: T): T => {
@@ -1022,35 +1058,10 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
   const solidMat = std(applyAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 })));
   const glowMat = std(applyAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true })));
   const water = std(applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0x35565a, roughness: 0.1, metalness: 0.4 })));
-  // drobne, ruchome zmarszczki na tafli
-  const time = { value: 0 };
-  {
-    const base = water.onBeforeCompile;
-    water.onBeforeCompile = (shader, renderer) => {
-      base.call(water, shader, renderer);
-      shader.uniforms.uWaterT = time;
-      shader.fragmentShader = 'uniform float uWaterT;\n' + shader.fragmentShader.replace(
-        '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
-  {
-    vec2 p = vAtPos.xz;
-    vec2 g = vec2(cos(p.x * 0.9 + p.y * 0.35 + uWaterT * 1.3) + cos(p.x * 2.3 - p.y * 1.7 - uWaterT * 2.1) * 0.5,
-                  cos(p.y * 1.1 - p.x * 0.28 + uWaterT * 1.1) + cos(p.y * 2.9 + p.x * 1.3 + uWaterT * 1.9) * 0.5);
-    float fade = 1.0 - smoothstep(60.0, 260.0, length(vViewPosition));
-    normal = normalize(normal + (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz * 0.055 * fade);
-  }`,
-      );
-      // odbicie nieba pod płaskim kątem, żeby tafla nie była ciemną plamą
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\n  totalEmissiveRadiance += uAtFog * (0.05 + 0.6 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0));',
-      );
-    };
-    water.customProgramCacheKey = () => 'land-water';
-  }
   const ditchMat = std(applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0x2c3b34, roughness: 0.15, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 })));
 
   const zones: Array<{ o: THREE.Object3D; x: number; z: number; r: number; far: number }> = [];
+  const waters: Array<{ zone: (typeof zones)[number]; near: () => THREE.BufferGeometry; fine: THREE.Mesh | null }> = [];
   const addZone = (o: THREE.Object3D, x: number, z: number, r: number, far: number): void => {
     o.visible = false;
     group.add(o);
@@ -1071,9 +1082,19 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
   };
 
   // ── woda płynąca ──
+  /** Tafla w dwóch dokładnościach: daleka od razu, bliska (z linią brzegu) dopiero, gdy ktoś podejdzie. */
+  const duo = (far: THREE.BufferGeometry, near: () => THREE.BufferGeometry, reach: number): void => {
+    sheet(far, inlandWater(), reach);
+    waters.push({ zone: zones[zones.length - 1], near, fine: null });
+  };
   for (const w of WATERS) {
     const n = w.y.length;
-    for (let from = 0; from < n - 1; from += 24) sheet(ribbonGeometry(w.xz, w.y, from, Math.min(n - 1, from + 24), WATER_HALF[w.kind], 0), water, 2600);
+    const river = w.kind === 'river';
+    const opts = { y: w.y, half: WATER_HALF[w.kind], bed: river ? 18 : 9, speed: river ? 0.8 : 1.2 };
+    for (let from = 0; from < n - 1; from += 24) {
+      const to = Math.min(n - 1, from + 24);
+      duo(flowGeometry(w.xz, from, to, { ...opts, along: 1, across: 2 }), () => flowGeometry(w.xz, from, to, { ...opts, along: 3, across: river ? 14 : 10 }), 2600);
+    }
     if (w.kind !== 'river') continue;
     // w rzekę się nie wchodzi; przy mostach zostaje przejazd
     for (let i = 0; i < n - 1; i++) {
@@ -1099,8 +1120,7 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
   }
   // ── stawy ──
   for (const p of PONDS) {
-    const outline = p.poly.map(([x, z]) => new THREE.Vector2((x - p.x) * 1.3, (p.z - z) * 1.3));
-    sheet(new THREE.ShapeGeometry(new THREE.Shape(outline)).rotateX(-Math.PI / 2).translate(p.x, p.level, p.z), water, 2200);
+    duo(lakeGeometry(p.poly, p.level, Math.max(12, p.r / 5), 24), () => lakeGeometry(p.poly, p.level, 6, 24), 2200);
     const zsP = p.poly.map((q) => q[1]);
     for (let z = Math.min(...zsP) + 4; z < Math.max(...zsP); z += 6) {
       const cross: number[] = [];
@@ -1507,11 +1527,28 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
     finish(kit, x, z, 10, 500, [sign(['ZBIORNIK PPOŻ.', 'Kąpiel karana potrójnie'], 2.2, 0.9, x, y + 2.1, z, Math.PI / 2, '#8a2a22', '#f4efe0')]);
   }
 
-  const update = (t: number, px: number, pz: number): void => {
-    time.value = t % 1000;
+  const update = (px: number, pz: number): void => {
     for (const z of zones) {
       const dx = px - z.x, dz = pz - z.z, r = z.far + z.r;
       z.o.visible = dx * dx + dz * dz < r * r;
+    }
+    let budget = 1;
+    for (const w of waters) {
+      const { zone } = w;
+      if (!zone.o.visible) {
+        if (w.fine) w.fine.visible = false;
+        continue;
+      }
+      const near = Math.hypot(px - zone.x, pz - zone.z) < zone.r + 380;
+      if (near && !w.fine && budget-- > 0) {
+        w.fine = new THREE.Mesh(w.near(), inlandWater());
+        w.fine.matrixAutoUpdate = false;
+        geos.push(w.fine.geometry);
+        group.add(w.fine);
+      }
+      const fine = near && w.fine !== null;
+      if (w.fine) w.fine.visible = fine;
+      zone.o.visible = !fine;
     }
   };
   return { group, update };

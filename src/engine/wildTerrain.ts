@@ -554,7 +554,7 @@ export function inWildForest(x: number, z: number): boolean {
 const GROUND_PATCHES: Array<[number, number, number, number, number]> = [
   [10500, -8450, 620, 0x7d5a72, 0.75], [-6100, -500, 420, 0x8c8a48, 0.6], [-7600, -11400, 520, 0x4f6b3c, 0.7], [-8600, -9500, 500, 0x3f4f38, 0.8],
   [-5200, -12950, 320, 0x8a6a78, 0.7], [-4600, -5760, 290, 0xd9d4c2, 0.95], [-10150, -3200, 300, 0x8f8a68, 0.5], [-3000, -7600, 600, 0x7d5a72, 0.55],
-  [3300, -13300, 800, 0x8a7d4a, 0.5], [3200, -14000, 520, 0xb29a5e, 0.75], [-7200, -3600, 260, 0x567a34, 0.8], [-2600, -12900, 500, 0x6b7f40, 0.5],
+  [3300, -13300, 800, 0x8a7d4a, 0.5], [3200, -14000, 520, 0xb29a5e, 0.75], [-7200, -3600, 260, 0x5f6e36, 0.8], [-2600, -12900, 500, 0x6b7f40, 0.5],
 ];
 
 const tint = new THREE.Color();
@@ -571,14 +571,14 @@ export function wildColor(x: number, z: number, c: THREE.Color): void {
   }
   if (inWildForest(x, z)) c.lerp(tint.set(n > 0.6 ? 0x4a3f28 : 0x2c3a22), 0.6);
   const sd = streamDistance(x, z, 40);
-  if (sd < 40) c.lerp(tint.set(sd < 8 ? 0x55513a : 0x4f7a34), smooth((40 - sd) / 26));
+  if (sd < 40) c.lerp(tint.set(sd < 8 ? 0x55513a : 0x57662f), smooth((40 - sd) / 26));
   const pond = nearPond(x, z).d;
-  if (pond < 26) c.lerp(tint.set(pond < 5 ? 0x6a6144 : 0x56763a), smooth((26 - pond) / 18));
+  if (pond < 26) c.lerp(tint.set(pond < 5 ? 0x6a6144 : 0x5c6836), smooth((26 - pond) / 18));
   const road = nearRoadDistance(x, z);
   if (road.d < road.half + 14) c.lerp(tint.set(0x8a7f5e), 0.55 * smooth((road.half + 14 - road.d) / 11));
   if (x > RIVER_LINE.minX - 60 && x < RIVER_LINE.maxX + 60 && z > RIVER_LINE.minZ - 60 && z < RIVER_LINE.maxZ + 60) {
     const d = nearLine(RIVER_LINE, x, z, 60).d;
-    if (d < 52) c.lerp(tint.set(d < 30 ? 0x5d573f : 0x4f7034), smooth((52 - d) / 20));
+    if (d < 52) c.lerp(tint.set(d < 30 ? 0x5d573f : 0x58672f), smooth((52 - d) / 20));
   }
 }
 

@@ -35,6 +35,7 @@ import { plotAt } from '../data/landscape';
 import { patchCityGround } from './CityGround';
 import { cityY, configureUplands, onCityGround, slopeAt, uplandAt } from './uplands';
 import { configureLand, landDeck, landHeight, landPaint, patchFields, waterEdge } from './landTerrain';
+import { inlandWater, lakeGeometry, quarryWater } from './InlandWater';
 import { buildLandscape } from './LandscapeBuilder';
 import { POIS, ECHOES, ARTIFACTS, SALVAGE_SPOTS } from '../data/world';
 import { NPCS } from '../data/narrative';
@@ -220,6 +221,8 @@ const DISTRICT_STYLE: Record<CityStyle, BlockStyle> = { oldtown: 'center', cente
 const DISTRICTS: Array<{ name: string; style: BlockStyle; area: Rect }> = CITY_AREAS.map((a) => ({ name: a.name, style: DISTRICT_STYLE[a.style], area: boundsOf(a.poly) }));
 
 /** Dane dla map: te same obiekty, z których powstaje miasto. */
+/** Wzgórza województwa bez jezior i zabudowy (poziom luster jezior). */
+export const provinceHills = (x: number, z: number): number => hills(x, z);
 export { DISTRICTS as CITY_DISTRICTS, PLAZA as CITY_PLAZA, VILLAGES as PROVINCE_VILLAGES, LAKES as PROVINCE_LAKES };
 /** Dawny prosty kanał zastąpiła rzeka (`CITY_RIVER`); pusty, żeby stare mapy nic nie rysowały. */
 export const CITY_CANAL = { z: -3375, half: 0, x0: 0, x1: 0 } as const;
@@ -357,13 +360,29 @@ function sites(): NonNullable<typeof flatSites> {
 }
 
 const lakeLevel = (l: (typeof LAKES)[number]): number => hills(l.x, l.z);
+/** Obrysy jezior według x środka (wypełniane przy pierwszym użyciu: moduły importują się w kółko). */
+const LAKE_POLY = {
+  map: null as Map<number, (typeof WILD_LAKES)[number]['poly']> | null,
+  get(x: number): (typeof WILD_LAKES)[number]['poly'] | undefined {
+    return (this.map ??= new Map(WILD_LAKES.map((l) => [l.x, l.poly]))).get(x);
+  },
+};
 
 /** Teren poza wpływem łączników: wzgórza → jeziora → polany → miasto → szwy ze strefami. */
 function baseHeight(x: number, z: number): number {
   let h = hills(x, z);
   for (const l of LAKES) {
     const d = Math.hypot(x - l.x, z - l.z);
-    if (d < l.r + 180) h = lerp(lakeLevel(l), h, smooth((d - l.r - 20) / 160));
+    if (d >= l.r + 180) continue;
+    const level = lakeLevel(l);
+    h = lerp(level, h, smooth((d - l.r - 20) / 160));
+    // misa: dno, łagodny skłon przez linię wody i niski wał brzegu
+    if (d < l.r + 50) {
+      const sd = polyDist(x, z, LAKE_POLY.get(l.x)!);
+      if (sd < -14) h = level - 1.1 - Math.min(1.8, (-14 - sd) / 22);
+      else if (sd < 16) h = lerp(level - 1.1, level + 0.8, (sd + 14) / 30);
+      else if (sd < 50) h = lerp(level + 0.8, h, smooth((sd - 16) / 34));
+    }
   }
   for (const s of sites()) {
     if (Math.abs(x - s.x) > s.r + s.fade || Math.abs(z - s.z) > s.r + s.fade) continue;
@@ -2420,14 +2439,12 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
 
   // jeziora: tafle stałe, widoczne z daleka
   const lakes: Array<{ mesh: THREE.Mesh; x: number; z: number; r: number }> = [];
-  const turquoise = applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0x1fa6a0, emissive: 0x0a3a38, roughness: 0.15, metalness: 0.2 }));
   for (const l of WILD_LAKES) {
-    // obrys w płaszczyźnie XY (y = −z), potem położony na wodzie
-    const geo = new THREE.ShapeGeometry(new THREE.Shape(l.poly.map(([px, pz]) => new THREE.Vector2(px - l.x, l.z - pz)))).rotateX(-Math.PI / 2);
+    const zalew = l.id === 'zalew';
+    // za zaporą grunt opada pod lustro, więc tafla kończy się na jej koronie
+    const geo = lakeGeometry(l.poly, lakeLevelOf(l, hills(l.x, l.z)) + 0.12, l.r > 300 ? 14 : 9, 46, zalew ? (x) => x > -4640 : undefined);
     fixedGeos.push(geo);
-    const mesh = new THREE.Mesh(geo, l.id === 'turkus' ? turquoise : assets.water);
-    mesh.position.set(l.x, lakeLevelOf(l, hills(l.x, l.z)) + 0.12, l.z);
-    mesh.updateMatrix();
+    const mesh = new THREE.Mesh(geo, l.id === 'turkus' ? quarryWater() : inlandWater());
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
     lakes.push({ mesh, x: l.x, z: l.z, r: l.r });
@@ -2602,7 +2619,6 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
     airport.dispose();
     city.dispose();
     landscape.dispose();
-    turquoise.dispose();
     for (const s of fixedShapes) s.mask = 0;
     for (const g of fixedGeos) g.dispose();
     assets.dispose();

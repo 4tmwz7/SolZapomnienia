@@ -9,6 +9,7 @@ import { WILD_DAM, WILD_FORESTS, WILD_PLACES, WILD_PONDS } from '../data/wildlan
 import { GROUND, type CollisionWorld, type LiveBox, type Shape } from './Collision';
 import { applyAtmosphere } from './Shaders';
 import { getTerrainHeight } from './Terrain';
+import { flowGeometry, inlandWater, lakeGeometry } from './InlandWater';
 import { Kit, deadTree, lowPlants, merge, textPlane, type Sign } from './wildKit';
 import { V, treeKit, type TreeItem, type TreeKind } from './landTrees';
 import { PLACE_BUILDERS, placeMarkers, type Spin } from './wildPlaces';
@@ -117,11 +118,9 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
   const glow = applyAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }));
   materials.push(glow);
   const pool = std({ roughness: 0.15, metalness: 0.3 });
-  const water = std({ vertexColors: false, color: 0x4a7882, roughness: 0.14, metalness: 0.2 });
   const road = std({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const mark = std({ polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const mats = { solid, glow, water: pool };
-  const streamWater = std({ vertexColors: false, color: 0x3c6468, roughness: 0.1, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
   const dirtTex = dirtRoadTexture();
   const dirt = std({ map: dirtTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const signs: Sign[] = [];
@@ -133,6 +132,8 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
   const dead = deadTree();
   /** Krzak = sama korona jabłonki, zapadnięta w ziemię (znika z daleka jak pełne drzewa). */
   const shrub = kit3.full[V.Apple];
+  shrub.leaves.computeBoundingBox();
+  const shrubBase = shrub.leaves.boundingBox!.min.y;
   /** Drzewa dopisane spoza siatki lasu (wierzby nad wodą, zieleń wokół miejsc), wg komórki. */
   const extra = new Map<string, TreeItem[]>();
   const addTree = (x: number, z: number, s: number, kind: TreeKind): void => {
@@ -142,7 +143,8 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     list.push({ x, y: getTerrainHeight(x, z), z, s, kind });
   };
   const bushAt = (list: number[], x: number, y: number, z: number, s: number, r: number): void => {
-    list.push(x, y - 0.75 * s, z, 0.34 * s, r);
+    // korona zaczyna się wysoko na pniu, więc schodzi w grunt o tę wysokość z zapasem
+    list.push(x, y - (shrubBase * 0.34 * 0.85 + 0.35) * s, z, 0.34 * s, r);
   };
   const treeMat = std({ side: THREE.DoubleSide });
   const m4 = new THREE.Matrix4();
@@ -251,9 +253,8 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     ponds[i].group = root;
     group.add(root);
     const level = pondLevels[i];
-    const geo = new THREE.ShapeGeometry(new THREE.Shape(p.poly.map(([x, z]) => new THREE.Vector2(x - p.x, p.z - z)))).rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geo, water);
-    mesh.position.set(p.x, level, p.z);
+    const mesh = new THREE.Mesh(lakeGeometry(p.poly, level, Math.max(4, p.r / 9), 20), inlandWater());
+    mesh.matrixAutoUpdate = false;
     root.add(mesh);
     const kit = new Kit(collision, shapes);
     const reeds: number[] = [];
@@ -357,7 +358,6 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     const pts = walk(line, strip.from, strip.to);
     const stream = STREAM_LINES.indexOf(line);
     if (stream >= 0) {
-      const w = new Ribbon();
       const reeds: number[] = [];
       const kit = new Kit(collision, shapes);
       const half = STREAM_HALF[stream];
@@ -366,13 +366,16 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
         const z = p.z + p.nz * off;
         return [x, meshHeight(x, z, getTerrainHeight) + lift, z];
       };
+      const buried = (x: number, z: number): boolean => {
+        const road = nearRoadDistance(x, z);
+        return road.d < road.half + 3 || nearLine(RIVER_LINE, x, z, 40).d < 30 || nearPond(x, z).d < 0;
+      };
       let culvert = false;
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1];
         const b = pts[i];
-        const road = nearRoadDistance(b.x, b.z);
-        const under = road.d < road.half + 3 || nearLine(RIVER_LINE, b.x, b.z, 40).d < 30 || nearPond(b.x, b.z).d < 0;
-        if (under) {
+        if (buried(b.x, b.z)) {
+          const road = nearRoadDistance(b.x, b.z);
           if (!culvert && road.d < road.half + 3) {
             // przepust: kamienne czoła po obu stronach drogi
             for (const e of [a, pts[Math.min(pts.length - 1, i + 3)]]) {
@@ -384,15 +387,6 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
           continue;
         }
         culvert = false;
-        for (let k = 0; k < 2; k++) {
-          const t0 = k / 2;
-          const t1 = (k + 1) / 2;
-          const mid = (t: number): (typeof pts)[number] => ({ ...a, x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
-          const p0 = mid(t0);
-          const p1 = mid(t1);
-          const wobble = half * (0.85 + 0.3 * noise(p0.x / 23, p0.z / 23, 98));
-          w.quad(at(p0, -wobble, 0.14), at(p0, wobble, 0.14), at(p1, wobble, 0.14), at(p1, -wobble, 0.14), 0xffffff);
-        }
         const roll = hash2(Math.round(b.x), Math.round(b.z), 99);
         const side = roll > 0.5 ? 1 : -1;
         if (roll % 0.5 < 0.16) {
@@ -400,21 +394,18 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
           reeds.push(x, y, z, 0.7 + (roll % 0.1) * 6, roll * 17);
         }
       }
-      w.mesh(streamWater, root);
+      const brook = new THREE.Mesh(flowGeometry(line.xz, strip.from, strip.to, { half: half * 1.12, bed: 0, speed: 1.3, along: 4, across: 6, lift: 0.14, skip: buried }), inlandWater());
+      brook.matrixAutoUpdate = false;
+      root.add(brook);
       root.add(kit.finish(mats, false));
       instances(plants.reed, reeds, root);
       return;
     }
     if (line === RIVER_LINE) {
-      const w = new Ribbon();
-      for (let i = 1; i < pts.length; i++) {
-        const a = pts[i - 1];
-        const b = pts[i];
-        if (a.x >= WILD_DAM.x - 6 && a.x < -3900) continue;
-        const at = (p: typeof a, side: number): number[] => [p.x + p.nx * side * 31, p.y + 0.05, p.z + p.nz * side * 31];
-        w.quad(at(a, -1), at(a, 1), at(b, 1), at(b, -1), 0xffffff);
-      }
-      w.mesh(water, root);
+      const lake = (x: number): boolean => x >= WILD_DAM.x - 6 && x < -3900;
+      const flow = new THREE.Mesh(flowGeometry(line.xz, strip.from, strip.to, { y: line.y.map((v) => v + 0.05), half: 33, bed: 16, speed: 0.8, along: 3, across: 12, skip: lake }), inlandWater());
+      flow.matrixAutoUpdate = false;
+      root.add(flow);
       return;
     }
     const half = ROAD_HALF[line.kind];

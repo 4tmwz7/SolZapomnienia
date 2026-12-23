@@ -496,7 +496,7 @@ export function landPaint(geo: THREE.BufferGeometry): void {
     const w = woodAt(x, z);
     if (w.kind) c.lerp(tint.set(w.kind === 'bor' ? 0x3b3a26 : w.kind === 'sad' ? 0x52682f : 0x42452a).lerp(new THREE.Color(0x5a4a2c), n * 0.6), smooth(w.d / 25) * 0.85);
     const e = waterEdge(x, z);
-    if (e < 22) c.lerp(tint.set(e < 2 ? 0x55503a : 0x4c6a2c), smooth((22 - e) / 14));
+    if (e < 22) c.lerp(tint.set(e < 2 ? 0x55503a : 0x56642e), smooth((22 - e) / 14));
     col.setXYZ(i, c.r, c.g, c.b);
     field[i * 3] = farm && !w.kind ? k * smooth((e - 18) / 14) : 0;
   }

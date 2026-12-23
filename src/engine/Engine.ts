@@ -131,6 +131,7 @@ import { navRoute } from './NavRoute';
 import { CAR_SPECS, CAR_SUBSTEP, createCarState, resetCar, stepCar, SURFACES, type CarEnv, type CarInput, type SurfaceId } from './VehiclePhysics';
 import { surfaceAt } from './VehicleSurface';
 import { prepareVehicleParts, VehicleFx, type VehicleParts } from './VehicleFx';
+import { updateInlandWater } from './InlandWater';
 import { buildSea, coastX, pierDeck, seaDepth, SEA_WEST_LIMIT, SEA_Y, SEA_ZONE_X, type Sea } from './SeaBuilder';
 import { buildResort, type Resort } from './ResortBuilder';
 import { buildSeasideTown, type SeasideTown } from './SeasideTown';
@@ -3722,6 +3723,7 @@ export class GameEngine {
       activatedSluices: this.activatedSluices,
     });
     this.sea.update(this.elapsed, fx, fz, this.nightFactor);
+    updateInlandWater(this.elapsed, this.nightFactor);
     this.resort.update(this.elapsed, this.nightFactor);
     this.seasideTown.update(this.elapsed, this.nightFactor, this.playerX, this.playerZ);
     // ukryty gracz nie rzuca własnej latarni w kadr
@@ -9350,6 +9352,7 @@ export class GameEngine {
       if (!busy) this.setPlayerBodyVisible(!hidden);
     }
     this.sea.update(this.elapsed, x, z, this.nightFactor);
+    updateInlandWater(this.elapsed, this.nightFactor);
     this.resort.update(this.elapsed, this.nightFactor);
     this.seasideTown.update(this.elapsed, this.nightFactor, this.playerX, this.playerZ);
     this.resortLife.update(this.elapsed, dt, s, this.hour, this.wxRain);
