@@ -22,6 +22,7 @@ import type { VehicleModelKind } from './models/Vehicles';
 import { CityYards } from './WorldLifeYards';
 import { SEA_ROAD } from './SeaBuilder';
 import { getTerrainHeight } from './Terrain';
+import { slopeAt } from './uplands';
 import { bakeVehicles, createCritterMaterial, createPropMaterial, createSignTexture, PROPS, SPECIES, type BakedVehicle, type PropKind, type Species } from './WorldLifeModels';
 import { activeAt, buildCell, CELL, groundAt, SIGN_TEXTS, type Cell, type Critter, type Person, type Stop } from './WorldLifeSites';
 
@@ -83,8 +84,11 @@ const P = new THREE.Vector3();
 const S = new THREE.Vector3();
 const COL = new THREE.Color();
 
-function pose(mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: number, yaw: number, s = 1): void {
-  Q.setFromEuler(E.set(0, yaw, 0));
+const LEVEL = { pitch: 0, roll: 0 };
+const slope = { pitch: 0, roll: 0 };
+
+function pose(mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: number, yaw: number, s = 1, lean = LEVEL): void {
+  Q.setFromEuler(E.set(lean.pitch, yaw, lean.roll));
   M.compose(P.set(x, y, z), Q, S.set(s, s, s));
   mesh.setMatrixAt(i, M);
 }
@@ -902,10 +906,13 @@ export class WorldLife {
 
   private car(v: number, x: number, y: number, z: number, yaw: number, dist: number): void {
     const c = this.cars[v];
+    // auto leży kołami na stoku; z daleka różnicy nie widać
+    if (dist < 220) slopeAt(getTerrainHeight, x, z, yaw, this.fleet[v].hz * 0.7, 0.8, slope);
+    const lean = dist < 220 ? slope : LEVEL;
     if (dist < 130 && c.body.n < c.body.cap) {
-      pose(c.body.mesh, c.body.n++, x, y, z, yaw);
-      pose(c.lamps.mesh, c.lamps.n++, x, y, z, yaw);
-    } else if (c.low.n < c.low.cap) pose(c.low.mesh, c.low.n++, x, y, z, yaw);
+      pose(c.body.mesh, c.body.n++, x, y, z, yaw, 1, lean);
+      pose(c.lamps.mesh, c.lamps.n++, x, y, z, yaw, 1, lean);
+    } else if (c.low.n < c.low.cap) pose(c.low.mesh, c.low.n++, x, y, z, yaw, 1, lean);
   }
 
   private machines(px: number, pz: number): void {

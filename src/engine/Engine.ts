@@ -6746,7 +6746,10 @@ export class GameEngine {
     const night = this.nightFactor;
     setCityNight(night);
     this.outdoorFog.color.copy(this.wxFogColor).multiply(this.todFogTint);
-    this.outdoorFog.density = this.wxFogDensity * this.todFogMul;
+    // w otwartym województwie powietrze jest przejrzystsze, żeby było widać wzgórza i doliny
+    const open = clamp((Math.max(Math.abs(this.playerX), Math.abs(this.playerZ)) - 1400) / 900, 0, 1);
+    ATMOSPHERE.uAtOpen.value = open;
+    this.outdoorFog.density = this.wxFogDensity * this.todFogMul * (1 - 0.6 * open);
     this.sunLight.color.copy(this.wxSunColor).multiply(this.todSunTint);
     this.sunLight.intensity = this.wxSunIntensity * this.todSunMul;
     this.hemiLight.color.copy(this.wxHemiSky).multiply(this.todHemiTint);

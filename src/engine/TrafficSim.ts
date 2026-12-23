@@ -792,7 +792,7 @@ export class TrafficSim {
     }
     if (c.held >= 0 && !c.turning && c.s > this.trimStart(e, c.back) + c.hz && (c.back ? e.b : e.a) === c.held) this.release(c);
     c.blink = c.latT < c.lat ? -1 : c.latT > c.lat ? 1 : c.side && (c.turning || (c.next >= 0 && this.distToTurn(c) < 35)) ? c.side : 0;
-    c.y = e.city ? (e.ring ? 11.3 : 11.27) : this.world.height(c.x, c.z) + 0.3;
+    c.y = this.world.height(c.x, c.z) + (e.city ? (e.ring ? 0.1 : 0.07) : 0.3);
 
     // ── stoimy
     c.blocker = c.v < 0.5 && hit >= 0 ? hit : -1;
@@ -918,7 +918,7 @@ export class TrafficSim {
       c.x = x;
       c.z = z;
       c.yaw = Math.atan2(this.tmp.tx, this.tmp.tz);
-      c.y = e.city ? 11.27 : this.world.height(x, z) + 0.3;
+      c.y = this.world.height(x, z) + (e.city ? 0.07 : 0.3);
       c.vmax = model === F.tractor ? 5 : (kind === 1 ? 13 : kind === 2 ? 12 : 9) + rnd() * 5;
       c.accel = c.hz > 2.8 ? 1.4 : 2.3;
       c.v = Math.min(c.vmax, e.limit) * 0.5;

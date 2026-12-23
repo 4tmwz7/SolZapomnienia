@@ -33,6 +33,7 @@ import { CITY_RAIL, CITY_RING, CITY_RING_WIDTH, CITY_RIVER, CITY_STREETS } from 
 import { CITY_AREAS, cityAreaAt, nearestStreet, pointInCityPoly, type CityStyle } from '../data/cityStreets';
 import { plotAt } from '../data/landscape';
 import { patchCityGround } from './CityGround';
+import { cityY, configureUplands, onCityGround, slopeAt, uplandAt } from './uplands';
 import { configureLand, landDeck, landHeight, landPaint, patchFields, waterEdge } from './landTerrain';
 import { buildLandscape } from './LandscapeBuilder';
 import { POIS, ECHOES, ARTIFACTS, SALVAGE_SPOTS } from '../data/world';
@@ -307,10 +308,41 @@ function ringDistance(x: number, z: number): number {
 //  Wysokość terenu
 // ─────────────────────────────────────────────────────────────────────────────
 
-function hills(x: number, z: number): number {
+function rolling(x: number, z: number): number {
   const n = noise(x / 1100, z / 1100, 11) * 0.72 + noise(x / 340, z / 340, 12) * 0.28;
   return 12 + 36 * smooth((n - 0.22) / 0.56);
 }
+
+/** Teren bez wyżyn: pofalowany, w pasie pól niższy i łagodniejszy. */
+function gentle(x: number, z: number): number {
+  const d = rectDist(x, z, FARM);
+  const farm = d < 1400 ? FLAT_Y + 2.6 * noise(x / 620, z / 620, 91) : 0;
+  return d <= 0 ? farm : d < 1400 ? lerp(farm, rolling(x, z), smooth(d / 1400)) : rolling(x, z);
+}
+
+/** Pagórki na wyżynach, bez jezior, polan i miasta. */
+const hills = (x: number, z: number): number => gentle(x, z) + uplandAt(x, z);
+
+/** Staw w parku: środek i promień (obrys faluje do ok. 1,44 r, w osi x jest 1,45 raza szerszy). */
+const parkPond = (b: Rect): { x: number; z: number; r: number } => ({
+  x: (b.x0 + b.x1) / 2 - (b.x1 - b.x0) * 0.16,
+  z: (b.z0 + b.z1) / 2 + (b.z1 - b.z0) * 0.08,
+  r: Math.min(48, Math.min(b.x1 - b.x0, b.z1 - b.z0) * 0.13),
+});
+
+configureUplands({
+  base: gentle,
+  get pads() {
+    return VILLAGES.map((v) => [v.x, v.z, 130] as const);
+  },
+  get cityPads() {
+    return CITY_AREAS.filter((a) => a.style === 'park').flatMap((a) => {
+      const b = boundsOf(a.poly);
+      const p = parkPond(b);
+      return [[p.x, p.z, p.r * 2.1] as const, [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, 14] as const];
+    });
+  },
+});
 
 /** Płaskie miejsca w lesie: wioski, chatki, garaże poza miastem. */
 let flatSites: Array<{ x: number; z: number; r: number; fade: number; y: number }> | null = null;
@@ -337,11 +369,9 @@ function baseHeight(x: number, z: number): number {
     if (Math.abs(x - s.x) > s.r + s.fade || Math.abs(z - s.z) > s.r + s.fade) continue;
     h = lerp(s.y, h, smooth((Math.hypot(x - s.x, z - s.z) - s.r) / s.fade));
   }
-  const dFarm = rectDist(x, z, FARM);
-  if (dFarm < 500) h = lerp(FLAT_Y + 2.6 * noise(x / 620, z / 620, 91), h, smooth(dFarm / 500));
   const C = CAPITAL_CITY_BOUNDS;
   const dCity = rectDist(x, z, rect(C.minX, C.maxX, C.minZ, C.maxZ));
-  if (dCity < 600) h = lerp(FLAT_Y, h, smooth(dCity / 600));
+  if (dCity < 600) h = lerp(cityY(x, z), h, smooth(dCity / 600));
   if (x < -9000) h = seaProfile(x, z, h);
 
   // szwy: na krawędzi strefy wysokość równa jest wysokości sąsiada
@@ -384,7 +414,7 @@ function linkProfiles(): Float32Array[] {
         if (x <= 250) y = getHighwayZoneHeight(x, z) ?? FLAT_Y;
         else {
           exitY ??= getHighwayZoneHeight(249, z) ?? FLAT_Y;
-          const grade = lerp(exitY, FLAT_Y, smooth((x - 250) / 900));
+          const grade = lerp(exitY, cityY(x, z), smooth((x - 250) / 900));
           y = lerp(baseHeight(x, z), grade, smooth((x - 250) / 120));
         }
         out.push(x, z, y);
@@ -401,9 +431,9 @@ let seaRoadY: ((x: number) => number) | null = null;
 function naturalHeight(x: number, z: number): number {
   let h = airportHeight(x, z, baseHeight(x, z), baseHeight);
   const road = seaRoadDistance(x, z);
-  if (road < 60) {
+  if (road < 106) {
     seaRoadY ??= seaRoadProfile(baseHeight);
-    h = lerp(seaRoadY(x), h, smooth((road - 16) / 40));
+    h = lerp(seaRoadY(x), h, smooth((road - 16) / 90));
   }
   if (x > 250 && x < 1850 && z > -2620 && z < -1400) {
     let best = 100 * 100;
@@ -905,7 +935,8 @@ interface Chunk {
   people: Crowd | null;
 }
 
-interface Inst { x: number; y: number; z: number; ry: number; sx: number; sy: number; sz: number; color: number }
+interface Inst { x: number; y: number; z: number; ry: number; sx: number; sy: number; sz: number; color: number; pitch?: number; roll?: number }
+const tilt = { pitch: 0, roll: 0 };
 
 class Surface {
   pos: number[] = [];
@@ -916,6 +947,14 @@ class Surface {
   quad(a: number[], b: number[], c: number[], d: number[], hex: number): void {
     this.c.set(hex);
     for (const p of [a, b, c, a, c, d]) {
+      this.pos.push(p[0], p[1], p[2]);
+      this.col.push(this.c.r, this.c.g, this.c.b);
+    }
+  }
+
+  tri(a: number[], b: number[], c: number[], hex: number): void {
+    this.c.set(hex);
+    for (const p of [a, b, c]) {
       this.pos.push(p[0], p[1], p[2]);
       this.col.push(this.c.r, this.c.g, this.c.b);
     }
@@ -1068,7 +1107,7 @@ class ChunkBuilder {
     this.solid(x, z, 0.55 * s, 0.55 * s);
   }
 
-  private lamp(x: number, z: number, y = FLAT_Y, park = false): void {
+  private lamp(x: number, z: number, y = cityY(x, z), park = false): void {
     const h = park ? 3.6 : 7.5;
     this.box(x, y, z, 0.18, h, 0.18, 0x3c4042);
     this.put('bulb', x, y + h, z, park ? 0.36 : 0.7, 0.22, park ? 0.36 : 0.45, park ? 0xfff0c8 : 0xffb04a);
@@ -1076,15 +1115,18 @@ class ChunkBuilder {
     this.solid(x, z, 0.3, 0.3);
   }
 
-  private bench(x: number, z: number, ry: number, y = FLAT_Y): void {
+  private bench(x: number, z: number, ry: number, y = cityY(x, z)): void {
     this.box(x, y + 0.42, z, 1.8, 0.09, 0.5, 0x7a5532, ry);
     this.box(x - Math.sin(ry) * 0.22, y + 0.55, z - Math.cos(ry) * 0.22, 1.8, 0.45, 0.07, 0x7a5532, ry);
     this.box(x, y, z, 1.5, 0.42, 0.12, 0x34383a, ry);
     this.solid(x, z, Math.abs(Math.cos(ry)) > 0.5 ? 1.8 : 0.55, Math.abs(Math.cos(ry)) > 0.5 ? 0.55 : 1.8);
   }
 
-  private parkedCar(x: number, z: number, ry: number, color: number, kind = 'car', y = FLAT_Y): void {
+  private parkedCar(x: number, z: number, ry: number, color: number, kind = 'car', y = cityY(x, z)): void {
     this.put(kind, x, y + 0.02, z, 1, 1, 1, color, ry);
+    slopeAt(cityY, x, z, ry, 1.4, 0.7, tilt);
+    const list = this.buckets.get(kind)!;
+    Object.assign(list[list.length - 1], tilt);
     this.solidAlong(x, z, Math.sin(ry), Math.cos(ry), 2.3, 0.95);
   }
 
@@ -1113,7 +1155,7 @@ class ChunkBuilder {
       return [...set].sort((p, q) => p - q);
     };
     const xs = axis(Math.max(this.x0, -HALF), Math.min(this.x1, HALF), CUTS.flatMap((c) => [c.x0, c.x1]));
-    const zs = axis(Math.max(this.z0, -HALF), Math.min(this.z1, HALF), [...CUTS.flatMap((c) => [c.z0, c.z1]), this.z0 + 250, FARM.z0]);
+    const zs = axis(Math.max(this.z0, -HALF), Math.min(this.z1, HALF), [...CUTS.flatMap((c) => [c.z0, c.z1]), FARM.z0]);
     const nx = xs.length;
     const cut = (i: number, j: number): boolean => {
       const x = (xs[i] + xs[i + 1]) / 2;
@@ -1149,7 +1191,9 @@ class ChunkBuilder {
         else c.set(0x55623a).lerp(other.set(0x736d55), n);
       } else {
         c.set(0x39482a).lerp(other.set(0x66703a), smooth((n - 0.3) / 0.45));
-        c.lerp(other.set(0x7a7369), smooth((y - 52) / 30));
+        // na wyżynach trawa jest suchsza i jaśniejsza, skała zaczyna się dopiero pod górami
+        c.lerp(other.set(0x7b7a45), 0.55 * smooth((y - 50) / 70));
+        c.lerp(other.set(0x7a7369), smooth((y - 170) / 60));
         for (const l of WILD_LAKES) {
           if (Math.abs(x - l.x) > l.r + 80 || Math.abs(z - l.z) > l.r + 80) continue;
           const d = polyDist(x, z, l.poly);
@@ -1268,8 +1312,9 @@ class ChunkBuilder {
       const px = n.x - n.tz * off * side;
       const pz = n.z + n.tx * off * side;
       const ry = Math.atan2(n.tx, n.tz);
-      this.sign([text], px, FLAT_Y + 5, pz, 9, 2, ry, '#1d5a3a');
-      for (const k of [-3.4, 3.4]) this.box(px + Math.cos(ry) * k, FLAT_Y, pz - Math.sin(ry) * k, 0.25, 4, 0.25, 0x9a9d98);
+      const g = cityY(px, pz);
+      this.sign([text], px, g + 5, pz, 9, 2, ry, '#1d5a3a');
+      for (const k of [-3.4, 3.4]) this.box(px + Math.cos(ry) * k, g - 0.5, pz - Math.sin(ry) * k, 0.25, 4.5, 0.25, 0x9a9d98);
     }
   }
 
@@ -1351,7 +1396,7 @@ class ChunkBuilder {
       const x = cx + (this.rnd() - 0.5) * 16;
       const z = cz + (this.rnd() - 0.5) * 16;
       if (!this.here(x, z) || !this.free(x, z, 2) || this.occupied(x, z, 2) || inRect(x, z, PLAZA, 4)) continue;
-      this.tree(kinds[Math.floor(this.rnd() * kinds.length)], x, FLAT_Y, z, 0.65 + this.rnd() * 0.55);
+      this.tree(kinds[Math.floor(this.rnd() * kinds.length)], x, cityY(x, z), z, 0.65 + this.rnd() * 0.55);
     }
   }
 
@@ -1370,10 +1415,8 @@ class ChunkBuilder {
       const rnd = makeRng(Math.round(cx * 7 + cz * 13));
       const keep = (x: number, z: number, r: number): boolean => cityKeepPoints().every((k) => Math.hypot(k.x - x, k.z - z) > k.r + r);
       // staw
-      const size = Math.min(b.x1 - b.x0, b.z1 - b.z0);
-      const px = cx - (b.x1 - b.x0) * 0.16;
-      const pz = cz + (b.z1 - b.z0) * 0.08;
-      const pr = Math.min(48, size * 0.13);
+      const { x: px, z: pz, r: pr } = parkPond(b);
+      const water = cityY(px, pz);
       const rim = Array.from({ length: 30 }, (_, i): [number, number] => {
         const a = (i / 30) * Math.PI * 2;
         const k = 1 + 0.28 * Math.sin(a * 3 + cx) + 0.16 * Math.sin(a * 5 + cz);
@@ -1384,11 +1427,11 @@ class ChunkBuilder {
         for (let i = 0; i < rim.length; i++) {
           const p = rim[i];
           const q = rim[(i + 1) % rim.length];
-          this.wet.quad([px, FLAT_Y + 0.16, pz], [q[0], FLAT_Y + 0.16, q[1]], [p[0], FLAT_Y + 0.16, p[1]], [px, FLAT_Y + 0.16, pz], 0xffffff);
+          this.wet.quad([px, water + 0.16, pz], [q[0], water + 0.16, q[1]], [p[0], water + 0.16, p[1]], [px, water + 0.16, pz], 0xffffff);
           const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
           const ry = Math.atan2(-(q[1] - p[1]), q[0] - p[0]);
-          if (Math.abs((p[0] + q[0]) / 2 - px) > 3.4) this.box((p[0] + q[0]) / 2, FLAT_Y, (p[1] + q[1]) / 2, len + 0.3, 0.3, 0.9, 0x8f897c, ry);
-          if (i % 4 === 0) this.saltCluster(p[0], FLAT_Y + 0.2, p[1], 0.35);
+          if (Math.abs((p[0] + q[0]) / 2 - px) > 3.4) this.box((p[0] + q[0]) / 2, water, (p[1] + q[1]) / 2, len + 0.3, 0.3, 0.9, 0x8f897c, ry);
+          if (i % 4 === 0) this.saltCluster(p[0], water + 0.2, p[1], 0.35);
         }
         // kolizja stawu pasami, z przerwą na mostek
         let zMin = Infinity;
@@ -1414,20 +1457,21 @@ class ChunkBuilder {
         // mostek
         const len = zMax - zMin + 6;
         const mid = (zMin + zMax) / 2;
-        this.box(px, FLAT_Y + 0.18, mid, 4, 0.16, len, 0x8a6a48);
-        for (let z = mid - len / 2; z <= mid + len / 2; z += 1.2) this.box(px, FLAT_Y + 0.34, z, 4.1, 0.05, 0.5, 0x7a5532);
+        this.box(px, water + 0.18, mid, 4, 0.16, len, 0x8a6a48);
+        for (let z = mid - len / 2; z <= mid + len / 2; z += 1.2) this.box(px, water + 0.34, z, 4.1, 0.05, 0.5, 0x7a5532);
         for (const s of [-1, 1]) {
-          this.box(px + s * 2.1, FLAT_Y + 1.2, mid, 0.14, 0.12, len, 0xe6e2d5);
-          for (let z = mid - len / 2; z <= mid + len / 2; z += 2.4) this.box(px + s * 2.1, FLAT_Y + 0.3, z, 0.14, 0.95, 0.14, 0xe6e2d5);
+          this.box(px + s * 2.1, water + 1.2, mid, 0.14, 0.12, len, 0xe6e2d5);
+          for (let z = mid - len / 2; z <= mid + len / 2; z += 2.4) this.box(px + s * 2.1, water + 0.3, z, 0.14, 0.95, 0.14, 0xe6e2d5);
           this.solid(px + s * 2.3, mid, 0.25, len - 4);
         }
       }
       // fontanna solankowa pośrodku
       if (this.here(cx, cz) && keep(cx, cz, 12)) {
-        this.cyl(cx, FLAT_Y, cz, 9, 0.7, 0xb8b2a4);
-        this.cyl(cx, FLAT_Y + 0.55, cz, 8.2, 0.18, 0x4d8a96);
-        this.cyl(cx, FLAT_Y, cz, 1, 3, 0xd8d4c8);
-        this.saltCluster(cx, FLAT_Y + 3, cz, 2);
+        const g = cityY(cx, cz);
+        this.cyl(cx, g, cz, 9, 0.7, 0xb8b2a4);
+        this.cyl(cx, g + 0.55, cz, 8.2, 0.18, 0x4d8a96);
+        this.cyl(cx, g, cz, 1, 3, 0xd8d4c8);
+        this.saltCluster(cx, g + 3, cz, 2);
         this.solid(cx, cz, 16, 16);
       }
       // ławki i latarnie wzdłuż pętli
@@ -1435,7 +1479,7 @@ class ChunkBuilder {
         const lx = cx + (x - cx) * 0.69;
         const lz = cz + (z - cz) * 0.69;
         if (!this.here(lx, lz) || !this.free(lx, lz, 1) || !keep(lx, lz, 2)) return;
-        if (i % 2) this.lamp(lx, lz, FLAT_Y, true);
+        if (i % 2) this.lamp(lx, lz, undefined, true);
         else this.bench(lx, lz, Math.atan2(cx - lx, cz - lz));
       });
       // gęste kępy, między nimi polany; wzdłuż pętli szpaler
@@ -1443,7 +1487,7 @@ class ChunkBuilder {
       const plant = (x: number, z: number, kind: 'oak' | 'birch' | 'pine', sc: number): void => {
         if (!this.here(x, z) || !pointInCityPoly(x, z, area.poly) || (pondOk && dPond(x, z) < pr * 1.5) || Math.hypot(x - cx, z - cz) < 16) return;
         if (!this.free(x, z, 2) || this.occupied(x, z, 1.5) || !keep(x, z, 2)) return;
-        this.tree(kind, x, FLAT_Y, z, sc);
+        this.tree(kind, x, cityY(x, z), z, sc);
       };
       const clumps = Math.round(((b.x1 - b.x0) * (b.z1 - b.z0)) / 2600);
       for (let c = 0; c < clumps; c++) {
@@ -1470,16 +1514,25 @@ class ChunkBuilder {
     }
   }
 
+  /** Płat nawierzchni ułożony na stoku. */
+  private carpet(x: number, z: number, w: number, d: number, lift: number, hex: number): void {
+    onCityGround([[x - w / 2, z - d / 2], [x - w / 2, z + d / 2], [x + w / 2, z + d / 2], [x + w / 2, z - d / 2]], (p) => {
+      const at = (i: number): number[] => [p[i][0], cityY(p[i][0], p[i][1]) + lift, p[i][1]];
+      for (let i = 2; i < p.length; i++) this.surf.tri(at(0), at(i - 1), at(i), hex);
+    });
+  }
+
   private playground(x: number, z: number): void {
     if (!this.free(x, z, 14)) return;
-    this.box(x, FLAT_Y, z, 22, 0.12, 16, 0xc7b184);
-    for (const s of [-2, 2]) this.box(x - 6 + s, FLAT_Y, z, 0.15, 2.6, 0.15, 0x35587a);
-    this.box(x - 6, FLAT_Y + 2.55, z, 4.3, 0.12, 0.12, 0x35587a);
-    this.box(x - 6, FLAT_Y + 0.6, z, 0.7, 0.08, 0.35, 0x9c2f26);
-    this.box(x + 5, FLAT_Y, z - 2, 1.4, 1.8, 1.4, 0xd9a02a);
-    this.put('gable', x + 5, FLAT_Y + 1.8, z - 2, 1.8, 0.9, 1.8, 0x9c2f26);
-    this.box(x + 6.6, FLAT_Y + 0.6, z - 2, 2.2, 0.15, 0.8, 0xa9a9a4);
-    this.box(x + 2, FLAT_Y, z + 4, 4, 0.35, 4, 0xe0cf9a);
+    const g = cityY(x, z);
+    this.carpet(x, z, 22, 16, 0.08, 0xc7b184);
+    for (const s of [-2, 2]) this.box(x - 6 + s, g, z, 0.15, 2.6, 0.15, 0x35587a);
+    this.box(x - 6, g + 2.55, z, 4.3, 0.12, 0.12, 0x35587a);
+    this.box(x - 6, g + 0.6, z, 0.7, 0.08, 0.35, 0x9c2f26);
+    this.box(x + 5, g, z - 2, 1.4, 1.8, 1.4, 0xd9a02a);
+    this.put('gable', x + 5, g + 1.8, z - 2, 1.8, 0.9, 1.8, 0x9c2f26);
+    this.box(x + 6.6, g + 0.6, z - 2, 2.2, 0.15, 0.8, 0xa9a9a4);
+    this.box(x + 2, g, z + 4, 4, 0.35, 4, 0xe0cf9a);
     this.solid(x - 6, z, 4.4, 0.6);
     this.solid(x + 5, z - 2, 1.5, 1.5);
     this.walker(x - 9, z + 6, x + 9, z + 6);
@@ -1487,21 +1540,23 @@ class ChunkBuilder {
 
   private kiosk(x: number, z: number): void {
     if (!this.free(x, z, 3)) return;
-    this.box(x, FLAT_Y, z, 3.2, 2.5, 2.4, 0x3f7a58);
-    this.box(x, FLAT_Y + 2.5, z, 3.8, 0.3, 3, 0xe6e2d5);
-    this.glow(x, FLAT_Y + 1.1, z + 1.21, 2.2, 0.8, 0.04, 0xc79a5a);
-    this.sign(['KIOSK „RUCH”'], x, FLAT_Y + 2.15, z + 1.24, 2.8, 0.45, 0, '#1d5a3a');
+    const g = cityY(x, z);
+    this.box(x, g - 0.4, z, 3.2, 2.9, 2.4, 0x3f7a58);
+    this.box(x, g + 2.5, z, 3.8, 0.3, 3, 0xe6e2d5);
+    this.glow(x, g + 1.1, z + 1.21, 2.2, 0.8, 0.04, 0xc79a5a);
+    this.sign(['KIOSK „RUCH”'], x, g + 2.15, z + 1.24, 2.8, 0.45, 0, '#1d5a3a');
     this.solid(x, z, 3.3, 2.5);
   }
 
   private tank(x: number, z: number, r: number, h: number): void {
-    this.cyl(x, FLAT_Y, z, r, h, 0xb7bab4);
-    this.put('cone', x, FLAT_Y + h, z, r * 2, 2.6, r * 2, 0x8a8f8c);
-    this.cyl(x, FLAT_Y + h * 0.55, z, r + 0.15, 1.4, 0x35587a);
-    this.sign(['SOLANKA'], x, FLAT_Y + h * 0.55 + 0.7, z + r + 0.4, 7, 1.2, 0, '#35587a');
+    const g = cityY(x, z);
+    this.cyl(x, g, z, r, h, 0xb7bab4);
+    this.put('cone', x, g + h, z, r * 2, 2.6, r * 2, 0x8a8f8c);
+    this.cyl(x, g + h * 0.55, z, r + 0.15, 1.4, 0x35587a);
+    this.sign(['SOLANKA'], x, g + h * 0.55 + 0.7, z + r + 0.4, 7, 1.2, 0, '#35587a');
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2;
-      this.saltCluster(x + Math.cos(a) * (r + 0.6), FLAT_Y, z + Math.sin(a) * (r + 0.6), 0.6 + this.rnd() * 0.9);
+      this.saltCluster(x + Math.cos(a) * (r + 0.6), g, z + Math.sin(a) * (r + 0.6), 0.6 + this.rnd() * 0.9);
     }
     this.solid(x, z, r * 1.8, r * 1.8);
   }
@@ -1538,7 +1593,7 @@ class ChunkBuilder {
 
   /** Punkt stacji leży na placu między dystrybutorami a kioskiem. */
   private cpn(x: number, z: number): void {
-    const y = FLAT_Y;
+    const y = cityY(x, z);
     this.box(x, y, z, 34, 0.08, 26, 0x6a6964);
     this.box(x, y + 4.8, z + 5, 18, 0.7, 10, 0xf1efe4);
     this.box(x, y + 4.82, z + 5, 18.2, 0.3, 10.2, 0xe8701a);
@@ -1567,16 +1622,17 @@ class ChunkBuilder {
   }
 
   private shop(x: number, z: number, name: string): void {
+    const y = cityY(x, z);
     const pewex = name.startsWith('Pewex');
-    this.put('pav', x, FLAT_Y, z - 11, 1, 1, 1, pewex ? 0xf3d9a0 : 0xffffff);
+    this.put('pav', x, y, z - 11, 1, 1, 1, pewex ? 0xf3d9a0 : 0xffffff);
     this.solid(x, z - 11, 24, 12);
-    this.sign([pewex ? 'PEWEX' : 'SPOŁEM'], x, FLAT_Y + 5.9, z - 4.8, 10, 1.8, 0, pewex ? '#1d3f7a' : '#8a2a22', '#fff4d6');
-    this.box(x, FLAT_Y, z, 24, 0.08, 9, 0x8f897c);
+    this.sign([pewex ? 'PEWEX' : 'SPOŁEM'], x, y + 5.9, z - 4.8, 10, 1.8, 0, pewex ? '#1d3f7a' : '#8a2a22', '#fff4d6');
+    this.box(x, y, z, 24, 0.08, 9, 0x8f897c);
     for (const s of [-1, 1]) this.lamp(x + s * 14, z - 2);
   }
 
   private workshop(x: number, z: number): void {
-    const y = FLAT_Y;
+    const y = cityY(x, z);
     this.box(x, y, z + 2, 36, 0.08, 20, 0x5a5750);
     this.box(x, y, z - 17, 30, 7, 14, 0x9a6a4e);
     this.put('gable', x, y + 7, z - 17, 31, 3, 15, 0x6d6f6a);
@@ -1597,7 +1653,7 @@ class ChunkBuilder {
   }
 
   private saltExchange(x: number, z: number): void {
-    const y = FLAT_Y;
+    const y = cityY(x, z);
     this.box(x, y, z - 10, 18, 9, 11, 0xd8d4c8);
     this.box(x, y + 9, z - 10, 19, 0.6, 12, 0x5a7a80);
     this.solid(x, z - 10, 18, 11);
@@ -1616,7 +1672,7 @@ class ChunkBuilder {
   }
 
   private pressOffice(x: number, z: number): void {
-    const y = FLAT_Y;
+    const y = cityY(x, z);
     this.put('tenA', x, y, z - 11, 1, 1, 1, 0xc99e86);
     this.solid(x, z - 11, 22, 13);
     this.sign(['REDAKCJA', '„KURIERA SOLNOGRODZKIEGO”'], x, y + 4.4, z - 4.35, 14, 2.1, 0, '#1b1b1d', '#f1efe4');
@@ -1626,7 +1682,7 @@ class ChunkBuilder {
   }
 
   private cargoDepot(x: number, z: number): void {
-    const y = FLAT_Y;
+    const y = cityY(x, z);
     this.box(x, y, z, 70, 0.08, 56, 0x55534f);
     this.box(x - 16, y, z - 20, 26, 6, 11, 0xb9bfa4);
     this.box(x - 16, y + 6, z - 20, 27, 0.5, 12, 0x55504a);
@@ -1681,7 +1737,7 @@ class ChunkBuilder {
   }
 
   private landmarks(): void {
-    const y = FLAT_Y;
+    const y = cityY(6440, -2420);
     const L = CAPITAL_LANDMARKS;
     if (this.here(L.ratusz.x, L.ratusz.z)) this.townHall(L.ratusz.x, L.ratusz.z);
     if (this.here(L.kawiarnia.x, L.kawiarnia.z)) this.cafe(L.kawiarnia.x, L.kawiarnia.z);
@@ -1703,13 +1759,14 @@ class ChunkBuilder {
     // Stacja Wodociągowa i Huta: baterie zbiorników solanki
     if (this.here(5600, -4380)) {
       for (const [dx, dz] of [[-40, 0], [0, 0], [40, 0], [-20, 40], [20, 40]] as const) this.tank(5600 + dx, -4380 + dz, 15, 13);
-      this.sign(['STACJA WODOCIĄGOWA · HUTA SOLNA'], 5600, y + 5, -4316, 30, 2.6, 0, '#24415e', '#e8f7ff');
-      for (const s of [-13, 13]) this.box(5600 + s, y, -4316.2, 0.4, 4, 0.4, 0x9a9d98);
+      const g = cityY(5600, -4316);
+      this.sign(['STACJA WODOCIĄGOWA · HUTA SOLNA'], 5600, g + 5, -4316, 30, 2.6, 0, '#24415e', '#e8f7ff');
+      for (const s of [-13, 13]) this.box(5600 + s, g, -4316.2, 0.4, 4, 0.4, 0x9a9d98);
     }
   }
 
   private townHall(x: number, z: number): void {
-    const y = FLAT_Y;
+    const y = cityY(x, z);
     const front = z - 8;
     const cz = front - 14;
     const stone = 0xd9cdb0;
@@ -1777,7 +1834,7 @@ class ChunkBuilder {
   }
 
   private cafe(x: number, z: number): void {
-    const y = FLAT_Y;
+    const y = cityY(x, z);
     this.put('tenB', x, y, z - 12, 1, 1, 1, 0xdcccae);
     this.solid(x, z - 12, 16, 13);
     this.sign(['KAWIARNIA „MOZAIKA”'], x, y + 4.3, z - 5.25, 12, 1.5, 0, '#3a1f2c', '#ffd98a');
@@ -1795,7 +1852,7 @@ class ChunkBuilder {
   }
 
   private listeningStation(x: number, z: number): void {
-    const y = FLAT_Y;
+    const y = cityY(x, z);
     this.box(x, y, z - 15, 40, 9, 18, 0x8b8a80);
     this.box(x, y + 9, z - 15, 41, 0.6, 19, 0x55524c);
     this.solid(x, z - 15, 40, 18);
@@ -2025,6 +2082,7 @@ class ChunkBuilder {
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
+    const euler = new THREE.Euler();
     const p = new THREE.Vector3();
     const s = new THREE.Vector3();
     const c = new THREE.Color();
@@ -2033,7 +2091,7 @@ class ChunkBuilder {
       const im = new THREE.InstancedMesh(kind.geo, kind.mat, list.length);
       for (let i = 0; i < list.length; i++) {
         const it = list[i];
-        m.compose(p.set(it.x, it.y, it.z), q.setFromAxisAngle(up, it.ry), s.set(it.sx, it.sy, it.sz));
+        m.compose(p.set(it.x, it.y, it.z), it.pitch === undefined ? q.setFromAxisAngle(up, it.ry) : q.setFromEuler(euler.set(it.pitch, it.ry, it.roll!, 'YXZ')), s.set(it.sx, it.sy, it.sz));
         im.setMatrixAt(i, m);
         im.setColorAt(i, c.set(it.color));
       }
@@ -2055,7 +2113,7 @@ class ChunkBuilder {
         crowd.place(w.i, w.x0, w.y, w.z0, 0);
       }
       crowd.commit();
-      crowd.setBounds((this.x0 + this.x1) / 2, FLAT_Y, (this.z0 + this.z1) / 2, 620);
+      crowd.setBounds((this.x0 + this.x1) / 2, cityY((this.x0 + this.x1) / 2, (this.z0 + this.z1) / 2), (this.z0 + this.z1) / 2, 660);
       chunk.people = crowd;
       chunk.group.add(crowd.group);
       chunk.details.push(crowd.group);
@@ -2190,7 +2248,7 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
     const beaconGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, MAST.h + 1, 0, 0, 70, 0], 3));
     fixedGeos.push(beaconGeo);
     mast.add(new THREE.Points(beaconGeo, assets.beaconPoints));
-    mast.position.set(MAST.x, FLAT_Y, MAST.z);
+    mast.position.set(MAST.x, cityY(MAST.x, MAST.z), MAST.z);
     group.add(mast);
     collision.addBox(MAST.x, MAST.z, 1, 0, 4.2, 4.2, GROUND);
     fixedShapes.push(collision.shapes[collision.shapes.length - 1]);

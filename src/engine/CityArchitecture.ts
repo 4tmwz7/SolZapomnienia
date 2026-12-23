@@ -11,11 +11,11 @@ import * as THREE from 'three';
 import { applyAtmosphere } from './Shaders';
 import { BLOCK, CITY_CELLS, planBlock, type BlockPlan, type CityItem } from './CityPlan';
 import { buildCityStreetsMesh } from './CityStreetsMesh';
+import { cityY } from './uplands';
 import { S, type Part, type V2 } from './CityTypes';
 
 export { cityFootprints, cityKeepPoints, planBlock, type CityRect } from './CityPlan';
 
-const GROUND_Y = 11.2;
 const CHUNK = 500;
 const RADIUS = 2;
 /** kwartały na kafel sylwetki */
@@ -85,6 +85,41 @@ type Atlas = ReturnType<typeof makeAtlas>;
 
 const col = new THREE.Color();
 
+/** Poziom parteru na stoku: bliżej wyższego narożnika, żeby okna nie tonęły w ziemi; `sink` = ile zostaje pod spodem. */
+const footings = new WeakMap<CityItem, { y: number; sink: number }>();
+function footing(it: CityItem): { y: number; sink: number } {
+  let f = footings.get(it);
+  if (f) return f;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  const grow = (x: number, z: number, r = 0): void => {
+    x0 = Math.min(x0, x - r);
+    x1 = Math.max(x1, x + r);
+    z0 = Math.min(z0, z - r);
+    z1 = Math.max(z1, z + r);
+  };
+  for (const p of it.parts) {
+    if (p.o.lod === 0 || p.k === 't' || p.k === 'h') continue;
+    if (p.k === 'p') { if (p.y0 < 0.5) for (const [x, z] of p.pts) grow(x, z); }
+    else if (p.k === 'l') { if (p.prof[0][1] < 0.5) grow(p.x, p.z, p.prof[0][0]); }
+    else if (Math.min(p.a[1], p.b[1]) < 0.5) grow(p.a[0], p.a[2]);
+  }
+  if (x0 > x1) grow(0, 0, 1);
+  const c = Math.cos(it.yaw), s = Math.sin(it.yaw);
+  const at = (x: number, z: number): number => cityY(it.x + x * c + z * s, it.z - x * s + z * c);
+  const front = at((x0 + x1) / 2, z1);
+  let lo = front, hi = front;
+  for (let i = 0; i <= 4; i++) {
+    for (let j = 0; j <= 4; j++) {
+      const y = at(x0 + ((x1 - x0) * i) / 4, z0 + ((z1 - z0) * j) / 4);
+      lo = Math.min(lo, y);
+      hi = Math.max(hi, y);
+    }
+  }
+  const y = front + (hi - front) * 0.4;
+  footings.set(it, (f = { y, sink: y - lo > 0.05 ? y - lo + 0.4 : 0 }));
+  return f;
+}
+
 class Mesher {
   private readonly pos: number[] = [];
   private readonly nor: number[] = [];
@@ -102,6 +137,9 @@ class Mesher {
   private b1 = 0;
   private seed = 0;
   private slot = 0;
+  /** poziom parteru i głębokość podmurówki od strony spadku */
+  private y0 = 0;
+  private sink = 0;
 
   constructor(private readonly atlas: Atlas) {}
 
@@ -113,12 +151,16 @@ class Mesher {
     this.b0 = it.x;
     this.b1 = it.z;
     this.seed = (it.seed % 997) / 7;
-    this.slot = slot;
+    const g = footing(it);
+    this.y0 = g.y;
+    this.sink = g.sink;
+    // poziom parteru jedzie do shadera razem z numerem kwartału (co 1/32 m)
+    this.slot = slot + 4 * Math.round(g.y * 32);
   }
 
   private v(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, w: number, s: number): number {
     const c = this.cos, t = this.sin;
-    this.pos.push(this.ox + x * c + z * t, GROUND_Y + y, this.oz - x * t + z * c);
+    this.pos.push(this.ox + x * c + z * t, this.y0 + y, this.oz - x * t + z * c);
     this.nor.push(nx * c + nz * t, ny, -nx * t + nz * c);
     this.rgb.push(col.r, col.g, col.b);
     this.fac.push(u, v, w, s);
@@ -176,6 +218,10 @@ class Mesher {
           [[0, 0], [0, h], [len, h], [len, 0]],
           len, p.s,
         );
+        // na stoku ściana schodzi podmurówką do gruntu
+        if (p.y0 < 0.1 && this.sink > 0.1) {
+          this.quad([[x0, -this.sink, z0], [x0, p.y0, z0], [x1, p.y0, z1], [x1, -this.sink, z1]], [[0, 0], [0, 1], [1, 1], [1, 0]], 1, S.BLANK);
+        }
       }
       col.set(p.o.cap ?? p.c);
       if (p.o.cap === undefined) col.multiplyScalar(0.72);
@@ -191,6 +237,14 @@ class Mesher {
       const circ = Math.PI * 2 * rMax;
       const y0 = p.prof[0][1];
       const step = far && p.prof.length > 6 ? 2 : 1;
+      if (y0 < 0.1 && this.sink > 0.1) {
+        const r = p.prof[0][0];
+        for (let i = 0; i < seg; i++) {
+          const a = (i / seg) * Math.PI * 2, b = ((i + 1) / seg) * Math.PI * 2;
+          const x0 = p.x + Math.cos(a) * r, z0 = p.z + Math.sin(a) * r, x1 = p.x + Math.cos(b) * r, z1 = p.z + Math.sin(b) * r;
+          this.quad([[x0, -this.sink, z0], [x0, y0, z0], [x1, y0, z1], [x1, -this.sink, z1]], [[0, 0], [0, 1], [1, 1], [1, 0]], 1, S.BLANK);
+        }
+      }
       for (let k = 0; k < p.prof.length - 1; k += step) {
         const [ra, ya] = p.prof[k], [rb, yb] = p.prof[Math.min(k + step, p.prof.length - 1)];
         const dr = rb - ra, dy = yb - ya, l = Math.hypot(dr, dy) || 1;
@@ -222,7 +276,12 @@ class Mesher {
         }
       }
     } else {
-      const [ax, ay, az] = p.a, [bx, by, bz] = p.b;
+      let [ax, ay, az] = p.a, [bx, by, bz] = p.b;
+      // słupy i nogi sięgają gruntu także od strony spadku
+      if (this.sink > 0.1 && Math.hypot(ax - bx, az - bz) < 0.05) {
+        if (ay < 0.1 && ay <= by) ay = -this.sink;
+        else if (by < 0.1) by = -this.sink;
+      }
       let dx = bx - ax, dy = by - ay, dz = bz - az;
       const len = Math.hypot(dx, dy, dz) || 1;
       dx /= len; dy /= len; dz /= len;
@@ -312,14 +371,14 @@ const VERT_BODY = /* glsl */ `
   vFac = aFac;
   float cityK = clamp((uCityR - distance(aB.xy, uCityEye)) / 30.0, 0.0, 1.0);
   #if CITY_MODE == 2
-    cityK *= dot(uReady, vec4(equal(ivec4(int(aB.w + 0.5)), ivec4(0, 1, 2, 3))));
+    cityK *= dot(uReady, vec4(equal(ivec4(int(mod(aB.w + 0.5, 4.0))), ivec4(0, 1, 2, 3))));
     if (cityK >= 1.0) gl_Position = vec4(0.0);
   #elif CITY_MODE == 1
     if (cityK <= 0.0) gl_Position = vec4(0.0);
   #elif CITY_MODE == 3
     if (aB.x > uCityHole.x && aB.x < uCityHole.y && aB.y > uCityHole.z && aB.y < uCityHole.w) gl_Position = vec4(0.0);
   #endif
-  vCity = vec4(aB.z, cityK, position.y - ${GROUND_Y.toFixed(1)}, position.x + position.z);
+  vCity = vec4(aB.z, cityK, position.y - floor((aB.w + 0.5) / 4.0) / 32.0, position.x + position.z);
 `;
 
 const FRAG_HEAD = /* glsl */ `
@@ -467,7 +526,7 @@ function makeMaterial(atlas: Atlas, mode: Mode, ready: { value: THREE.Vector4 })
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAG_COLOR)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += cityGlow;')
       // wieże przebijają mgłę: sylwetka miasta i punkty orientacyjne czytają się z obwodnicy
-      .replace(FOG_LINE, `${FOG_LINE}\n  d *= mix(1.0, 0.05, smoothstep(${(GROUND_Y + 24).toFixed(1)}, ${(GROUND_Y + 75).toFixed(1)}, wp.y));`);
+      .replace(FOG_LINE, `${FOG_LINE}\n  d *= mix(1.0, 0.05, smoothstep(24.0, 75.0, vCity.z));`);
   };
   m.customProgramCacheKey = () => `${baseKey()}|city${mode}`;
   return m;
@@ -524,7 +583,7 @@ function makePools(plan: BlockPlan, mat: THREE.Material): THREE.Mesh | null {
       const corners: Array<[number, number, number, number]> = [[x0 - 0.8, front - 0.8, 0, 0], [x1 + 0.8, front - 0.8, 1, 0], [x1 + 0.8, front + 4.2, 1, 1], [x0 - 0.8, front + 4.2, 0, 1]];
       for (const i of [0, 2, 1, 0, 3, 2]) {
         const [lx, lz, u, v] = corners[i];
-        pos.push(it.x + lx * cos + lz * sin, GROUND_Y + 0.13, it.z - lx * sin + lz * cos);
+        pos.push(it.x + lx * cos + lz * sin, cityY(it.x + lx * cos + lz * sin, it.z - lx * sin + lz * cos) + 0.13, it.z - lx * sin + lz * cos);
         uv.push(u, v);
       }
     }

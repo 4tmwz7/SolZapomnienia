@@ -71,11 +71,17 @@ const hitT = { d: 0, t: 0 };
 const ROAD_REACH = 190;
 const roadGrid = new Grid<Seg>();
 
-/** Odległość od krawędzi najbliższej drogi (ujemna na jezdni); Infinity, gdy dalej niż zasięg. */
-export function roadEdge(x: number, z: number): number {
+/** Jak `roadEdge`, ale bez polnych dróg: te nie mają nasypów i wspinają się na pagórki. */
+function builtRoadEdge(x: number, z: number): number {
   let best = Infinity;
   const c = roadGrid.at(x, z);
   if (c) for (const s of c) best = Math.min(best, segDist(x, z, s).d - s.half);
+  return best;
+}
+
+/** Odległość od krawędzi najbliższej drogi (ujemna na jezdni); Infinity, gdy dalej niż zasięg. */
+export function roadEdge(x: number, z: number): number {
+  let best = builtRoadEdge(x, z);
   // polne drogi w lesie (ta sama siatka co w CapitalWorldBuilder)
   const k = Math.round((x - 300) / 1000);
   const m = Math.round((z - 700) / 1500);
@@ -174,14 +180,16 @@ export function approachZone(x: number, z: number): number {
 function relief(x: number, z: number): number {
   let k = landMask(x, z);
   if (k <= 0.001) return 0;
-  const road = roadEdge(x, z);
+  const road = builtRoadEdge(x, z);
   if (road <= 8) return 0;
-  k *= smooth((road - 8) / 150) * keepFree(x, z, 170);
+  k *= smooth((road - 8) / 90) * keepFree(x, z, 170);
+  // dolina strumienia: pagórki nie stają w poprzek nurtu
+  k *= 0.08 + 0.92 * smooth((nearFlow(x, z).d - 25) / 120);
   if (k <= 0.001) return 0;
   const air = Math.hypot(Math.max(AIRPORT_FLAT.x0 - x, 0, x - AIRPORT_FLAT.x1), Math.max(AIRPORT_FLAT.z0 - z, 0, z - AIRPORT_FLAT.z1));
   k *= smooth((air - 30) / 280) * (1 - approachZone(x, z));
-  let h = (noise(x / 430, z / 430, 401) - 0.42) * 17 + (noise(x / 150, z / 150, 402) - 0.5) * 4.5;
-  h *= 1 - 0.45 * smooth(farmDepth(x, z) / 200);
+  let h = (noise(x / 430, z / 430, 401) - 0.42) * 24 + (noise(x / 150, z / 150, 402) - 0.5) * 5.5;
+  h *= 1 - 0.3 * smooth(farmDepth(x, z) / 200);
   for (const b of LAND_HILLS) {
     if (Math.abs(x - b.x) > b.r || Math.abs(z - b.z) > b.r) continue;
     const d = Math.hypot(x - b.x, z - b.z) / b.r;
@@ -268,15 +276,24 @@ export function prepareLand(): void {
     [LAND_RIVER.name, 'river', LAND_RIVER.pts],
     ...LAND_STREAMS.map((s) => [s.name, 'stream', s.pts] as [string, 'stream', Pts]),
   ];
-  for (const [name, kind, pts] of lines) {
+  // najpierw przebieg wszystkich wód (rzeźba omija ich doliny), potem poziomy
+  const reach = 150;
+  lines.forEach(([name, kind, pts], wi) => {
     const xz = resample(pts);
-    const y: number[] = [];
+    const n = xz.length / 2;
+    WATERS.push({ name, kind, xz, y: new Array<number>(n).fill(0) });
+    for (let i = 0; i < n - 1; i++) {
+      const s: Seg = { ax: xz[i * 2], az: xz[i * 2 + 1], bx: xz[i * 2 + 2], bz: xz[i * 2 + 3], half: 0, line: wi, i };
+      waterGrid.add(Math.min(s.ax, s.bx) - reach, Math.max(s.ax, s.bx) + reach, Math.min(s.az, s.bz) - reach, Math.max(s.az, s.bz) + reach, s);
+    }
+  });
+  for (const { kind, xz, y } of WATERS) {
     let level = Infinity;
-    for (let i = 0; i < xz.length; i += 2) {
-      const h = dryHeight(xz[i], xz[i + 1], c.sample(xz[i], xz[i + 1]));
+    for (let i = 0; i < y.length; i++) {
+      const h = dryHeight(xz[i * 2], xz[i * 2 + 1], c.sample(xz[i * 2], xz[i * 2 + 1]));
       const free = h - (kind === 'river' ? 1.6 : 1);
-      level = kind === 'river' ? Math.min(level, free) : clamp(Math.min(level, free), free - 2.5, free);
-      y.push(Math.max(6.1, level));
+      level = kind === 'river' ? Math.min(level, free) : clamp(Math.min(level, free), free - 12, free);
+      y[i] = Math.max(6.1, level);
     }
     // ujście: ostatnie odcinki strumienia schodzą do lustra rzeki
     if (kind === 'stream') {
@@ -292,12 +309,6 @@ export function prepareLand(): void {
         }
       }
       if (at >= 0) for (let k = 0; k < y.length && k < 24; k++) y[y.length - 1 - k] = lerp(river.y[at] + 0.02, y[y.length - 1 - k], smooth(k / 24));
-    }
-    const wi = WATERS.push({ name, kind, xz, y }) - 1;
-    const reach = 150;
-    for (let i = 0; i < y.length - 1; i++) {
-      const s: Seg = { ax: xz[i * 2], az: xz[i * 2 + 1], bx: xz[i * 2 + 2], bz: xz[i * 2 + 3], half: 0, line: wi, i };
-      waterGrid.add(Math.min(s.ax, s.bx) - reach, Math.max(s.ax, s.bx) + reach, Math.min(s.az, s.bz) - reach, Math.max(s.az, s.bz) + reach, s);
     }
   }
   for (const p of LAND_PONDS) {

@@ -114,12 +114,12 @@ export function seaRoadProfile(sample: (x: number, z: number) => number): (x: nu
   for (let i = 0; i < n; i++) {
     let sum = 0;
     let count = 0;
-    for (let k = Math.max(0, i - 6); k <= Math.min(n - 1, i + 6); k++) {
+    for (let k = Math.max(0, i - 15); k <= Math.min(n - 1, i + 15); k++) {
       sum += raw[k];
       count++;
     }
     // końce trzymają się dokładnie terenu, żeby łączyć się z obwodnicą i parkingiem
-    const edge = smooth(Math.min(i, n - 1 - i) / 8);
+    const edge = smooth(Math.min(i, n - 1 - i) / 16);
     out[i] = lerp(raw[i], sum / count, edge);
   }
   return (x: number) => {

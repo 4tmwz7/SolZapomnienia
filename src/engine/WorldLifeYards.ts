@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CAPITAL_SERVICE_SPOTS, CITY_PLAZA } from './CapitalWorldBuilder';
 import { CITY_RIVER, CITY_STREETS, cityAreaAt, inCity, nearestStreet } from '../data/cityStreets';
 import { CITY_CELLS, cityKeepPoints, planBlock } from './CityPlan';
+import { cityY, slopeAt } from './uplands';
 import { cityFootprints } from './CityArchitecture';
 import { parkingLot } from './CityGround';
 import { FAR_TINT, GROUP, LEAF_TINT, TRUNK, V, treeKit, type TreeKit } from './landTrees';
@@ -18,7 +19,6 @@ import { applyAtmosphere } from './Shaders';
 import type { BakedVehicle } from './WorldLifeModels';
 
 const BLOCK = 250;
-const FLAT_Y = 11.2;
 const PARKED = [0, 1, 2, 3, 4, 5, 6, 7];
 /** Miejsca, które CapitalWorldBuilder rezerwuje pod swoje obiekty: [x, z, promień]. */
 const LANDMARKS: ReadonlyArray<readonly [number, number, number]> = [
@@ -57,7 +57,7 @@ interface Item { x: number; z: number; yaw: number; sx: number; sz: number; colo
 type Kind = 'path' | 'bin' | 'bed' | 'sandbox' | 'plot' | 'hedge' | 'trzepak' | 'bench' | 'laundry' | 'stall' | 'column' | 'booth';
 type Block = { x: number; z: number; tree: Item[]; car: Item[] } & Record<Kind, Item[]>;
 const KINDS: Kind[] = ['path', 'bin', 'bed', 'sandbox', 'plot', 'hedge', 'trzepak', 'bench', 'laundry', 'stall', 'column', 'booth'];
-const CAP: Record<Kind, number> = { path: 3000, bin: 700, bed: 700, sandbox: 220, plot: 600, hedge: 1600, trzepak: 300, bench: 900, laundry: 300, stall: 260, column: 200, booth: 200 };
+const CAP: Record<Kind, number> = { path: 9000, bin: 700, bed: 700, sandbox: 220, plot: 600, hedge: 1600, trzepak: 300, bench: 900, laundry: 300, stall: 260, column: 200, booth: 200 };
 /** półwymiary kolizji drobiazgów */
 const SOLID: Partial<Record<Kind, readonly [number, number]>> = { bin: [1.8, 0.7], hedge: [1.9, 0.4], trzepak: [1.35, 0.15], bench: [0.95, 0.35], stall: [1.4, 0.8], column: [0.55, 0.55], booth: [1.15, 1] };
 const TREE_VARIANTS = [V.Lime, V.Birch, V.Oak, V.Apple] as const;
@@ -248,7 +248,12 @@ function buildBlock(i: number, j: number): Block {
       const k = 1 - edge / n.dist;
       const dx = (n.x - c.x) * k, dz = (n.z - c.z) * k;
       const len = Math.hypot(dx, dz);
-      b.path.push(item(c.x + dx / 2, c.z + dz / 2, Math.atan2(dx, dz), style === 'blocks' ? 1.6 : 1.1, len, style === 'industry' ? 0x4a4038 : 0x8a7452));
+      // odcinki do 10 m, żeby ścieżka szła po ziemi, a nie przez wzgórze
+      const parts = Math.ceil(len / 10);
+      for (let u = 0; u < parts; u++) {
+        const f = (u + 0.5) / parts;
+        b.path.push(item(c.x + dx * f, c.z + dz * f, Math.atan2(dx, dz), style === 'blocks' ? 1.6 : 1.1, len / parts, style === 'industry' ? 0x4a4038 : 0x8a7452));
+      }
     }
   }
 
@@ -432,7 +437,7 @@ class Trees {
   add(t: Item, px: number, pz: number): void {
     const d = Math.hypot(t.x - px, t.z - pz);
     const h = Math.abs(Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453) % 1;
-    M.compose(P.set(t.x, FLAT_Y - 0.2, t.z), Q.setFromAxisAngle(UP, h * 6.283), S.set(t.sx, t.sx * (0.9 + h * 0.25), t.sx));
+    M.compose(P.set(t.x, cityY(t.x, t.z) - 0.2, t.z), Q.setFromAxisAngle(UP, h * 6.283), S.set(t.sx, t.sx * (0.9 + h * 0.25), t.sx));
     const { near, mid } = this.kit.quality;
     // zapas na drogę gracza między kolejnymi przebudowami
     if (d < near + 45) {
@@ -444,6 +449,9 @@ class Trees {
     if (d > mid - 45 && this.seen++ % 3 === 0) Trees.put(this.clump, C.setHex(FAR_TINT[GROUP[t.v]]).multiplyScalar(0.85 + h * 0.3));
   }
 }
+
+const LYING = new Set<Kind>(['path', 'bed', 'sandbox', 'plot', 'hedge']);
+const lean = { pitch: 0, roll: 0 };
 
 export class CityYards {
   readonly group = new THREE.Group();
@@ -525,9 +533,13 @@ export class CityYards {
         const path = k === 'path';
         for (const it of b[k]) {
           if (mesh.count >= CAP[k]) break;
-          Q.setFromEuler(E.set(0, it.yaw, 0));
+          // płaskie i długie rzeczy leżą na stoku, stojące trzymają pion
+          if (LYING.has(k)) {
+            slopeAt(cityY, it.x, it.z, it.yaw, path ? it.sz / 2 : 1.5, 1.2, lean);
+            Q.setFromEuler(E.set(lean.pitch, it.yaw, lean.roll, 'YXZ'));
+          } else Q.setFromEuler(E.set(0, it.yaw, 0, 'YXZ'));
           // ścieżki krzyżujące się ze sobą nie mogą migotać
-          M.compose(P.set(it.x, FLAT_Y + (path ? 0.02 + (mesh.count % 7) * 0.001 : 0.02), it.z), Q, S.set(it.sx, 1, it.sz));
+          M.compose(P.set(it.x, cityY(it.x, it.z) + (path ? 0.02 + (mesh.count % 7) * 0.001 : 0.02), it.z), Q, S.set(it.sx, 1, it.sz));
           mesh.setMatrixAt(mesh.count, M);
           mesh.setColorAt(mesh.count++, C.setHex(it.color));
         }
@@ -539,8 +551,9 @@ export class CityYards {
         const mesh = away < 90 ? c.near : c.far;
         // dalej niż 700 m aut i tak nie widać, a to tysiące trójkątów
         if (away > 700 || mesh.count >= mesh.instanceMatrix.count) continue;
-        Q.setFromEuler(E.set(0, it.yaw, 0));
-        M.compose(P.set(it.x, FLAT_Y + 0.03, it.z), Q, S.set(1, 1, 1));
+        slopeAt(cityY, it.x, it.z, it.yaw, 1.4, 0.7, lean);
+        Q.setFromEuler(E.set(lean.pitch, it.yaw, lean.roll, 'YXZ'));
+        M.compose(P.set(it.x, cityY(it.x, it.z) + 0.03, it.z), Q, S.set(1, 1, 1));
         mesh.setMatrixAt(mesh.count++, M);
       }
     }

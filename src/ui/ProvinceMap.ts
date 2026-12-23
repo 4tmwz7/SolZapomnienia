@@ -57,15 +57,20 @@ function getBase(): HTMLCanvasElement {
       if (crop) {
         // z 30 km pojedyncze łany to szum, więc tylko lekko barwią wspólny ton pól
         const c0 = CROP_COLORS[CROP_KINDS.indexOf(crop)];
-        rgb = [172 + (((c0 >> 16) & 255) - 150) * 0.3, 164 + (((c0 >> 8) & 255) - 135) * 0.24, 108 + ((c0 & 255) - 65) * 0.24];
+        rgb = [176 + (((c0 >> 16) & 255) - 150) * 0.3, 164 + (((c0 >> 8) & 255) - 135) * 0.24, 108 + ((c0 & 255) - 65) * 0.24];
       } else {
         const t = Math.min(1, Math.max(0, h[q] / 700));
         const rock = Math.min(1, Math.max(0, (h[q] - 700) / 900));
         rgb = [122 + 88 * t + 14 * rock, 134 + 56 * t + 32 * rock, 94 + 84 * t + 44 * rock];
       }
+      // barwy wysokości: doliny zielone i ciemniejsze, wyżyny jaśniejsze i cieplejsze
+      const up = Math.min(1, Math.max(0, h[q] / 130));
+      rgb = [rgb[0] * (0.84 + 0.25 * up), rgb[1] * (0.95 + 0.1 * up), rgb[2] * (0.88 + 0.12 * up)];
+      // cień zboczy: na wzgórzach podbity, w wysokich górach łagodny
+      const soft = 110 + 310 * Math.min(1, Math.max(0, (h[q] - 140) / 200));
       const l = h[j * N + Math.max(0, i - 1)] - h[j * N + Math.min(N - 1, i + 1)];
       const u = h[Math.max(0, j - 1) * N + i] - h[Math.min(N - 1, j + 1) * N + i];
-      const s = 1 + Math.max(-0.34, Math.min(0.26, -(l + u) / 420));
+      const s = 1 + Math.max(-0.34, Math.min(0.26, -(l + u) / soft));
       for (let k = 0; k < 3; k++) img.data[q * 4 + k] = Math.min(255, rgb[k] * s);
       img.data[q * 4 + 3] = 255;
     }

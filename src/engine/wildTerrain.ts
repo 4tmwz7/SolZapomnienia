@@ -355,6 +355,18 @@ function prepare(natural: HeightFn): void {
 
   // niwelety
   const floor = new Float32Array(4096);
+  // skrzyżowania są płaskie: jezdnie leżą na sobie tylko wtedy, gdy mają wspólny poziom
+  const joints: Array<{ x: number; z: number; y: number }> = [];
+  ROAD_LINES.forEach((line, li) => {
+    for (const end of [0, line.n - 1]) {
+      const x = line.xz[end * 2], z = line.xz[end * 2 + 1];
+      if (joints.some((q) => Math.hypot(q.x - x, q.z - z) < 60)) continue;
+      if (!ROAD_LINES.some((o, oi) => oi !== li && nearLine(o, x, z, 30).d < 25)) continue;
+      const r = nearLine(R, x, z, 80);
+      joints.push({ x, z, y: Math.max(shaped(x, z, natural), r.d < 70 ? r.y + 3.2 : -Infinity) });
+    }
+  });
+  const pinned = new Uint8Array(4096);
   ROAD_LINES.forEach((line, li) => {
     const n = line.n;
     const y = line.y;
@@ -374,14 +386,32 @@ function prepare(natural: HeightFn): void {
       floor[i] = r.d < 70 ? r.y + (line.id === 'zaporowa' ? 1.6 : 3.2) : -Infinity;
       if (y[i] < floor[i]) y[i] = floor[i];
     }
+    for (let i = 0; i < n; i++) {
+      const x = line.xz[i * 2], z = line.xz[i * 2 + 1];
+      const q = joints.find((o) => Math.hypot(o.x - x, o.z - z) < 46);
+      pinned[i] = q ? 1 : 0;
+      if (q) y[i] = q.y;
+    }
     for (let pass = 0; pass < 60; pass++) {
-      for (let i = 1; i < n - 1; i++) y[i] = Math.max(floor[i], (y[i - 1] + y[i] * 2 + y[i + 1]) / 4);
+      for (let i = 1; i < n - 1; i++) if (!pinned[i]) y[i] = Math.max(floor[i], (y[i - 1] + y[i] * 2 + y[i + 1]) / 4);
     }
     const g = (line.kind === 'kolejka' ? 0.05 : 0.12) * STEP;
-    for (let pass = 0; pass < 3; pass++) {
-      for (let i = 1; i < n - 1; i++) y[i] = clamp(y[i], y[i - 1] - g, y[i - 1] + g);
-      for (let i = n - 2; i > 0; i--) y[i] = clamp(y[i], y[i + 1] - g, y[i + 1] + g);
+    // nadmiar spadku rozkłada się na sąsiednie odcinki, skrzyżowania i końce stoją w miejscu
+    for (let pass = 0; pass < 300; pass++) {
+      let worst = 0;
+      for (let i = 1; i < n; i++) {
+        const over = Math.abs(y[i] - y[i - 1]) - g;
+        const a = pinned[i - 1] || i === 1, b = pinned[i] || i === n - 1;
+        if (over <= 0.01 || (a && b)) continue;
+        worst = Math.max(worst, over);
+        const s = y[i] > y[i - 1] ? over : -over;
+        const k = a ? 0 : b ? 1 : 0.5;
+        y[i - 1] += s * k;
+        y[i] -= s * (1 - k);
+      }
+      if (worst === 0) break;
     }
+    for (let i = 1; i < n - 1; i++) if (!pinned[i] && y[i] < floor[i]) y[i] = floor[i];
   });
 
   // mosty: przecięcia z rzeką (poza zaporą)

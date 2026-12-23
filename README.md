@@ -39,6 +39,7 @@ Paczka zip z gotową grą jest w [Releases](../../releases).
 ![Mapa województwa](docs/zrzuty/mapa.jpg)
 
 - dolina, Solnogród z organicznym układem ulic, obwodnica, pola „Złoty Kłos”,
+- wyżyny, pagórki i doliny rzek w całym województwie; Solnogród stoi na wzgórzach,
 - masyw ze szczytem Śpiący Górnik (2000 m), jeziorami i koleją linową,
 - morze z kurortem „Słone Piaski”, lotnisko z własną awionetką,
 - metro, taksówka, kurier, zlecenia foto, firma rolnicza, wraki klasyków do odbudowy.

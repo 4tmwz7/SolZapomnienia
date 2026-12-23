@@ -1,16 +1,16 @@
 /**
- * FarView.ts — tania panorama 30 × 30 km pod samolotem: siatka terenu co 200 m i sylwetka miasta.
+ * FarView.ts — tania panorama 30 × 30 km pod samolotem: siatka terenu co 100 m i sylwetka miasta.
  * W oknie 5 × 5 kafli świata (tam, gdzie jest szczegółowa geometria) panorama jest wycinana w shaderze.
  */
 
 import * as THREE from 'three';
-import { CAPITAL_CITY_BOUNDS, CITY_DISTRICTS, PROVINCE_VILLAGES } from './CapitalWorldBuilder';
+import { CAPITAL_CITY_BOUNDS, PROVINCE_VILLAGES } from './CapitalWorldBuilder';
 import { WILD_LAKES } from '../data/wildlands';
 import { pointInPoly } from './wildTerrain';
 import { getTerrainHeight } from './Terrain';
 import { AIRPORT_MAP, inAirport } from '../data/airport';
 import { coastX, SEA_Y } from './SeaBuilder';
-import { inCity, cityAreaAt } from '../data/cityStreets';
+import { CITY_RING, inCity, cityAreaAt } from '../data/cityStreets';
 import { CROP_COLORS, LAND_PONDS, LAND_RIVER, LAND_STREAMS, LAND_WOODS, plotAt } from '../data/landscape';
 import { woodAt } from './landTerrain';
 import { inWildForest } from './wildTerrain';
@@ -108,6 +108,11 @@ function* paintProvince(): Generator<void, THREE.CanvasTexture> {
     g.fillStyle = l.id === 'turkus' ? '#2a8f8a' : '#3d6272';
     g.fill();
   }
+  // obwodnica Solnogrodu
+  g.strokeStyle = '#3a3937';
+  g.lineWidth = 1.4;
+  path(CITY_RING, true);
+  g.stroke();
   g.fillStyle = '#8a7a5a';
   for (const v of PROVINCE_VILLAGES) {
     g.beginPath();
@@ -148,8 +153,8 @@ export function buildFarView(parent: THREE.Object3D): FarView {
   /** Panorama powstaje porcjami przez kilkadziesiąt klatek, żeby nie zatrzymać gry. */
   function* build(): Generator<void, void> {
   // teren
-  const STEP = 200;
-  const N = 150;
+  const STEP = 100;
+  const N = 300;
   const heights = new Float32Array((N + 1) * (N + 1));
   for (let j = 0; j <= N; j++) {
     for (let i = 0; i <= N; i++) heights[j * (N + 1) + i] = getTerrainHeight(-15000 + i * STEP, -15000 + j * STEP);
@@ -157,25 +162,28 @@ export function buildFarView(parent: THREE.Object3D): FarView {
   }
   // kolory z tekstury (ok. 29 m na piksel), żeby działki, lasy i rzeki miały prawdziwe kształty
   const map = yield* paintProvince();
-  const pos: number[] = [];
-  const uv: number[] = [];
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
-      const mx = -15000 + (i + 0.5) * STEP;
-      const mz = -15000 + (j + 0.5) * STEP;
-      if (CUT_RECTS.some(([x0, x1, z0, z1]) => mx > x0 && mx < x1 && mz > z0 && mz < z1)) continue;
+  const pos = new Float32Array((N + 1) * (N + 1) * 3);
+  const uv = new Float32Array((N + 1) * (N + 1) * 2);
+  const index: number[] = [];
+  for (let j = 0; j <= N; j++) {
+    for (let i = 0; i <= N; i++) {
+      const at = j * (N + 1) + i;
+      const wx = -15000 + i * STEP;
+      const wz = -15000 + j * STEP;
       // nieco niżej niż prawdziwy teren, żeby nie przebijać obiektów stałych
-      for (const [a, b] of [[i, j], [i, j + 1], [i + 1, j], [i, j + 1], [i + 1, j + 1], [i + 1, j]]) {
-        const wx = -15000 + a * STEP;
-        const wz = -15000 + b * STEP;
-        pos.push(wx, wx < coastX(wz) ? SEA_Y - 1.2 : heights[b * (N + 1) + a] - 3, wz);
-        uv.push(a / N, 1 - b / N);
-      }
+      pos.set([wx, wx < coastX(wz) ? SEA_Y - 1.2 : heights[at] - 3, wz], at * 3);
+      uv.set([i / N, 1 - j / N], at * 2);
+      if (i === N || j === N) continue;
+      const mx = wx + STEP / 2;
+      const mz = wz + STEP / 2;
+      if (CUT_RECTS.some(([x0, x1, z0, z1]) => mx > x0 && mx < x1 && mz > z0 && mz < z1)) continue;
+      index.push(at, at + N + 1, at + 1, at + N + 1, at + N + 2, at + 1);
     }
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(index);
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   const landMat = holed(new THREE.MeshLambertMaterial({ map }));
@@ -226,19 +234,10 @@ export function buildFarView(parent: THREE.Object3D): FarView {
   }
   const c = new THREE.Color();
 
-  // parki, pas obwodnicy, pas lotniska
+  // pas lotniska (parki i obwodnica są na mapie barw, bo leżą na pagórkach)
   const boxGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const boxMat = holed(new THREE.MeshLambertMaterial());
   const items: Array<[number, number, number, number, number, number, number]> = [];
-  for (let bx = 1750; bx < 11300; bx += 250) {
-    for (let bz = -7250; bz < 2300; bz += 250) {
-      const d = CITY_DISTRICTS.find((q) => bx + 125 > q.area.x0 && bx + 125 < q.area.x1 && bz + 125 > q.area.z0 && bz + 125 < q.area.z1);
-      // zabudowę rysuje sylwetka z CityArchitecture
-      if (d?.style === 'park') items.push([bx + 125, bz + 125, 220, 3, 220, 0x46602f, 9]);
-    }
-  }
-  const ring = [[6500, -7300, 9600, 26], [6500, 2300, 9600, 26], [1700, -2500, 26, 9600], [11300, -2500, 26, 9600]];
-  for (const [x, z, w, d] of ring) items.push([x, z, w, 0.6, d, 0x3a3937, 10]);
   const rw = AIRPORT_MAP.runway;
   items.push([(rw.x0 + rw.x1) / 2, rw.z0, rw.x1 - rw.x0, 0.6, rw.width, 0x3b3b3a, 23]);
   const im = new THREE.InstancedMesh(boxGeo, boxMat, items.length);

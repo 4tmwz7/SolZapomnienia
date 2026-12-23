@@ -80,6 +80,8 @@ export const ATMOSPHERE = {
   uAtWater: { value: 4.8 },
   /** Zasięg widzenia: przed tą odległością nizina całkiem rozpływa się w mgle, więc culling jest niewidoczny. */
   uAtRange: { value: 640 },
+  /** 1 = otwarte województwo: poza doliną Przypławia nie ma kurtyny, bo teren rysuje się aż po horyzont. */
+  uAtOpen: { value: 0 },
   /** Pozycja gracza (stopy) — odsłanianie widoku między kamerą a postacią. */
   uAtFocus: { value: new THREE.Vector3(0, -1000, 0) },
   /** Bryła budynku, w której akurat stoi kamera: świat → kostka jednostkowa, oraz jej wymiary (x = 0: brak). */
@@ -130,6 +132,7 @@ uniform vec3 uAtSunDir;
 uniform vec3 uAtSunColor;
 uniform float uAtWater;
 uniform float uAtRange;
+uniform float uAtOpen;
 
 // normalizacja odporna na wektor zerowy (kierunek pionowy nie ma skladowej poziomej)
 vec2 safeDir(vec2 v) {
@@ -155,6 +158,7 @@ float atmosAmount(vec3 wp, float dist) {
   float d = uAtDensity * dist * mix(0.92, 1.42, low);
   // kurtyna na granicy zasiegu; szczyty i wieze przebijaja ja dluzej niz nizina
   float veil = smoothstep(uAtRange * 0.62, uAtRange, dist) * (1.0 - 0.8 * smoothstep(16.0, 62.0, wp.y));
+  veil *= 1.0 - uAtOpen * smoothstep(1400.0, 1700.0, max(abs(wp.x), abs(wp.z)));
   return 1.0 - exp(-d * d) * (1.0 - veil);
 }
 `;
