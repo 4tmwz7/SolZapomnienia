@@ -684,8 +684,13 @@ export function buildResort(collision: CollisionWorld): Resort {
     fixed.push(merged(p));
     lights.push(paint(new THREE.CylinderGeometry(1.1, 1.1, 1.6, 16).translate(x, top + 1.35, z), 0xffffff));
     for (let i = 1; i < 4; i++) pane(0.5, 0.8, x + 2.72 - i * 0.28, y + 1 + i * 6, z, Math.PI / 2);
-    const beamMat = applyAtmosphere(new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.09, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), { additive: true });
-    const cone = new THREE.ConeGeometry(5, 80, 16, 1, true).rotateZ(Math.PI / 2).translate(40, 0, 0);
+    const beamMat = applyAtmosphere(new THREE.MeshBasicMaterial({ color: 0xfff0c0, vertexColors: true, transparent: true, opacity: 0.13, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), { additive: true });
+    const cone = new THREE.ConeGeometry(6.5, 104, 20, 8, true).rotateZ(Math.PI / 2).translate(52, 0, 0);
+    // snop gaśnie z odległością, zamiast kończyć się równym krążkiem
+    const reach = cone.getAttribute('position');
+    const fade = new Float32Array(reach.count * 3);
+    for (let i = 0; i < reach.count; i++) fade.fill(Math.pow(Math.max(0, 1 - reach.getX(i) / 104), 1.6), i * 3, i * 3 + 3);
+    cone.setAttribute('color', new THREE.BufferAttribute(fade, 3));
     for (let i = 0; i < 2; i++) {
       const m = new THREE.Mesh(cone, beamMat);
       m.rotation.y = i * Math.PI;

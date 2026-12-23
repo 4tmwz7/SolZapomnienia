@@ -4889,6 +4889,13 @@ body {
 
 /* ── Responsywność fazy 2 ────────────────────────────────────────────────── */
 
+/* prawy pasek przycisków ma 430 px: przy węższym oknie kompas wchodził pod niego */
+@media (max-width: 1420px) {
+  .compass {
+    width: clamp(260px, 100vw - 890px, 500px);
+  }
+}
+
 @media (max-width: 1080px) {
   .compass {
     width: 300px;

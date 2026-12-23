@@ -4206,7 +4206,7 @@ export class HudController {
     ctx.fillText('ARKUSZ WOJEWÓDZKI · 30 × 30 km', 24, 24);
     ctx.font = '500 10.5px "IBM Plex Mono", monospace';
     ctx.fillStyle = COLORS.blue;
-    ctx.fillText('Kółko myszy przybliża, przeciągnięcie przesuwa. Czerwony punkt to szybka podróż.', 24, 41);
+    ctx.fillText('Kółko: przybliżenie, przeciągnij: przesuwanie, czerwony punkt: podróż.', 24, 41);
   }
 
   private drawInteriorFloorplan(

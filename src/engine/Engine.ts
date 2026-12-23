@@ -1538,10 +1538,18 @@ function buildEnemyRig(kind: EnemyKind): EnemyRig {
     // ── BEZIMIĘ Z EWIDENCJI: wysoka, smukła, przemoczony płaszcz, brak twarzy, mglista aureola
     const cloth = skin(0.6, 0.08, 0x7f98a6, 0.17, THREE.DoubleSide);
     const voidMat = new THREE.MeshBasicMaterial({ color: 0x020304 });
-    const paper = stdMat(0xd8cfb6, 0.95, 0, { side: THREE.DoubleSide });
+    const paper = stdMat(0x8f8872, 0.95, 0, { side: THREE.DoubleSide });
     const pale = skin(0.7, 0, 0x9fb4be, 0.12);
     const brass = stdMat(0xb8933f, 0.35, 0.8);
     const aura = basicGlow(0xa9bcc4, 0.12, true);
+    // aureola gaśnie ku krawędzi kuli — bez tego wyglądała jak szklany hełm
+    aura.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vRim;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\n  vRim = abs(dot(normalize(normalMatrix * normal), normalize(mvPosition.xyz)));');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vRim;')
+        .replace('#include <opaque_fragment>', 'diffuseColor.a *= vRim * vRim * vRim;\n#include <opaque_fragment>');
+    };
+    aura.customProgramCacheKey = () => 'aura-miekka';
     auraMat = aura;
     auraBase = 0.12;
 
@@ -6228,7 +6236,8 @@ export class GameEngine {
     const viewY = this.plane.flying ? Math.max(this.playerY, 60 + Math.min(1, this.plane.agl / 80) * 340) : this.playerY;
     const altK = clamp((viewY - 60) / 680, 0, 1);
     const inOpenWorld = this.playerY > 35 || Math.abs(this.playerX) > 1200 || Math.abs(this.playerZ) > 1200;
-    const targetFar = altK > 0.05 ? Math.round(4800 + altK * 13200) : inOpenWorld ? 6500 : 2400;
+    // z zapasem ponad kopułę nieba (opóźnioną o 0,2 skali) — ucięty kawałek nieba wyglądał jak szara góra na horyzoncie
+    const targetFar = altK > 0.05 ? Math.round(5400 + altK * 13200) : inOpenWorld ? 6500 : 2400;
     if (Math.abs(this.camera.far - targetFar) > 200) {
       this.camera.far = targetFar;
       this.camera.updateProjectionMatrix();
@@ -7206,7 +7215,9 @@ export class GameEngine {
     const halogen = this.ownedSupplies.has('supply_flashlight');
     const baseReach = (rt.avatarLight.userData.baseDistance ??= rt.avatarLight.distance) as number;
     rt.avatarLight.distance = baseReach * (halogen ? 1.7 : 1);
-    rt.avatarLight.intensity = (rt.handle.lantern ?? 1) * (halogen ? 2 : 1) * (this.firstPersonActive ? 22 : 12) * (1 + 0.3 * this.nightFactor) * (0.88 + 0.07 * Math.sin(t * 9.7) + 0.05 * Math.sin(t * 21.3 + 1.1));
+    // w wagoniku mosiężna lampa jest o krok od latarni gracza: pełne światło robiło z niej białą kulę
+    const inCart = this.currentInterior === 'kopalnia_s47' && this.minecarts?.isBoarded ? 0.1 : 1;
+    rt.avatarLight.intensity = inCart * (rt.handle.lantern ?? 1) * (halogen ? 2 : 1) * (this.firstPersonActive ? 22 : 12) * (1 + 0.3 * this.nightFactor) * (0.88 + 0.07 * Math.sin(t * 9.7) + 0.05 * Math.sin(t * 21.3 + 1.1));
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

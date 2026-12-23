@@ -59,7 +59,9 @@ float cgJoint(vec2 p, vec2 s, float w) {
 vec3 cityGround(vec3 base, vec2 p) {
   vec2 warp = vec2(cgNoise(p / 23.0), cgNoise(p / 23.0 + 17.0)) - 0.5;
   vec2 uv = (p + warp * 26.0 - vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)})) / ${SIZE.toFixed(1)};
-  vec4 m = texture2D(uCityMask, uv);
+  // poza maską nie ma miasta: przyciąganie do krawędzi tekstury malowało trawnik aż po plażę
+  vec2 edge = min(uv, 1.0 - uv) * ${SIZE.toFixed(1)};
+  vec4 m = texture2D(uCityMask, uv) * smoothstep(0.0, 12.0, min(edge.x, edge.y));
   float sum = m.r + m.g + m.b + m.a;
   if (sum < 0.01) return base;
   float near = 1.0 - smoothstep(0.08, 0.6, max(fwidth(p.x), fwidth(p.y)));

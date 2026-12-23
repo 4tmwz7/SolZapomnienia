@@ -1199,7 +1199,7 @@ float cloudBody(vec3 d, float detail) {
   a += (1.0 - abs(noise3(q * 2.17 + 4.7) * 2.0 - 1.0)) * 0.28;
   if (detail > 0.0) a += (1.0 - abs(noise3(q * 4.7 + 9.1) * 2.0 - 1.0)) * 0.15 + noise3(q * 10.3) * 0.07;
   else a += 0.14;
-  return n + (a - 0.62) * 0.42;
+  return n + (a - 0.62) * 0.33;
 }
 
 void main() {
@@ -1228,17 +1228,17 @@ void main() {
     float cover = mix(0.44, 0.535, uAtClear);
     float body = cloudBody(dir, 1.0);
     if (body > cover) {
-    float dens = smoothstep(cover, cover + mix(0.16, 0.055, uAtClear), body);
+    float dens = smoothstep(cover, cover + mix(0.18, 0.115, uAtClear), body);
     float toward = cloudBody(normalize(dir + vec3(toSun.x * 0.05, 0.075, toSun.y * 0.05)), 0.0);
     float litSide = clamp((body - toward) * 2.6 + 0.52, 0.0, 1.0);
     float thick = smoothstep(cover + 0.03, cover + 0.30, body);
-    float rim = 1.0 - smoothstep(cover + 0.02, cover + 0.11, body);
+    float rim = 1.0 - smoothstep(cover + 0.03, cover + 0.20, body);
     vec3 shadeC = uCloudShade * mix(vec3(0.74, 0.80, 0.92), vec3(0.90, 0.78, 0.68), sd) * uAtTint;
     vec3 litC = mix(uCloudLit * vec3(1.10, 1.07, 1.05), uSunColor * vec3(1.08, 0.82, 0.58), 0.12 + 0.66 * pow(sd, 1.6)) * uAtTint;
     vec3 cc = mix(shadeC, litC, litSide * mix(0.45, 1.0, uAtClear) * (1.0 - 0.25 * thick * (1.0 - litSide)));
     // ciemniejsze brzuchy: nad glowa widac spod, przy horyzoncie bok chmury
     cc *= 1.0 - 0.18 * thick * smoothstep(0.25, 0.8, h);
-    cc += sunCol * rim * (0.06 + 0.95 * pow(sd, 5.0)) * uAtClear;
+    cc += sunCol * rim * (0.04 + 0.42 * pow(sd, 5.0)) * uAtClear;
     // perspektywa powietrzna: dalekie chmury blakna w kolor nieba
     cc = mix(col, cc, smoothstep(0.02, 0.26, h) * 0.45 + 0.55);
     col = mix(col, cc, dens * smoothstep(0.02, 0.10, h) * 0.96);

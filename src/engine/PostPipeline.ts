@@ -62,6 +62,8 @@ class Bloom {
       // jeden piksel NaN/Inf rozlałby się przez rozmycie na czarny kwadrat
       float e = dot(c, c);
       if (!(e >= 0.0 && e < 1e8)) c = vec3(0.0);
+      // pojedynczy oślepiający odblask (słońce na szybie auta) nie może rozlać się w kwadrat
+      c *= min(1.0, 7.0 / max(max(c.r, c.g), max(c.b, 1e-3)));
       gl_FragColor = vec4(c * smoothstep(uThreshold, uThreshold + 0.01, dot(c, vec3(0.2126, 0.7152, 0.0722))), 1.0);
     }`,
     { tDiffuse: { value: null }, uThreshold: { value: this.threshold } },
