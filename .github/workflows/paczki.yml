@@ -90,6 +90,9 @@ jobs:
           printf %s "$KLUCZ" | base64 -d > android/solzapomnienia.jks
           printf 'storeFile=solzapomnienia.jks\nstorePassword=%s\nkeyAlias=sol\nkeyPassword=%s\n' "$HASLO" "$HASLO" > android/keystore.properties
       - name: Pakowanie
+        env:
+          # SHA-256 certyfikatu, którym podpisano wersję 1.0.0 (jawny, da się go odczytać z każdego APK)
+          ODCISK: 1380aa59b893e0ebf49ef2a0f6ae685e2869082d3951f4dba4adc0835584fb7a
         run: |
           [ -z "$TAG" ] || npm version "${TAG#v}" --prefix desktop --no-git-tag-version --allow-same-version
           wersja=$(node -p "require('./desktop/package.json').version")
@@ -97,7 +100,12 @@ jobs:
           apk="release/SolZapomnienia-$wersja-android.apk"
           mkdir -p release && cp android/app/build/outputs/apk/release/app-release.apk "$apk"
           narzedzia=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$narzedzia/apksigner" verify --print-certs "$apk"
+          podpis=$("$narzedzia/apksigner" verify --print-certs "$apk")
+          echo "$podpis"
+          if [ -f android/keystore.properties ] && ! grep -q "$ODCISK" <<< "$podpis"; then
+            echo '::error::APK podpisano innym kluczem niż dotychczasowe wersje, więc nie zaktualizuje zainstalowanej gry.'
+            exit 1
+          fi
           "$narzedzia/aapt2" dump badging "$apk" | head -1
       - uses: actions/upload-artifact@v6
         with:
