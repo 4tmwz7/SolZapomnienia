@@ -139,7 +139,14 @@ export interface BuiltExteriorWorld {
     collectedArtifacts: Set<string>;
     heardEchoes: Set<string>;
     activatedSluices: Set<string>;
+    attack?: PlayerAttack;
   }) => void;
+}
+
+/** Atak bohatera: broń i sekundy od zadania ciosu. */
+export interface PlayerAttack {
+  weapon: string;
+  age: number;
 }
 
 export interface BuildExteriorWorldParams {
@@ -6710,6 +6717,30 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
   playerGroup.add(playerVisual);
   const cloakMove = { value: 0 };
   const rig = addFigure(playerVisual, makeCoat(0x75684f, cloakMove), makeAccent(0xb05a34), { scale: 1.04, rigged: true });
+  // broń w lewej dłoni: widać ją w walce i chwilę po niej (oś broni wzdłuż przedramienia, -y to wylot)
+  const heldWeapons = new Map<string, THREE.Group>();
+  for (const id of ['lom', 'rakietnica', 'harpun']) {
+    const w = new THREE.Group();
+    w.userData.dynamic = true; // inaczej scalanie nieruchomych brył przykleiłoby broń do świata
+    w.position.set(0, -0.27, 0.015);
+    w.visible = false;
+    if (id === 'lom') {
+      w.rotation.x = -1.25;
+      addCyl(w, mats.brass, 0, -0.26, 0, 0.017, 0.017, 0.74, 8);
+      addCyl(w, mats.brassDim, 0, 0.02, 0, 0.023, 0.023, 0.2, 8);
+      const hook = addCyl(w, mats.brass, 0, -0.64, 0.045, 0.012, 0.019, 0.13, 8);
+      hook.rotation.x = -0.95;
+    } else {
+      const long = id === 'harpun';
+      addCyl(w, mats.brassDim, 0, long ? -0.3 : -0.13, 0, long ? 0.026 : 0.034, long ? 0.026 : 0.03, long ? 0.8 : 0.3, 10);
+      addCyl(w, mats.brass, 0, long ? -0.69 : -0.28, 0, long ? 0.034 : 0.042, long ? 0.034 : 0.042, 0.03, 10);
+      const grip = addCyl(w, mats.woodDark, 0, 0.02, -0.05, 0.02, 0.024, 0.13, 8);
+      grip.rotation.x = 1.3;
+      if (long) addCyl(w, mats.brass, 0, -0.8, 0, 0.002, 0.016, 0.24, 6);
+    }
+    rig.rig.elbowL.add(w);
+    heldWeapons.set(id, w);
+  }
   // mosiężna latarnia: wahadło zawieszone dokładnie w prawej dłoni gracza
   const lanternG = new THREE.Group();
   lanternG.userData.dynamic = true;
@@ -10712,6 +10743,41 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     root.add(panoramaMesh);
   }
 
+  /** Zamach łomem, strzał albo uniesiona latarnia, nałożone na chód. */
+  const armRestZ = rig.rig.armL.rotation.z;
+  function poseAttack(attack?: PlayerAttack): void {
+    rig.rig.armL.rotation.z = armRestZ;
+    const age = attack?.age ?? Infinity;
+    for (const [id, w] of heldWeapons) w.visible = attack?.weapon === id && age < 2.2;
+    if (!attack || age > 2.2) return;
+    const { armL, elbowL, torso, body } = rig.rig;
+    const ease = (a: number, b: number): number => { const k = clamp((age - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+    // gotowość gaśnie w ostatniej pół sekundzie
+    const ready = 1 - ease(1.7, 2.2);
+    const to = (from: number, target: number): number => from + (target - from) * ready;
+    if (attack.weapon === 'lom') {
+      const strike = ease(0.02, 0.18), back = ease(0.26, 0.55);
+      armL.rotation.x = to(armL.rotation.x, -2.6 + 2.0 * strike - 0.75 * back);
+      armL.rotation.z = to(armL.rotation.z, 0.5 - 0.95 * strike + 0.6 * back);
+      elbowL.rotation.x = to(elbowL.rotation.x, -0.9 + 0.8 * strike - 1.3 * back);
+      torso.rotation.y += (-0.45 + 0.95 * strike - 0.5 * back) * -ready * (1 - back * 0.6);
+      body.rotation.x += 0.16 * strike * (1 - back);
+    } else if (attack.weapon === 'lampa_blysk') {
+      const k = ease(0, 0.1) * (1 - ease(0.35, 0.8));
+      body.rotation.x -= 0.14 * k;
+      torso.rotation.y += 0.3 * k;
+      armL.rotation.x = armL.rotation.x + (-1.9 - armL.rotation.x) * k; // dłoń osłania oczy
+      elbowL.rotation.x = elbowL.rotation.x + (-1.7 - elbowL.rotation.x) * k;
+    } else {
+      const kick = Math.exp(-age * 9) * Math.min(1, age * 40);
+      armL.rotation.x = to(armL.rotation.x, -1.5 - 0.42 * kick);
+      armL.rotation.z = to(armL.rotation.z, -0.12);
+      elbowL.rotation.x = to(elbowL.rotation.x, -0.08 - 0.35 * kick);
+      torso.rotation.y += -0.28 * ready;
+      body.rotation.x -= 0.07 * kick;
+    }
+  }
+
   function update(p: {
     elapsed: number;
     dt: number;
@@ -10724,6 +10790,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     collectedArtifacts: Set<string>;
     heardEchoes: Set<string>;
     activatedSluices: Set<string>;
+    attack?: PlayerAttack;
   }): void {
     const dt = clamp(p.dt, 0, 0.1);
     const t = p.elapsed;
@@ -10788,6 +10855,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     playerVisual.rotation.z = 0;
     playerVisual.rotation.x = 0.04 * clamp((sp - 10) / 8, 0, 1);
     animatePersonWalk(rig.rig, step, moveAmt, strideRad, t, { holdRightArm: true });
+    poseAttack(p.attack);
     cloakMove.value += (0.1 + moveAmt * 0.9 - cloakMove.value) * Math.min(1, dt * 5);
     // NPC fabularni: spokojny oddech + LOD > 60 m
     for (let i = 0; i < npcRigs.length; i++) {

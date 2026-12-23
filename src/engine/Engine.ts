@@ -2813,6 +2813,8 @@ export class GameEngine {
   private readonly swingPivot: THREE.Group;
   private readonly swingMatA: THREE.MeshBasicMaterial;
   private readonly swingMatB: THREE.MeshBasicMaterial;
+  /** ostatni atak bohatera, dla pozy ręki i widocznej broni */
+  private readonly playerAttack = { weapon: '', age: Infinity };
   private swingTimer = 0;
   private swingYaw = 0;
   private swingRange = 3.2;
@@ -3239,7 +3241,19 @@ export class GameEngine {
     this.swingMatA.side = THREE.DoubleSide;
     this.swingMatB = basicGlow(0xfff2d0, 0, true);
     this.swingMatB.side = THREE.DoubleSide;
-    const arcGeo = new THREE.RingGeometry(0.5, 1.0, 22, 1, Math.PI / 2 - 0.95, 1.9);
+    // smuga za łomem: najjaśniejsza przy czubku, gaśnie ku ogonowi i ku środkowi
+    const arcGeo = new THREE.RingGeometry(0.62, 1.0, 28, 4, Math.PI / 2 - 0.95, 1.9);
+    const arcAt = arcGeo.getAttribute('position');
+    const arcCol: number[] = [];
+    for (let i = 0; i < arcAt.count; i++) {
+      const along = clamp((Math.atan2(arcAt.getY(i), arcAt.getX(i)) - Math.PI / 2 + 0.95) / 1.9, 0, 1);
+      const across = (Math.hypot(arcAt.getX(i), arcAt.getY(i)) - 0.62) / 0.38;
+      const v = along ** 1.6 * across * (across > 0.9 ? 0.35 : 1);
+      arcCol.push(v, v, v);
+    }
+    arcGeo.setAttribute('color', new THREE.Float32BufferAttribute(arcCol, 3));
+    this.swingMatA.vertexColors = this.swingMatB.vertexColors = true;
+    this.swingGroup.rotation.z = 0.5; // cios idzie z góry, znad lewego ramienia
     for (const mat of [this.swingMatA, this.swingMatB]) {
       const arc = new THREE.Mesh(arcGeo, mat);
       arc.rotation.x = Math.PI / 2;
@@ -4440,6 +4454,24 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Bliska płaszczyzna kamery. Z widokiem na kilkanaście kilometrów 15 cm to za mało precyzji głębi:
+   * rzeki i morze oglądane z gór migotały, przebijając się przez grunt. Gdy kamera stoi za bohaterem,
+   * nic nie jest tak blisko obiektywu, więc płaszczyznę można odsunąć.
+   */
+  private updateNearPlane(): void {
+    const cam = this.camera;
+    let near = 0.15;
+    if (this.currentInterior === null && !this.firstPersonActive) {
+      const gap = Math.hypot(cam.position.x - this.playerX, cam.position.y - this.playerY - 1.4, cam.position.z - this.playerZ);
+      const high = clamp((this.playerY - 60) / 300, 0, 1);
+      if (gap > 2) near = Math.min(0.25 + high * 0.75, Math.round(gap * 4) / 20);
+    }
+    if (Math.abs(cam.near - near) < 0.04) return;
+    cam.near = near;
+    cam.updateProjectionMatrix();
+  }
+
   /** Przełącza widok 1. / 3. osoby wewnątrz budynków i podziemi (klawisz F2). */
   toggleInteriorCameraMode(): boolean {
     this.interiorFppPreferred = !this.interiorFppPreferred;
@@ -4730,6 +4762,8 @@ export class GameEngine {
 
     this.weaponCooldown = Math.max(0.15, this.getWeaponTierCooldown(id));
     this.weaponCooldownMax = this.weaponCooldown;
+    this.playerAttack.weapon = id;
+    this.playerAttack.age = 0;
     const dmg = def.damage * this.damageMult * this.getWeaponTierDamageMult(id) * getSupplyWeaponDamageMult(id, this.ownedSupplies);
     const flares = def.kind === 'flash' && this.ownedGear.has('flary_magnezowe') ? 0.8 : 0;
     const stun = def.stunSec > 0 ? def.stunSec + this.stunBonusSec + flares : 0;
@@ -6234,7 +6268,9 @@ export class GameEngine {
       collectedArtifacts: this.collected,
       heardEchoes: this.heardEchoes,
       activatedSluices: this.activatedSluices,
+      attack: this.playerAttack,
     });
+    this.playerAttack.age += dt;
     // Na Górze Solnej (do 1035 m) i w otwartym świecie 30×30 km rozszerzamy zasięg widzenia, kopułę nieba i przejrzystość powietrza
     // z awionetki widać daleko już od kilkunastu metrów nad ziemią
     const viewY = this.plane.flying ? Math.max(this.playerY, 60 + Math.min(1, this.plane.agl / 80) * 340) : this.playerY;
@@ -9139,7 +9175,7 @@ export class GameEngine {
     if (this.swingTimer > 0) {
       this.swingTimer = Math.max(0, this.swingTimer - dt);
       const k = 1 - this.swingTimer / 0.22;
-      this.swingPivot.rotation.y = -0.95 + k * 1.9;
+      this.swingPivot.rotation.y = 0.95 - k * 1.9;
       this.swingMatA.opacity = (1 - k) * 0.65;
       this.swingMatB.opacity = (1 - k) * 0.45;
       this.swingGroup.position.set(this.playerX, this.playerY + 1.15, this.playerZ);
@@ -10550,6 +10586,7 @@ export class GameEngine {
     this.renderer.info.reset();
     if (this.exterior.group.visible) updateInstanceCulling(this.camera, this.sunLight);
     updateSceneMatrices(this.scene);
+    this.updateNearPlane();
     if (this.pipeline) this.pipeline.render(this.scene, this.camera, this.elapsed);
     else this.renderer.render(this.scene, this.camera);
     this.hdr.present();
