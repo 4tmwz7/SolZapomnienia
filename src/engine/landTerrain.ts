@@ -132,21 +132,20 @@ function distToLine(x: number, z: number, pts: ReadonlyArray<readonly [number, n
 }
 
 /** Odległość od zabudowy Solnogrodu (obrys i obwodnica); 0 w mieście. Próbkowana co 40 m. */
+/** Węzeł siatki liczony przy pierwszym pytaniu: całe miasto naraz to ponad sekunda startu gry. */
+function gapNode(a: number): number {
+  const g = gapGrid!;
+  if (g[a] >= 0) return g[a];
+  const px = GAP.x0 + (a % GAP.nx) * GAP.step, pz = GAP.z0 + Math.floor(a / GAP.nx) * GAP.step;
+  return (g[a] = inCity(px, pz) ? 0 : Math.max(0, Math.min(distToLine(px, pz, CITY_OUTLINE), distToLine(px, pz, CITY_RING) - CITY_RING_WIDTH / 2 - 4)));
+}
+
 export function urbanGap(x: number, z: number): number {
-  if (!gapGrid) {
-    gapGrid = new Float32Array(GAP.nx * GAP.nz);
-    for (let j = 0; j < GAP.nz; j++) {
-      for (let i = 0; i < GAP.nx; i++) {
-        const px = GAP.x0 + i * GAP.step, pz = GAP.z0 + j * GAP.step;
-        gapGrid[j * GAP.nx + i] = inCity(px, pz) ? 0 : Math.max(0, Math.min(distToLine(px, pz, CITY_OUTLINE), distToLine(px, pz, CITY_RING) - CITY_RING_WIDTH / 2 - 4));
-      }
-    }
-  }
+  gapGrid ??= new Float32Array(GAP.nx * GAP.nz).fill(-1);
   const u = (x - GAP.x0) / GAP.step, v = (z - GAP.z0) / GAP.step;
   if (u < 0 || v < 0 || u >= GAP.nx - 1 || v >= GAP.nz - 1) return 1000;
   const i = u | 0, j = v | 0, fu = u - i, fv = v - j, a = j * GAP.nx + i;
-  const g = gapGrid;
-  return (g[a] * (1 - fu) + g[a + 1] * fu) * (1 - fv) + (g[a + GAP.nx] * (1 - fu) + g[a + GAP.nx + 1] * fu) * fv;
+  return (gapNode(a) * (1 - fu) + gapNode(a + 1) * fu) * (1 - fv) + (gapNode(a + GAP.nx) * (1 - fu) + gapNode(a + GAP.nx + 1) * fu) * fv;
 }
 
 /** Waga mojego krajobrazu: poza strefami ręcznymi, miastem, morzem i terenem północy/zachodu. */

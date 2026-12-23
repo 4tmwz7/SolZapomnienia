@@ -343,9 +343,40 @@ const MAKERS = { hotel, pensjonat: pension, pawilon: pavilion, kamienica: teneme
 
 // ── budowa ───────────────────────────────────────────────────────────────────
 
+type TownUpdate = SeasideTown['update'];
+
+/**
+ * Miasteczko powstaje dopiero, gdy ktoś się do niego zbliża: po kawałku na klatkę, a po
+ * teleporcie od razu. Z doliny i stolicy nie widać go, a budowa trwa i zajmuje pamięć.
+ */
 export function buildSeasideTown(collision: CollisionWorld): SeasideTown {
   const group = new THREE.Group();
   group.name = 'slone-piaski';
+  let job: Generator<void, TownUpdate, void> | null = null;
+  let live: TownUpdate | null = null;
+  return {
+    group,
+    update(t, night, px, pz) {
+      if (!live) {
+        const d = Math.hypot(px + 10400, pz - 2400);
+        if (d > 6000) return;
+        job ??= assemble(collision, group);
+        const until = performance.now() + (d < 1300 ? 1e9 : 4);
+        do {
+          const step = job.next();
+          if (step.done) {
+            live = step.value;
+            job = null;
+            break;
+          }
+        } while (performance.now() < until);
+      }
+      live?.(t, night, px, pz);
+    },
+  };
+}
+
+function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<void, TownUpdate, void> {
   const std = applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.86, metalness: 0, side: THREE.DoubleSide }));
   weathered(std);
   const plain = applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide }));
@@ -370,6 +401,7 @@ export function buildSeasideTown(collision: CollisionWorld): SeasideTown {
     b.place(blockAt(l.x, l.z), l.x, Y, l.z, l.face < 0 ? -Math.PI / 2 : Math.PI / 2);
     solid(l.x, l.z, l.d, l.w);
     if (l.kind === 'hotel') glowAt.push(l.x + l.face * (l.d / 2 + 2.6), Y + 2.9, l.z);
+    yield;
   }
 
   // ── ulice ──
@@ -447,6 +479,7 @@ export function buildSeasideTown(collision: CollisionWorld): SeasideTown {
     const wood = treeKit().cluster(items);
     woods.push(wood);
     group.add(wood.group);
+    yield;
   }
   instanced(lampPost(), lamps, plain);
   instanced(new THREE.CylinderGeometry(0.2, 0.13, 0.42, 8).translate(0, 4.04, 0), lamps, lampMat);
@@ -461,10 +494,14 @@ export function buildSeasideTown(collision: CollisionWorld): SeasideTown {
   for (const [x, z] of cars) solid(x, z, 1.7, 3.3);
 
   spa(new Local(5), blockAt, solid);
+  yield;
   bandshell(new Local(6), blockAt, solid);
+  yield;
   market(new Local(7), blockAt, solid, collision);
+  yield;
   const fair = funfair(new Local(8), blockAt, solid, plain, lampMat, group, glowAt);
   port(new Local(9), blockAt, solid);
+  yield;
 
   // ── scalone kwartały ──
   atlas ??= { canvas: document.createElement('canvas'), slots: new Map() };
@@ -507,6 +544,7 @@ export function buildSeasideTown(collision: CollisionWorld): SeasideTown {
       m.castShadow = shadow;
       m.receiveShadow = mat === std;
       group.add(m);
+      yield;
     }
   }
 
@@ -536,24 +574,21 @@ export function buildSeasideTown(collision: CollisionWorld): SeasideTown {
   group.add(glow);
 
   const lampDay = new THREE.Color(0x8f8a7a), lampNight = new THREE.Color(0xffd590);
-  return {
-    group,
-    update(t, night, px, pz) {
-      // za mgłą i tak nic nie widać: z dala od brzegu miasteczko nie kosztuje nic
-      group.visible = Math.hypot(px + 10400, pz - 2400) < 4200;
-      if (!group.visible) return;
-      lampMat.color.copy(lampDay).lerp(lampNight, night);
-      glassMat.emissiveIntensity = night * 0.85;
-      glowMat.opacity = night * 0.85;
-      poolMat.opacity = night * 0.42;
-      glow.visible = pools.visible = night > 0.02;
-      fair(t);
-      for (const w of woods) w.update(px, pz);
-      for (const m of details) {
-        const c = m.geometry.boundingSphere!;
-        m.visible = Math.hypot(c.center.x - px, c.center.z - pz) < c.radius + 170;
-      }
-    },
+  return (t, night, px, pz) => {
+    // za mgłą i tak nic nie widać: z dala od brzegu miasteczko nie kosztuje nic
+    group.visible = Math.hypot(px + 10400, pz - 2400) < 4200;
+    if (!group.visible) return;
+    lampMat.color.copy(lampDay).lerp(lampNight, night);
+    glassMat.emissiveIntensity = night * 0.85;
+    glowMat.opacity = night * 0.85;
+    poolMat.opacity = night * 0.42;
+    glow.visible = pools.visible = night > 0.02;
+    fair(t);
+    for (const w of woods) w.update(px, pz);
+    for (const m of details) {
+      const c = m.geometry.boundingSphere!;
+      m.visible = Math.hypot(c.center.x - px, c.center.z - pz) < c.radius + 170;
+    }
   };
 }
 

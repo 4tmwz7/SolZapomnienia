@@ -2334,6 +2334,14 @@ const OUTER_GROUND: Partial<Record<RegionId, { a: number; b: number; patch: numb
 };
 const OUTER_IDS = Object.keys(OUTER_GROUND) as RegionId[];
 
+/** `setHex` z pamięcią: przeliczanie sRGB przy każdym z 700 tys. wierzchołków dna doliny trwało pół sekundy. */
+const hexCache = new Map<number, THREE.Color>();
+function hexed(out: THREE.Color, hex: number): THREE.Color {
+  let c = hexCache.get(hex);
+  if (!c) hexCache.set(hex, (c = new THREE.Color(hex)));
+  return out.copy(c);
+}
+
 function terrainVertexColor(s: TerrainSample, x: number, z: number, slope: number, out: THREE.Color): void {
   const n1 = noise2(x * 0.045, z * 0.045, 3);
   const n2 = noise2(x * 0.13 + 7.1, z * 0.13 - 3.4, 5);
@@ -2353,24 +2361,24 @@ function terrainVertexColor(s: TerrainSample, x: number, z: number, slope: numbe
 
   // dzicz — podmokłe łąki i rozlewisko
   if (s.wildWeight > 0.001) {
-    _tcA.setHex(0x5d5a48).lerp(_tcB.setHex(0x4d4a3e), n1);
-    _tcA.lerp(_tcB.setHex(0x70694f), smoothstep(0.6, 0.86, n2) * 0.4);
+    hexed(_tcA, 0x5d5a48).lerp(hexed(_tcB, 0x4d4a3e), n1);
+    _tcA.lerp(hexed(_tcB, 0x70694f), smoothstep(0.6, 0.86, n2) * 0.4);
     acc(_tcA, s.wildWeight);
   }
 
   const wStary = inf.stary_przyplaw ?? 0;
   if (wStary > 0.001) {
-    _tcA.setHex(0x5b5f47).lerp(_tcB.setHex(0x8a7f5c), n1);
-    _tcA.lerp(_tcB.setHex(0x55493b), smoothstep(0.6, 0.88, n2) * 0.55);
+    hexed(_tcA, 0x5b5f47).lerp(hexed(_tcB, 0x8a7f5c), n1);
+    _tcA.lerp(hexed(_tcB, 0x55493b), smoothstep(0.6, 0.88, n2) * 0.55);
     acc(_tcA, wStary);
   }
 
   const wNB = inf.nowy_brzeg ?? 0;
   if (wNB > 0.001) {
-    _tcA.setHex(0x5b5f47).lerp(_tcB.setHex(0x7b755f), n1);
+    hexed(_tcA, 0x5b5f47).lerp(hexed(_tcB, 0x7b755f), n1);
     const dCity = Math.hypot(x - 262, z + 248);
     if (dCity < 60) {
-      _tcC.setHex(0x757061).lerp(_tcB.setHex(0x8b8779), n2);
+      hexed(_tcC, 0x757061).lerp(hexed(_tcB, 0x8b8779), n2);
       _tcA.lerp(_tcC, (1 - smoothstep(47, 60, dCity)) * 0.92);
     }
     acc(_tcA, wNB);
@@ -2379,50 +2387,50 @@ function terrainVertexColor(s: TerrainSample, x: number, z: number, slope: numbe
   const wArch = inf.archipelag_kapliczek ?? 0;
   if (wArch > 0.001) {
     if (h > 2.85) {
-      _tcA.setHex(0x9d9683).lerp(_tcB.setHex(0x817b6e), n2);
-      _tcA.lerp(_tcB.setHex(0x566049), smoothstep(0.45, 0.8, n1) * 0.55);
-      _tcA.lerp(_tcB.setHex(0xc7c0ac), smoothstep(0.7, 0.9, n2) * 0.25);
+      hexed(_tcA, 0x9d9683).lerp(hexed(_tcB, 0x817b6e), n2);
+      _tcA.lerp(hexed(_tcB, 0x566049), smoothstep(0.45, 0.8, n1) * 0.55);
+      _tcA.lerp(hexed(_tcB, 0xc7c0ac), smoothstep(0.7, 0.9, n2) * 0.25);
     } else {
-      _tcA.setHex(0x5a5245).lerp(_tcB.setHex(0x463f35), n2);
+      hexed(_tcA, 0x5a5245).lerp(hexed(_tcB, 0x463f35), n2);
     }
     acc(_tcA, wArch);
   }
 
   const wPrison = inf.wiezienie_solne ?? 0;
   if (wPrison > 0.001) {
-    _tcA.setHex(0x6f6e69).lerp(_tcB.setHex(0x8b897f), n1);
-    _tcA.lerp(_tcB.setHex(0x4f4d48), smoothstep(0.55, 0.85, n2) * 0.5);
+    hexed(_tcA, 0x6f6e69).lerp(hexed(_tcB, 0x8b897f), n1);
+    _tcA.lerp(hexed(_tcB, 0x4f4d48), smoothstep(0.55, 0.85, n2) * 0.5);
     acc(_tcA, wPrison);
   }
 
   const wStation = inf.zatopiona_stacja ?? 0;
   if (wStation > 0.001) {
-    _tcA.setHex(0x5a5245).lerp(_tcB.setHex(0x463f35), n1);
-    _tcA.lerp(_tcB.setHex(0x6c5c49), smoothstep(0.5, 0.85, n2) * 0.45);
+    hexed(_tcA, 0x5a5245).lerp(hexed(_tcB, 0x463f35), n1);
+    _tcA.lerp(hexed(_tcB, 0x6c5c49), smoothstep(0.5, 0.85, n2) * 0.45);
     acc(_tcA, wStation);
   }
 
   const wSalt = inf.solne_wyrobiska ?? 0;
   if (wSalt > 0.001) {
-    _tcA.setHex(0x7d8067).lerp(_tcB.setHex(0xcfc9b7), smoothstep(0.66, 0.9, s.baseHeight + (n1 - 0.5) * 0.28));
-    _tcA.lerp(_tcB.setHex(0x6c6455), smoothstep(0.62, 0.86, n2) * 0.35);
+    hexed(_tcA, 0x7d8067).lerp(hexed(_tcB, 0xcfc9b7), smoothstep(0.66, 0.9, s.baseHeight + (n1 - 0.5) * 0.28));
+    _tcA.lerp(hexed(_tcB, 0x6c6455), smoothstep(0.62, 0.86, n2) * 0.35);
     acc(_tcA, wSalt);
   }
 
   const wCment = inf.cmentarzysko_barek ?? 0;
   if (wCment > 0.001) {
-    _tcA.setHex(0x7a7464).lerp(_tcB.setHex(0x524b3f), smoothstep(0.4, 0.85, n1));
-    if (s.baseHeight > 2.6) _tcA.lerp(_tcB.setHex(0x8d8776), 0.6);
-    else _tcA.lerp(_tcB.setHex(0x463f35), smoothstep(0.55, 0.85, n2) * 0.4);
+    hexed(_tcA, 0x7a7464).lerp(hexed(_tcB, 0x524b3f), smoothstep(0.4, 0.85, n1));
+    if (s.baseHeight > 2.6) _tcA.lerp(hexed(_tcB, 0x8d8776), 0.6);
+    else _tcA.lerp(hexed(_tcB, 0x463f35), smoothstep(0.55, 0.85, n2) * 0.4);
     acc(_tcA, wCment);
   }
 
   const wDno = inf.dno_rzeki ?? 0;
   if (wDno > 0.001) {
-    _tcA.setHex(0x463f35).lerp(_tcB.setHex(0x5a5245), n1);
-    _tcA.lerp(_tcB.setHex(0xbfb9a6), smoothstep(0.58, 0.84, n2 + (s.baseHeight + 1.2) * 0.35) * 0.6);
+    hexed(_tcA, 0x463f35).lerp(hexed(_tcB, 0x5a5245), n1);
+    _tcA.lerp(hexed(_tcB, 0xbfb9a6), smoothstep(0.58, 0.84, n2 + (s.baseHeight + 1.2) * 0.35) * 0.6);
     const md = Math.hypot(x - MONOLITH_POS.x, z - MONOLITH_POS.z);
-    _tcA.lerp(_tcB.setHex(0x6f8f5f), (1 - smoothstep(5, 30, md)) * 0.32);
+    _tcA.lerp(hexed(_tcB, 0x6f8f5f), (1 - smoothstep(5, 30, md)) * 0.32);
     acc(_tcA, wDno);
   }
 
@@ -2438,29 +2446,29 @@ function terrainVertexColor(s: TerrainSample, x: number, z: number, slope: numbe
   out.multiplyScalar(1 / Math.max(wsum, 1e-4));
 
   // strome zbocza → goły kamień
-  out.lerp(_tcA.setHex(0x817b6e), smoothstep(0.55, 1.2, slope) * (0.5 + 0.3 * n2));
+  out.lerp(hexed(_tcA, 0x817b6e), smoothstep(0.55, 1.2, slope) * (0.5 + 0.3 * n2));
 
   // szlaki, drogi, nasypy, groble, kładki
   if (s.roadBlend > 0.01) {
-    _tcA.setHex(0x5c5a55).lerp(_tcB.setHex(0x6b6860), n2);
+    hexed(_tcA, 0x5c5a55).lerp(hexed(_tcB, 0x6b6860), n2);
     out.lerp(_tcA, smoothstep(0.12, 0.88, s.roadBlend) * 0.92);
-    out.lerp(_tcB.setHex(0x9a8f78), smoothstep(0.03, 0.32, s.roadBlend) * (1 - smoothstep(0.32, 0.7, s.roadBlend)) * 0.35);
+    out.lerp(hexed(_tcB, 0x9a8f78), smoothstep(0.03, 0.32, s.roadBlend) * (1 - smoothstep(0.32, 0.7, s.roadBlend)) * 0.35);
   }
   if (s.railBlend > 0.01) {
-    _tcA.setHex(0x6a5b49).lerp(_tcB.setHex(0x7a5c44), n2);
+    hexed(_tcA, 0x6a5b49).lerp(hexed(_tcB, 0x7a5c44), n2);
     out.lerp(_tcA, smoothstep(0.15, 0.85, s.railBlend) * 0.9);
   }
   if (s.trailBlend > 0.01) {
-    _tcA.setHex(0x7c6f58).lerp(_tcB.setHex(0x6e634f), n2);
+    hexed(_tcA, 0x7c6f58).lerp(hexed(_tcB, 0x6e634f), n2);
     out.lerp(_tcA, smoothstep(0.15, 0.85, s.trailBlend) * 0.85);
   }
   const bog = 1 - smoothstep(0.1, 0.5, inf.las_utopionych ?? 0); // w lesie kładka stoi na palach, bez kamiennego nasypu
   if (s.causewayBlend * bog > 0.01) {
-    _tcA.setHex(0x8d887a).lerp(_tcB.setHex(0x9d9785), n2);
+    hexed(_tcA, 0x8d887a).lerp(hexed(_tcB, 0x9d9785), n2);
     out.lerp(_tcA, smoothstep(0.12, 0.78, s.causewayBlend * bog) * 0.86);
   }
   if (s.dykeBlend > 0.01) {
-    _tcA.setHex(0x6b675a).lerp(_tcB.setHex(0x7c7668), n2);
+    hexed(_tcA, 0x6b675a).lerp(hexed(_tcB, 0x7c7668), n2);
     out.lerp(_tcA, smoothstep(0.12, 0.78, s.dykeBlend) * 0.82);
   }
 
@@ -2487,16 +2495,16 @@ function terrainVertexColor(s: TerrainSample, x: number, z: number, slope: numbe
 
   // korona Zapory 47: płyty betonu
   const crest = damCrest(s, h);
-  if (crest > 0) out.lerp(_tcA.setHex(0x8b887d).lerp(_tcB.setHex(0x716e65), n2), crest * 0.85);
+  if (crest > 0) out.lerp(hexed(_tcA, 0x8b887d).lerp(hexed(_tcB, 0x716e65), n2), crest * 0.85);
 
   // góry na skraju świata: goła, zimna skała od ~14 m w górę
   const alp = smoothstep(13, 34, h);
-  if (alp > 0) out.lerp(_tcA.setHex(0x5d625f).lerp(_tcB.setHex(0x84857c), n1 * 0.7 + n2 * 0.3), alp * 0.85);
+  if (alp > 0) out.lerp(hexed(_tcA, 0x5d625f).lerp(hexed(_tcB, 0x84857c), n1 * 0.7 + n2 * 0.3), alp * 0.85);
 
   // wilgotne strefy zalewowe (ślady wysokiej / średniej / niskiej wody)
   for (const wl of [4.8, 2.3, 0.2]) {
     const band = 1 - smoothstep(0, 0.55, Math.abs(h - wl) + (n2 - 0.5) * 0.3);
-    out.lerp(_tcA.setHex(0x2c2b26), band * 0.42 * (1 - (inf.solna_pustynia ?? 0) * 0.9)); // na pustyni sól nie ciemnieje
+    out.lerp(hexed(_tcA, 0x2c2b26), band * 0.42 * (1 - (inf.solna_pustynia ?? 0) * 0.9)); // na pustyni sól nie ciemnieje
   }
 
   // drobne zróżnicowanie jasności
@@ -10509,7 +10517,11 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
 
     // nic nie zarasta drzwi: ani nowe nasadzenia, ani wcześniejsze regionów
     const atDoor = (m: THREE.Matrix4): boolean => doorways.some((d) => Math.hypot(d.x - m.elements[12], d.z - m.elements[14]) < DOOR_CLEAR);
-    const inYard = (m: THREE.Matrix4): boolean => yards.some((q) => Math.hypot(q[0] - m.elements[12], q[1] - m.elements[14]) < q[2]);
+    const inYard = (m: THREE.Matrix4): boolean => {
+      const x = m.elements[12], z = m.elements[14];
+      for (const q of yards) if ((q[0] - x) * (q[0] - x) + (q[1] - z) * (q[1] - z) < q[2] * q[2]) return true;
+      return false;
+    };
     const prune = (list: InstanceList, drop: (m: THREE.Matrix4) => boolean): void => {
       const keep = list.matrices.map((m) => !drop(m));
       list.matrices = list.matrices.filter((_, i) => keep[i]);
