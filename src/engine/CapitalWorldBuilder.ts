@@ -645,6 +645,148 @@ const roofPart = (w: number, h: number, d: number, y: number, hex: number): THRE
 
 interface Prefab { geo: THREE.BufferGeometry; w: number; d: number; h: number }
 
+/** Okno wiejskie: rama, dwie szyby, szprosy i parapet; ściana patrzy na +z (ry obraca wokół środka domu). */
+function cottageWindow(x: number, y: number, z: number, w: number, h: number, ry = 0, frame = 0xf4f0e4, shutters = 0): THREE.BufferGeometry[] {
+  const parts = [
+    solidPart(w + 0.24, h + 0.24, 0.08, x, y - 0.12, z, frame),
+    solidPart(w, h, 0.1, x, y, z + 0.01, 0x26323a),
+    solidPart(0.07, h, 0.13, x, y, z + 0.01, frame),
+    solidPart(w, 0.06, 0.13, x, y + h * 0.62, z + 0.01, frame),
+    solidPart(w + 0.4, 0.08, 0.26, x, y - 0.2, z + 0.06, 0xd8d0bd),
+  ];
+  if (shutters) for (const s of [-1, 1]) parts.push(solidPart(w * 0.46, h + 0.16, 0.07, x + s * (w * 0.75 + 0.14), y - 0.08, z + 0.02, shutters));
+  return parts.map((g) => g.rotateY(ry));
+}
+
+/** Dach dwuspadowy z grubością, okapem, wiatrownicami i kalenicą; `rows` łamie połać na pasy dachówki. */
+function tiledRoof(w: number, h: number, d: number, y: number, hex: number, rows = 7): THREE.BufferGeometry[] {
+  const parts: THREE.BufferGeometry[] = [];
+  const run = d / 2, slope = Math.atan2(h, run), len = Math.hypot(run, h);
+  const c = new THREE.Color();
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < rows; i++) {
+      const t = (i + 0.5) / rows;
+      c.setHex(hex).multiplyScalar(0.86 + ((i * 7) % 5) * 0.055);
+      parts.push(flatUv(paint(new THREE.BoxGeometry(w, 0.1, len / rows + 0.1).rotateX(s * (slope + 0.035)).translate(0, y + h * t + 0.06, s * run * (1 - t)), c.getHex())));
+    }
+    for (const e of [-1, 1]) parts.push(flatUv(paint(new THREE.BoxGeometry(0.1, 0.24, len + 0.1).rotateX(s * slope).translate(e * (w / 2 + 0.02), y + h / 2, s * run / 2), 0xe9e2d0)));
+  }
+  parts.push(solidPart(w + 0.1, 0.16, 0.34, 0, y + h + 0.04, 0, new THREE.Color(hex).multiplyScalar(0.7).getHex()));
+  return parts;
+}
+
+/** Trójkątny szczyt pod dachem. */
+const gableEnd = (w: number, h: number, d: number, y: number, hex: number): THREE.BufferGeometry => flatUv(paint(gable().scale(w, h, d).translate(0, y, 0), hex));
+
+function cottage(): THREE.BufferGeometry {
+  const W = 10.4, D = 7, H = 2.7, y0 = 0.45;
+  const parts = [solidPart(W + 0.3, y0, D + 0.3, 0, 0, 0, 0x77706a)];
+  // bale na zrąb: ciemne drewno i jasna polepa w szparach
+  const logs = 9;
+  for (let i = 0; i < logs; i++) {
+    const y = y0 + (i * H) / logs;
+    parts.push(solidPart(W, H / logs - 0.05, D, 0, y, 0, i % 3 === 1 ? 0xc9a477 : i % 3 === 2 ? 0xb58f63 : 0xbf9a6d));
+    parts.push(solidPart(W - 0.08, 0.06, D - 0.08, 0, y + H / logs - 0.055, 0, 0xf6f1e4));
+    // ostatki bali na węgłach
+    if (i % 2 === 0) for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(solidPart(0.5, H / logs - 0.07, 0.22, sx * (W / 2 + 0.12), y, sz * (D / 2 - 0.2), 0xa9845a));
+    else for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(solidPart(0.22, H / logs - 0.07, 0.5, sx * (W / 2 - 0.2), y, sz * (D / 2 + 0.12), 0xa9845a));
+  }
+  const top = y0 + H;
+  parts.push(gableEnd(W, 3.3, D, top, 0xa07a50), ...tiledRoof(W + 1.3, 3.5, D + 1.5, top - 0.15, 0x7c3f30));
+  // deski szczytu
+  for (const sx of [-1, 1]) for (let k = -2; k <= 2; k++) parts.push(solidPart(0.06, 3.1 - Math.abs(k) * 1.05, 0.09, sx * (W / 2 + 0.03), top, k * 1.05, 0x7a5a3a));
+  for (const x of [-3.6, -1.5, 3.9]) parts.push(...cottageWindow(x, 1.35, D / 2 + 0.03, 0.95, 1.15, 0, 0xf4f0e4, 0x3f6e78));
+  for (const x of [-3, 0, 3]) parts.push(...cottageWindow(x, 1.35, D / 2 + 0.03, 0.95, 1.15, Math.PI));
+  for (const ry of [Math.PI / 2, -Math.PI / 2]) {
+    parts.push(...cottageWindow(-1.5, 1.35, W / 2 + 0.03, 0.95, 1.15, ry), ...cottageWindow(1.5, 1.35, W / 2 + 0.03, 0.95, 1.15, ry), ...cottageWindow(0, 3.75, W / 2 + 0.05, 0.7, 0.8, ry));
+  }
+  // ganek: schodki, słupki, daszek, drzwi
+  const gx = 1.35;
+  parts.push(solidPart(2.4, y0, 1.7, gx, 0, D / 2 + 0.85, 0x8a8278), solidPart(1.4, y0 * 0.5, 0.5, gx, 0, D / 2 + 1.95, 0x8a8278));
+  for (const s of [-1, 1]) {
+    parts.push(solidPart(0.13, 2.2, 0.13, gx + s * 1.05, y0, D / 2 + 1.5, 0xf0ead8), solidPart(0.07, 0.8, 1.4, gx + s * 1.05, y0 + 0.1, D / 2 + 0.8, 0xf0ead8));
+  }
+  parts.push(...tiledRoof(1.9, 0.75, 2.9, 0, 0x7c3f30, 3).map((g) => g.rotateY(Math.PI / 2).translate(gx, y0 + 2.2, D / 2 + 0.85)));
+  parts.push(solidPart(1.15, 2.15, 0.08, gx, y0, D / 2 + 0.02, 0xf0ead8), solidPart(0.95, 2.02, 0.12, gx, y0, D / 2 + 0.03, 0x35555c), solidPart(0.5, 0.55, 0.14, gx, y0 + 1.3, D / 2 + 0.03, 0x26323a));
+  // komin z czapą, rynna, ława pod oknem
+  parts.push(solidPart(0.75, 2.1, 0.75, -1.6, top + 2.1, 0.4, 0x8d4b3a), solidPart(0.95, 0.14, 0.95, -1.6, top + 4.2, 0.4, 0xb9b2a4));
+  for (const s of [-1, 1]) parts.push(flatUv(paint(new THREE.CylinderGeometry(0.07, 0.07, W + 1.2, 6).rotateZ(Math.PI / 2).translate(0, top - 0.02, s * (D / 2 + 0.82)), 0x9a9d98)));
+  parts.push(solidPart(1.8, 0.07, 0.36, -2.6, 0.5, D / 2 + 0.5, 0x8a6a44));
+  for (const x of [-3.3, -1.9]) parts.push(solidPart(0.08, 0.5, 0.3, x, 0, D / 2 + 0.5, 0x6b5138));
+  return merged(parts);
+}
+
+function cubeHouse(): THREE.BufferGeometry {
+  const W = 9.4, D = 9, base = 0.9, H = 5.6;
+  const parts = [solidPart(W + 0.16, base, D + 0.16, 0, 0, 0, 0x6d675f), solidPart(W, H, D, 0, base, 0, 0xffffff)];
+  // lastryko i szkło: pionowe pasy tłuczonych talerzyków na narożach
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(solidPart(0.7, H, 0.7, sx * (W / 2 - 0.3), base, sz * (D / 2 - 0.3), 0xc9c4b4));
+  parts.push(solidPart(W + 0.7, 0.32, D + 0.7, 0, base + H, 0, 0xd9d4c6), solidPart(W + 0.3, 0.2, D + 0.3, 0, base + H + 0.32, 0, 0x4a4743));
+  parts.push(solidPart(W + 0.06, 0.16, D + 0.06, 0, base + 2.75, 0, 0xc9c4b4));
+  for (const floor of [0, 1]) {
+    const y = base + 0.95 + floor * 2.8;
+    parts.push(...cottageWindow(-2.4, y, D / 2 + 0.03, 1.9, 1.35));
+    if (floor === 0) parts.push(...cottageWindow(3.3, y, D / 2 + 0.03, 0.9, 1.35));
+    for (const x of [-2.8, 0, 2.8]) parts.push(...cottageWindow(x, y, D / 2 + 0.03, 1.3, 1.35, Math.PI));
+    for (const ry of [Math.PI / 2, -Math.PI / 2]) for (const x of [-2.2, 2.2]) parts.push(...cottageWindow(x, y, W / 2 + 0.03, 1.4, 1.35, ry));
+  }
+  // balkon i drzwi balkonowe
+  parts.push(solidPart(3.8, 0.18, 1.35, 2.2, base + 2.8, D / 2 + 0.65, 0xb9b4a8), solidPart(0.95, 2.1, 0.12, 2.2, base + 2.98, D / 2 + 0.03, 0x26323a));
+  for (let k = 0; k <= 12; k++) parts.push(solidPart(0.035, 0.85, 0.035, 0.4 + k * 0.3, base + 2.98, D / 2 + 1.28, 0x3c5a48));
+  parts.push(solidPart(3.8, 0.07, 0.09, 2.2, base + 3.83, D / 2 + 1.28, 0x3c5a48));
+  // schody i drzwi wejściowe
+  for (let k = 0; k < 4; k++) parts.push(solidPart(1.7, base - k * 0.22, 0.36, 1.2, 0, D / 2 + 0.75 + k * 0.34, 0x9a948a));
+  parts.push(solidPart(1.1, 2.1, 0.12, 1.2, base, D / 2 + 0.03, 0x6e4a2c), solidPart(0.55, 1.2, 0.14, 1.2, base + 0.6, D / 2 + 0.03, 0xb39a6a));
+  parts.push(solidPart(0.7, 1.5, 0.7, -1.8, base + H, -1.4, 0x8d4b3a), solidPart(0.9, 0.12, 0.9, -1.8, base + H + 1.5, -1.4, 0xb9b2a4));
+  // antena telewizyjna
+  parts.push(solidPart(0.05, 2.6, 0.05, 2.6, base + H, -2.4, 0x9a9d98));
+  for (let k = 0; k < 4; k++) parts.push(solidPart(1.1 - k * 0.16, 0.03, 0.03, 2.6, base + H + 1.7 + k * 0.24, -2.4, 0x9a9d98));
+  return merged(parts);
+}
+
+function barn(): THREE.BufferGeometry {
+  const W = 13, D = 7.6, H = 3.9;
+  const parts = [solidPart(W + 0.2, 0.5, D + 0.2, 0, 0, 0, 0x6f6a62), solidPart(W, H - 0.4, D, 0, 0.4, 0, 0x5f4a36)];
+  // pionowe deski w różnych odcieniach, ze szparami
+  for (const sz of [-1, 1]) {
+    for (let k = 0; k < 32; k++) {
+      const x = -W / 2 + 0.2 + k * 0.406;
+      if (sz > 0 && Math.abs(x) < 1.9) continue;
+      parts.push(solidPart(0.36, H - 0.45, 0.08, x, 0.45, sz * (D / 2 + 0.02), [0x7b6248, 0x6d563f, 0x84694c, 0x73604c][(k * 5) % 4]));
+    }
+  }
+  for (const sx of [-1, 1]) for (let k = 0; k < 18; k++) parts.push(solidPart(0.08, H - 0.45, 0.36, sx * (W / 2 + 0.02), 0.45, -D / 2 + 0.24 + k * 0.42, [0x73604c, 0x7b6248, 0x6d563f][k % 3]));
+  parts.push(gableEnd(W, 3.4, D, H, 0x66503a), ...tiledRoof(W + 1, 3.6, D + 1.2, H - 0.12, 0x6b6a62, 8));
+  // wrota: jedno skrzydło uchylone, w środku ciemno
+  parts.push(solidPart(3.6, 3.3, 0.1, 0, 0.3, D / 2 + 0.03, 0x15120f));
+  parts.push(solidPart(1.75, 3.2, 0.1, -0.92, 0.35, D / 2 + 0.1, 0x7d5a3c), solidPart(2.2, 0.16, 0.06, -0.92, 1.6, D / 2 + 0.17, 0x5a4029).rotateY(0));
+  parts.push(solidPart(0.1, 3.2, 1.7, 1.86, 0.35, D / 2 + 0.95, 0x86623f));
+  parts.push(solidPart(0.3, 0.3, D * 0.9, 0, H + 1.7, 0, 0x4a3a2a));
+  return merged(parts);
+}
+
+/** Płot sztachetowy: przęsło 3 m, oś wzdłuż X. */
+function picketFence(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < 15; k++) {
+    parts.push(solidPart(0.11, 0.98 + ((k * 7) % 3) * 0.03, 0.03, -1.4 + k * 0.2, 0.08, 0.05, 0xffffff));
+    parts.push(paint(new THREE.ConeGeometry(0.078, 0.12, 4).rotateY(Math.PI / 4).scale(1, 1, 0.3).translate(-1.4 + k * 0.2, 1.13 + ((k * 7) % 3) * 0.03, 0.05), 0xffffff));
+  }
+  for (const y of [0.3, 0.8]) parts.push(solidPart(3, 0.08, 0.05, 0, y, 0, 0xd8d2c4));
+  parts.push(solidPart(0.12, 1.15, 0.12, -1.5, 0, 0, 0xcfc8b8));
+  return merged(parts);
+}
+
+/** Studnia z daszkiem, wałem i wiadrem. */
+function wellGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [paint(new THREE.CylinderGeometry(1, 1.08, 0.95, 14, 1, true).translate(0, 0.47, 0), 0x9a9488), paint(new THREE.CylinderGeometry(0.98, 0.98, 0.06, 14).translate(0, 0.6, 0), 0x14181a), paint(new THREE.TorusGeometry(1, 0.1, 6, 16).rotateX(Math.PI / 2).translate(0, 0.96, 0), 0x857f74)];
+  for (const s of [-1, 1]) parts.push(solidPart(0.14, 2.3, 0.14, s * 1.05, 0, 0, 0x6b4a30));
+  parts.push(paint(new THREE.CylinderGeometry(0.11, 0.11, 2.1, 8).rotateZ(Math.PI / 2).translate(0, 1.75, 0), 0x7d5a3c), solidPart(0.05, 0.45, 0.05, 1.25, 1.5, 0, 0x34383a), solidPart(0.3, 0.05, 0.05, 1.4, 1.5, 0, 0x34383a));
+  parts.push(solidPart(0.03, 0.55, 0.03, 0, 1.2, 0, 0x9a8f78), paint(new THREE.CylinderGeometry(0.17, 0.13, 0.3, 10).translate(0, 1.05, 0), 0x8f9698));
+  parts.push(...tiledRoof(2.7, 0.75, 1.9, 2.25, 0x7c3f30, 3));
+  return merged(parts);
+}
+
 function buildingPrefabs(): Record<string, Prefab> {
   const roof = 0x55504a;
   const tenement = (w: number, floors: number, d: number, roofHex: number): Prefab => {
@@ -667,6 +809,11 @@ function buildingPrefabs(): Record<string, Prefab> {
       geo: merged([walls(10, 3, 8), solidPart(10.3, 0.4, 8.3, 0, 0, 0, 0x6f6a62), roofPart(11, 3, 9, 3, 0x8a4a38), solidPart(1.3, 2.2, 0.2, 2.6, 0, 4.05, 0x3f4a3a), solidPart(0.7, 2, 0.7, -2.6, 4, 0, 0x7a4a38)]),
       w: 10, d: 8, h: 6.4,
     },
+    // drewniana chata: podmurówka, białe pasy między balami, ganek na słupkach, wysoki dach z naczółkiem
+    chata: { geo: cottage(), w: 11, d: 8, h: 7.6 },
+    // „kostka” z lat 70.: dwie kondygnacje, płaski dach, balkon, garaż w przyziemiu
+    kostka: { geo: cubeHouse(), w: 10, d: 10, h: 7.6 },
+    stodola: { geo: barn(), w: 14, d: 8.5, h: 8 },
     pav: {
       geo: merged([solidPart(24, 4.4, 12, 0, 0, 0, 0xe4dfd2), solidPart(21, 2.4, 0.2, -0.5, 0.4, 6.05, 0x22303a), solidPart(25, 0.35, 14, 0, 3.2, 0.9, 0x9c3b2e), solidPart(24.4, 0.5, 12.4, 0, 4.4, 0, roof)]),
       w: 24, d: 12, h: 4.9,
@@ -788,7 +935,7 @@ function windowTextures(): { map: THREE.CanvasTexture; glow: THREE.CanvasTexture
 interface Kind { geo: THREE.BufferGeometry; mat: THREE.Material; cast: boolean; near?: boolean }
 
 /** Drobnica, której z dalszego pierścienia chunków i tak nie widać. */
-const DETAIL_KINDS = new Set(['deco', 'crystal', 'bush']);
+const DETAIL_KINDS = new Set(['deco', 'crystal', 'bush', 'plot']);
 
 function makeAssets() {
   const textures: THREE.Texture[] = [];
@@ -865,6 +1012,8 @@ function makeAssets() {
     birch: { geo: trees.birch, mat: tinted, cast: true, near: true },
     oak: { geo: trees.oak, mat: tinted, cast: true, near: true },
     bush: { geo: trees.bush, mat: tinted, cast: false },
+    plot: { geo: unit(picketFence()), mat: tinted, cast: false },
+    studnia: { geo: unit(wellGeometry()), mat: tinted, cast: true },
     car: { geo: carGeometry(CAR_SHAPES.mercedes_w123.body, CAR_SHAPES.mercedes_w123.glass, 1.68, 0xffffff, 1.4), mat: carPaint, cast: true },
   };
   for (const [name, p] of Object.entries(prefabs)) kinds[name] = { geo: p.geo, mat: facade, cast: true };
@@ -1898,31 +2047,105 @@ class ChunkBuilder {
   }
 
   private village(name: string, x: number, z: number): void {
-    const y = rawHeight(x, z);
     const h = (px: number, pz: number): number => rawHeight(px, pz);
+    const y = h(x, z);
     this.surf.ribbon(x - 130, z, x + 130, z, 3.2, 0x8a775a, 0.2, h);
+    const walls = [0xf3ead2, 0xe6d3b0, 0xdfe5dc, 0xf0dcc8, 0xd9dde2, 0xe9e0b8];
     for (let i = -4; i <= 4; i++) {
       if (i === 0) continue;
       for (const s of [-1, 1]) {
         const px = x + i * 24 + (this.rnd() - 0.5) * 5;
-        const pz = z + s * (16 + this.rnd() * 6);
-        this.put('house', px, h(px, pz), pz, 1, 1, 1, PASTELS[Math.floor(this.rnd() * PASTELS.length)], s > 0 ? Math.PI : 0);
-        this.solid(px, pz, 10, 8);
-        this.box(px, y, z + s * 6, 14, 0.9, 0.12, 0x8a7455);
-        if (this.rnd() < 0.6) this.tree('oak', px + 10, h(px + 10, pz + s * 9), pz + s * 9, 0.7);
+        const pz = z + s * (17 + this.rnd() * 5);
+        const front = s > 0 ? Math.PI : 0;
+        const roll = this.rnd();
+        const brick = roll < 0.34;
+        // drewno zostaje w swoim kolorze, tynk „kostki” bierze jeden z pasteli
+        const tone = 0.88 + this.rnd() * 0.14;
+        const color = brick ? walls[Math.floor(this.rnd() * walls.length)] : new THREE.Color(tone, tone * (0.95 + this.rnd() * 0.05), tone * 0.95).getHex();
+        this.put(brick ? 'kostka' : 'chata', px, h(px, pz), pz, 1, 1, 1, color, front);
+        this.solid(px, pz, brick ? 9.6 : 10.8, brick ? 9.2 : 7.4);
+        this.yard(x, z, i, s, px, pz, h);
       }
     }
     // kapliczka, studnia, tablica
     this.box(x, y, z - 30, 7, 5, 9, 0xe6e2d5);
+    for (const e of [-1, 1]) {
+      this.box(x + e * 3.55, y, z - 30, 0.25, 5, 9.3, 0xcfc8b6);
+      for (const dz of [-2.6, 0.4]) this.glow(x + e * 3.7, y + 1.7, z - 30 + dz, 0.06, 2, 0.9, 0xc99a5a);
+    }
     this.put('gable', x, y + 5, z - 30, 10, 2.8, 8, 0x8a4a38, Math.PI / 2);
     this.box(x, y + 5, z - 27, 2, 4, 2, 0xe6e2d5);
     this.put('cone', x, y + 9, z - 27, 2.8, 3, 2.8, 0x4d5a5e);
+    this.box(x, y + 12, z - 27, 0.08, 1.1, 0.08, 0xc9ab52);
+    this.box(x, y + 12.65, z - 27, 0.55, 0.08, 0.08, 0xc9ab52);
+    this.box(x, y, z - 25.42, 1.5, 2.6, 0.12, 0x5a3a26);
     this.solid(x, z - 30, 7, 9);
-    this.cyl(x, y, z + 14, 1.1, 1, 0x8f897c);
-    this.solid(x, z + 14, 2.2, 2.2);
+    this.put('studnia', x, h(x, z + 14), z + 14, 1, 1, 1, 0xffffff, 0.3);
+    this.solid(x, z + 14, 2.3, 2.3);
     this.sign([name.toUpperCase()], x - 126, y + 2.4, z + 6, 5, 1.1, -Math.PI / 2, '#f1efe4', '#17171a');
     this.box(x - 126, y, z + 6, 0.15, 2, 0.15, 0x9a9d98);
     for (let i = -3; i <= 3; i += 2) this.lamp(x + i * 30, z + 4.4, y, true);
+    // słupy i druty wzdłuż drogi
+    for (let i = -4; i <= 4; i++) {
+      const px = x + i * 30 + 12;
+      this.cyl(px, h(px, z - 5.2), z - 5.2, 0.13, 7, 0x6b5138);
+      this.box(px, h(px, z - 5.2) + 6.4, z - 5.2, 0.1, 0.12, 1.5, 0x5a4530);
+      this.solid(px, z - 5.2, 0.3, 0.3);
+    }
+  }
+
+  /** Obejście: sztachety z furtką, sad, warzywnik, drewutnia, a co drugie — stodoła w głębi. */
+  private yard(x: number, z: number, i: number, s: number, px: number, pz: number, h: (x: number, z: number) => number): void {
+    const cx = x + i * 24;
+    const paintHex = [0xe8e2d2, 0x5f7f5a, 0x8a6a44, 0xb9c4c6][Math.floor(this.rnd() * 4)];
+    const fence = (fx: number, fz: number, ry: number): void => this.put('plot', fx, h(fx, fz) - 0.04, fz, 1, 1, 1, paintHex, ry);
+    const line = z + s * 6.6;
+    // front z przerwą na furtkę, po bokach płot sięga za dom
+    for (let k = -3; k <= 3; k++) {
+      if (k === 0) continue;
+      fence(cx + k * 3.05, line, 0);
+      this.solid(cx + k * 3.05, line, 3, 0.2);
+    }
+    const back = z + s * 34;
+    if (i !== 4 && i !== -1) {
+      const side = cx + 12;
+      for (let k = 0; k < 9; k++) fence(side, line + s * (1.5 + k * 3.05), Math.PI / 2);
+      this.solid(side, (line + back) / 2, 0.2, Math.abs(back - line));
+    }
+    // sad za domem
+    for (let k = 0; k < 4; k++) {
+      const tx = cx - 8 + (k % 2) * 6 + this.rnd() * 2, tz = pz + s * (11 + Math.floor(k / 2) * 6 + this.rnd() * 2);
+      this.tree('oak', tx, h(tx, tz), tz, 0.42 + this.rnd() * 0.16);
+    }
+    // warzywnik: grządki kapusty i pomidorów przy palikach
+    const gx = cx + 6.5, gz = pz + s * 11.5;
+    for (let r = 0; r < 4; r++) {
+      const bz = gz + s * r * 1.35;
+      this.put('deco', gx, h(gx, bz) - 0.02, bz, 6.4, 0.16, 0.85, 0x4f3a28);
+      for (let k = 0; k < 9; k++) {
+        const vx = gx - 2.8 + k * 0.7;
+        const tall = r === 3;
+        this.put('bush', vx, h(vx, bz) + 0.05, bz, tall ? 0.26 : 0.3, tall ? 0.95 : 0.34, tall ? 0.26 : 0.3, [0xbfe08a, 0x9fd0a0, 0xd8f090, 0xa8c878][r], k);
+      }
+    }
+    if ((i + (s > 0 ? 1 : 0)) % 2 === 0) {
+      const bx = cx - 1, bz = pz + s * 26;
+      this.put('stodola', bx, h(bx, bz) - 0.1, bz, 1, 1, 1, 0xf4ece0, s > 0 ? Math.PI : 0);
+      this.solid(bx, bz, 13.2, 7.8);
+    } else {
+      // drewutnia i kurnik
+      const bx = cx + 8.8, bz = pz + s * 2;
+      this.box(bx, h(bx, bz), bz, 3, 2, 2.4, 0x7b6248);
+      this.put('gable', bx, h(bx, bz) + 2, bz, 3.5, 0.9, 3, 0x6b6a62);
+      this.solid(bx, bz, 3, 2.4);
+      for (let k = 0; k < 9; k++) this.put('cyl', bx - 1.9, h(bx, bz) + Math.floor(k / 3) * 0.3, bz - 0.5 + (k % 3) * 0.33, 0.3, 0.28, 0.3, 0xb08a5a);
+    }
+    // ścieżka od furtki do drzwi
+    const steps = Math.floor((Math.abs(pz - line) - 5) / 0.9);
+    for (let k = 0; k < steps; k++) {
+      const sz = line + s * (0.4 + k * 0.9), sx = cx + ((px - cx) * k) / Math.max(1, steps);
+      this.put('deco', sx, h(sx, sz) - 0.02, sz, 0.85, 0.07, 0.62, 0x9a948a, (this.rnd() - 0.5) * 0.3);
+    }
   }
 
   private dirtRoadDistance(x: number, z: number): number {

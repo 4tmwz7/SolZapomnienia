@@ -1182,6 +1182,26 @@ float ridge(vec2 a, float f, float seed) {
   return vnoise(q) * 0.6 + vnoise(q * 2.3 + 5.0) * 0.27 + vnoise(q * 5.9 + 2.0) * 0.13;
 }
 
+float noise3(vec3 p) {
+  float z = floor(p.z), f = fract(p.z);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(vnoise(p.xy + z * vec2(37.1, 17.7)), vnoise(p.xy + (z + 1.0) * vec2(37.1, 17.7)), f);
+}
+
+// klebiasta chmura widziana z boku: zarys z plaszczyzny nad glowa, ale szczegol liczony
+// na sferze (rowny we wszystkich kierunkach na ekranie), wiec brzegi sa kalafiorowe, nie rozmazane
+float cloudBody(vec3 d, float detail) {
+  float h = max(d.y, 0.0);
+  vec2 c = d.xz / (h + 0.42);
+  float n = cloudFbm(c * 1.75 + uTime * vec2(0.0062, 0.0030) + 3.3);
+  vec3 q = vec3(d.x, d.y * 1.35, d.z) * 6.5 + vec3(uTime * 0.010, 0.0, 4.0);
+  float a = (1.0 - abs(noise3(q) * 2.0 - 1.0)) * 0.50;
+  a += (1.0 - abs(noise3(q * 2.17 + 4.7) * 2.0 - 1.0)) * 0.28;
+  if (detail > 0.0) a += (1.0 - abs(noise3(q * 4.7 + 9.1) * 2.0 - 1.0)) * 0.15 + noise3(q * 10.3) * 0.07;
+  else a += 0.14;
+  return n + (a - 0.62) * 0.42;
+}
+
 void main() {
   vec3 dir = normalize(vDir);
   vec3 sun = normalize(uSunDirection);
@@ -1202,28 +1222,26 @@ void main() {
     float ci = smoothstep(0.06, 0.4, h);
     if (ci > 0.0) ci *= smoothstep(0.50, 0.86, cloudFbm(vec2(dot(c1, vec2(0.82, 0.57)) * 0.7, dot(c1, vec2(-0.57, 0.82)) * 3.4) + uTime * vec2(0.004, 0.0015)));
     vec3 cirrus = mix(uCloudLit * 0.62, uCloudLit * vec3(1.12, 0.92, 0.70), pow(sd, 1.5)) * uAtTint;
-    col = mix(col, cirrus, ci * 0.42);
+    col = mix(col, cirrus, ci * 0.30);
 
-    // 2. glowna lawica: gestosc probkowana dwa razy (drugi raz ku sloncu) daje swietlne krawedzie
-    vec2 c2 = dir.xz / (h + 0.17);
-    vec2 uv2 = c2 * vec2(0.46, 0.78) + uTime * vec2(0.0062, 0.0030);
-    float n = cloudFbm(uv2 * 1.25);
-    float fine = vnoise(uv2 * 9.0 + 3.0) * 0.6 + vnoise(uv2 * 19.0) * 0.4;
-    float body = n + (fine - 0.5) * 0.10;
-    float cover = mix(0.34, 0.47, uAtClear);
-    float dens = smoothstep(cover, cover + 0.20, body);
-    if (dens > 0.0) { // czyste niebo miedzy lawicami nie potrzebuje oswietlenia chmur
-    float toward = cloudFbm((uv2 + toSun * vec2(0.46, 0.78) * 0.20) * 1.25);
-    float litSide = clamp((n - toward) * 3.4 + 0.42, 0.0, 1.0);
-    float rim = smoothstep(cover - 0.015, cover + 0.05, body) * (1.0 - smoothstep(cover + 0.05, cover + 0.17, body));
-    // malarskie plamy zamiast gladkiego gradientu
-    float tone = mix(litSide, floor(litSide * 5.0 + fine * 1.6) / 5.0, 0.22);
-    vec3 shadeC = uCloudShade * mix(vec3(0.62, 0.72, 0.86), vec3(0.80, 0.70, 0.62), sd) * uAtTint;
-    vec3 litC = mix(uCloudLit * vec3(0.72, 0.70, 0.72), uSunColor * vec3(1.05, 0.72, 0.44), 0.25 + 0.75 * pow(sd, 1.6)) * uAtTint;
-    vec3 cc = mix(shadeC, litC, tone * mix(0.42, 1.0, uAtClear));
-    cc += sunCol * rim * (0.14 + 0.95 * pow(sd, 5.0)) * uAtClear;
-    float fadeH = smoothstep(0.015, 0.12, h) * (1.0 - 0.35 * smoothstep(0.6, 1.0, h));
-    col = mix(col, cc, dens * fadeH * 0.90);
+    // 2. klebiaste chmury; druga probka lezy blizej slonca i zenitu, stad jasne czuby i ciemne spody
+    float cover = mix(0.44, 0.535, uAtClear);
+    float body = cloudBody(dir, 1.0);
+    if (body > cover) {
+    float dens = smoothstep(cover, cover + mix(0.16, 0.055, uAtClear), body);
+    float toward = cloudBody(normalize(dir + vec3(toSun.x * 0.05, 0.075, toSun.y * 0.05)), 0.0);
+    float litSide = clamp((body - toward) * 2.6 + 0.52, 0.0, 1.0);
+    float thick = smoothstep(cover + 0.03, cover + 0.30, body);
+    float rim = 1.0 - smoothstep(cover + 0.02, cover + 0.11, body);
+    vec3 shadeC = uCloudShade * mix(vec3(0.74, 0.80, 0.92), vec3(0.90, 0.78, 0.68), sd) * uAtTint;
+    vec3 litC = mix(uCloudLit * vec3(1.10, 1.07, 1.05), uSunColor * vec3(1.08, 0.82, 0.58), 0.12 + 0.66 * pow(sd, 1.6)) * uAtTint;
+    vec3 cc = mix(shadeC, litC, litSide * mix(0.45, 1.0, uAtClear) * (1.0 - 0.25 * thick * (1.0 - litSide)));
+    // ciemniejsze brzuchy: nad glowa widac spod, przy horyzoncie bok chmury
+    cc *= 1.0 - 0.18 * thick * smoothstep(0.25, 0.8, h);
+    cc += sunCol * rim * (0.06 + 0.95 * pow(sd, 5.0)) * uAtClear;
+    // perspektywa powietrzna: dalekie chmury blakna w kolor nieba
+    cc = mix(col, cc, smoothstep(0.02, 0.26, h) * 0.45 + 0.55);
+    col = mix(col, cc, dens * smoothstep(0.02, 0.10, h) * 0.96);
     }
 
     // 3. niskie, plaskie pasma tuz nad horyzontem
@@ -1235,7 +1253,7 @@ void main() {
     if (seam > 0.0) st = mix(st, cloudFbm(vec2((az - sign(az) * 6.28318) * 3.2 + uTime * 0.004, h * 46.0)), seam);
     float band = smoothstep(0.52, 0.74, st) * smoothstep(0.012, 0.05, h) * (1.0 - smoothstep(0.10, 0.24, h));
     vec3 bandC = mix(uCloudShade * vec3(0.62, 0.70, 0.86), uSunColor * vec3(0.95, 0.50, 0.28), pow(sd, 2.2) * uAtClear + 0.12) * uAtTint;
-    col = mix(col, bandC, band * 0.5);
+    col = mix(col, bandC, band * 0.22);
     }
   }
 

@@ -20,17 +20,59 @@ import { AIRPORT_Y, airportReserved, inAirport } from '../data/airport';
 import {
   PONDS, WATERS, WATER_HALF, approachZone, landDeck, landMask, nearFlow, nearKeep, plotAt, pondDist, prepareLand, roadEdge, standingCrop, waterEdge, woodAt, urbanGap } from './landTerrain';
 import { coastX } from './SeaBuilder';
-import { FAR_TINT, GROUP, GROUPS, LEAF_TINT, TRUNK, V, leafMaterial, treeKit, type Quality, type Range } from './landTrees';
+import { PROVINCE_VILLAGES } from './CapitalWorldBuilder';
+import { FAR_TINT, GROUP, GROUPS, LEAF_TINT, TRUNK, V, leafMaterial, treeKit, ranged, type Quality, type Range } from './landTrees';
 
 const CELL = 500;
 const CELL_RADIUS = 2;
 const HALF = 15000;
+/** klucz kafla runa i trawy */
+const ckey = (i: number, j: number): number => (i + 2000) * 5000 + (j + 2000);
+/** Trawniki wsi: cała wieś poza drogą i placem przy studni. */
+const villageLawn = (x: number, z: number): boolean => PROVINCE_VILLAGES.some((v) => Math.abs(z - v.z) > 3.9 && (x - v.x) ** 2 + (z - v.z) ** 2 < 125 ** 2);
+/** Dokąd sięga gęsta trawa z geometrii. */
+const bladeReach = (q: Quality): number => (q.dense >= 1 ? 27 : q.dense >= 0.8 ? 20 : 14);
 /** Cały kwadrat (x0, z0, bok) leży w zabudowie miasta. */
 const urbanSquare = (x0: number, z0: number, side: number): boolean => {
   for (let i = 0; i <= 5; i++) for (let j = 0; j <= 5; j++) if (urbanGap(x0 + (i * side) / 5, z0 + (j * side) / 5) > 0) return false;
   return true;
 };
 
+
+/** Kępka kilkunastu wygiętych źdźbeł na kole o średnicy ok. 0,9 m; u nasady ciemne, na czubku jasne. */
+function makeBlades(): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [], nor: number[] = [], uv: number[] = [], sway: number[] = [];
+  let s = 77;
+  const r = (): number => ((s = (s * 48271) % 2147483647) - 1) / 2147483646;
+  const tones = [[0.15, 0.20, 0.05], [0.19, 0.225, 0.065], [0.12, 0.17, 0.045], [0.30, 0.27, 0.11]];
+  for (let i = 0; i < 17; i++) {
+    const a = r() * 6.283, d = Math.sqrt(r()) * 0.46;
+    const x = Math.cos(a) * d, z = Math.sin(a) * d;
+    const f = r() * 6.283, w = 0.013 + r() * 0.012, h = 0.17 + r() * 0.23, bend = 0.04 + r() * 0.13;
+    const sx = Math.cos(f) * w, sz = Math.sin(f) * w;
+    const bx = -Math.sin(f) * bend, bz = Math.cos(f) * bend;
+    const t = tones[Math.floor(r() * 3.35)];
+    const at = (k: number, side: number): [number, number, number] => [x + bx * k * k + sx * side, h * k * (1 - 0.12 * k), z + bz * k * k + sz * side];
+    const quad = [at(0, -1), at(0, 1), at(0.55, 0.8), at(0, -1), at(0.55, 0.8), at(0.55, -0.8), at(0.55, -0.8), at(0.55, 0.8), at(1, 0)];
+    const ks = [0, 0, 0.55, 0, 0.55, 0.55, 0.55, 0.55, 1];
+    quad.forEach((p, n) => {
+      pos.push(...p);
+      nor.push(bx * 1.5, 1, bz * 1.5);
+      uv.push(0.5, ks[n]);
+      sway.push(ks[n] * ks[n]);
+      const l = 0.62 + ks[n] * 0.62;
+      col.push(t[0] * l, t[1] * l, t[2] * l);
+    });
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aSway', new THREE.Float32BufferAttribute(sway, 1));
+  g.normalizeNormals();
+  return g;
+}
 
 // ── tekstury runa i upraw ──
 
@@ -352,9 +394,82 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
   ];
   const coverPools = COVERS.map((c) => pool(geo(makeTuft(c.cards, c.w, c.h, 0.5, 71)), leafMat(c.tex, 0.07, rCover, true, c.tint), c.cap, false));
 
+  // ── gęsta trawa tuż przy graczu: same źdźbła z geometrii, bez przezroczystości ──
+  const rBlade: Range = { value: new THREE.Vector2(0, bladeReach(quality)) };
+  const bladeMat = ranged(applyAtmosphere(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.95, vertexColors: true }), { foliage: true, sway: 0.05 }), rBlade, true);
+  materials.push(bladeMat);
+  const blades = pool(geo(makeBlades()), bladeMat, 7000, false);
+  const BC = 12;
+  const bladeCells = new Map<number, Float32Array>();
+  let bladeX = Infinity, bladeZ = Infinity;
+  const bladeCell = (i: number, j: number): Float32Array => {
+    const x0 = i * BC, z0 = j * BC;
+    const list: number[] = [];
+    if (urbanSquare(x0, z0, BC) || (Math.abs(x0 + 6) < 1430 && Math.abs(z0 + 6) < 1430)) return new Float32Array(0);
+    const hs: number[] = [];
+    for (let b = 0; b <= 4; b++) for (let a = 0; a <= 4; a++) hs.push(getTerrainHeight(x0 + a * 3, z0 + b * 3));
+    const step = 0.62 / Math.sqrt(quality.dense);
+    const n = Math.floor(BC / step);
+    for (let a = 0; a < n; a++) {
+      for (let b = 0; b < n; b++) {
+        const gx = i * 23 + a, gz = j * 23 + b;
+        const h = hash2(gx, gz, 521);
+        const x = x0 + (a + hash2(gx, gz, 522)) * step, z = z0 + (b + hash2(gx, gz, 523)) * step;
+        const lush = noise(x / 11, z / 11, 524);
+        if (h > 0.62 + lush * 0.7) continue;
+        const u = clamp((x - x0) / 3, 0, 3.999), v = clamp((z - z0) / 3, 0, 3.999);
+        const p = u | 0, q = v | 0, fu = u - p, fv = v - q, at = q * 5 + p;
+        const y = lerp(lerp(hs[at], hs[at + 1], fu), lerp(hs[at + 5], hs[at + 6], fu), fv);
+        // wysoko w górach i na plaży trawy już nie ma
+        if (y > 900 || urbanGap(x, z) < 1.5 || roadEdge(x, z) < 0.7 || waterEdge(x, z) < 0.4) continue;
+        const crop = standingCrop(x, z);
+        if (crop >= 0 && crop !== 5) continue;
+        if ((x < -9500 && x - coastX(z) < 200) || (nearKeep(x, z, -8) && !villageLawn(x, z)) || inAirport(x, z, 6)) continue;
+        const w = woodAt(x, z);
+        if (w.kind && w.d > 6 && h > 0.3) continue;
+        list.push(x, y, z, 0.62 + lush * 0.75 + h * 0.3, h);
+      }
+    }
+    return Float32Array.from(list);
+  };
+  const refreshBlades = (px: number, pz: number, budget: number): boolean => {
+    const R = rBlade.value.y;
+    const i0 = Math.floor((px - R) / BC), i1 = Math.floor((px + R) / BC), j0 = Math.floor((pz - R) / BC), j1 = Math.floor((pz + R) / BC);
+    let complete = true;
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const k = ckey(i, j);
+        if (bladeCells.has(k)) continue;
+        if (budget-- > 0) bladeCells.set(k, bladeCell(i, j));
+        else complete = false;
+      }
+    }
+    blades.count = 0;
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const list = bladeCells.get(ckey(i, j));
+        if (!list) continue;
+        for (let n = 0; n < list.length; n += 5) {
+          const dx = list[n] - px, dz = list[n + 2] - pz;
+          if (dx * dx + dz * dz > (R + 5) * (R + 5)) continue;
+          const s = list[n + 3], h = list[n + 4];
+          put(blades, list[n], list[n + 1] - 0.02, list[n + 2], s, s * (0.75 + ((h * 17) % 1) * 0.55), h * 47, tint.setRGB(0.86 + ((h * 29) % 1) * 0.3, 0.9 + ((h * 13) % 1) * 0.2, 0.82 + ((h * 7) % 1) * 0.2));
+        }
+      }
+    }
+    flush(blades);
+    blades.visible = blades.count > 0;
+    if (bladeCells.size > 220) {
+      for (const k of bladeCells.keys()) {
+        const i = Math.floor(k / 5000) - 2000, j = (k % 5000) - 2000;
+        if (Math.abs(i * BC - px) > R + 40 || Math.abs(j * BC - pz) > R + 40) bladeCells.delete(k);
+      }
+    }
+    return complete;
+  };
+
   const GC = 24;
   const coverCells = new Map<number, number[][]>();
-  const ckey = (i: number, j: number): number => (i + 2000) * 5000 + (j + 2000);
   const coverCell = (i: number, j: number): number[][] => {
     const out: number[][] = COVERS.map(() => []);
     const x0 = i * GC, z0 = j * GC;
@@ -747,8 +862,10 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
       if (kit.quality !== quality) {
         quality = kit.quality;
         rCover.value.y = quality.grass;
+        rBlade.value.y = bladeReach(quality);
         coverCells.clear();
-        coverX = nearX = Infinity;
+        bladeCells.clear();
+        coverX = nearX = bladeX = Infinity;
       }
     }
     const pcx = Math.floor(px / CELL), pcz = Math.floor(pz / CELL);
@@ -815,6 +932,12 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         coverZ = pz;
       }
     }
+    if (Math.abs(px - bladeX) > 3.5 || Math.abs(pz - bladeZ) > 3.5) {
+      if (refreshBlades(px, pz, Math.abs(px - bladeX) > 60 || Math.abs(pz - bladeZ) > 60 ? 40 : 3)) {
+        bladeX = px;
+        bladeZ = pz;
+      }
+    }
     if (changed || Math.abs(px - boxX) > 15 || Math.abs(pz - boxZ) > 15) {
       boxX = px;
       boxZ = pz;
@@ -836,6 +959,8 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
     for (const c of cells.values()) dropCell(c);
     cells.clear();
     coverCells.clear();
+    bladeCells.clear();
+    blades.dispose();
     collision.live = collision.live.filter((b) => !owned.has(b));
     owned.clear();
     for (const s of shapes) s.mask = 0;

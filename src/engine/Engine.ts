@@ -147,6 +147,7 @@ import { WorldEvents, type WorldEventPayload } from './WorldEvents';
 import { AmbientLifeSystem, footprint } from './AmbientLife';
 import { WorldLife } from './WorldLife';
 import { animatePersonWalk, buildDetailedPerson, createDefaultPersonMaterials, playerPhaseStep, playerStride, setPersonShadows, type DetailedPersonRig, type PersonHatKind } from './models/People';
+import { crystalCluster, drape, sculpt, sculpted, strand, type Lump } from './models/Sculpt';
 import {
   buildDetailedVehicle,
   createDefaultVehicleMaterials,
@@ -1389,6 +1390,7 @@ interface EnemyRig {
   glitch: boolean;
 }
 
+/** Geometrie brył wspólnych liczą się raz (models/Sculpt), materiały ma każda sztuka własne. */
 function buildEnemyRig(kind: EnemyKind): EnemyRig {
   const root = new THREE.Group();
   root.name = `enemy-${kind}`;
@@ -1436,66 +1438,90 @@ function buildEnemyRig(kind: EnemyKind): EnemyRig {
   let auraBase = 0;
   let glitch = false;
 
+  /** bryły z rzeźbiarni mają kolor w wierzchołkach */
+  const skin = (roughness: number, metalness = 0, rim = 0, rimStrength = 0.2, side: THREE.Side = THREE.FrontSide): THREE.MeshStandardMaterial => {
+    const m = stdMat(0xffffff, roughness, metalness, { vertexColors: true, side });
+    if (rim) addRimGlow(m, rim, rimStrength);
+    return m;
+  };
+
   if (kind === 'topielec') {
     // ── TOPIELEC SOLNY: ciężka, przygarbiona sylwetka z mułu i soli, żarzące się pęknięcia
-    const mud = stdMat(0x3d4234, 0.96);
-    const mudDark = stdMat(0x292e25, 0.97);
-    const mudWet = stdMat(0x33403a, 0.55, 0.1);
-    const salt = stdMat(0xd9d4c0, 0.9);
-    const weed = stdMat(0x5c6340, 0.95);
+    const flesh = skin(0.62, 0.05, 0x6f9a86, 0.16);
+    const wet = skin(0.8, 0, 0, 0, THREE.DoubleSide);
+    const crystal = skin(0.28, 0.05, 0xbfe0d0, 0.2);
+    const tooth = stdMat(0xcfc7ab, 0.7);
     const glowGreen = basicGlow(0x7fa872);
     const glowAmber = basicGlow(0xc8a258);
+    const MUD = 0x3f4534, DARK = 0x262c24, WET = 0x35443e, PALE = 0x7d8472;
 
-    // nogi
-    for (const sx of [-1, 1] as const) {
-      mk(body, new THREE.CylinderGeometry(0.17, 0.22, 0.55, 9), mudDark, sx * 0.27, -0.78, 0);
-      mk(body, new THREE.SphereGeometry(0.24, 10, 8), mudDark, sx * 0.29, -1.02, 0.1, 0, 0, 0, 1.1, 0.55, 1.5);
+    // jedna ciągła bryła: napuchnięty brzuch, żebra, garb i kark wrośnięty w barki
+    mk(body, sculpted('topielec-tors', () => {
+      const lumps: Lump[] = [
+        { a: [0, -0.18, 0.04], b: [0, 0.3, 0.02], ra: 0.47, rb: 0.5, flat: 0.9, hex: MUD },
+        { a: [0.05, 0.02, 0.24], ra: 0.36, hex: PALE },
+        { a: [-0.42, 0.62, -0.06], b: [0.42, 0.66, -0.06], ra: 0.3, hex: DARK },
+        { a: [0.05, 0.76, -0.24], ra: 0.4, hex: DARK },
+        { a: [-0.28, 0.7, -0.34], ra: 0.24, hex: WET },
+        { a: [0, 0.6, 0.18], b: [0, 0.6, 0.44], ra: 0.2, rb: 0.24, hex: WET },
+        // brew i szczęka
+        { a: [-0.13, 0.74, 0.58], b: [0.13, 0.74, 0.58], ra: 0.07, hex: DARK },
+        { a: [0, 0.4, 0.5], b: [0, 0.42, 0.6], ra: 0.13, rb: 0.1, hex: PALE },
+        { a: [0, 0.505, 0.66], ra: 0.105, flat: 1.3, cut: true, hex: 0 },
+        { a: [-0.11, 0.645, 0.7], ra: 0.062, cut: true, hex: 0 },
+        { a: [0.11, 0.645, 0.7], ra: 0.056, cut: true, hex: 0 },
+      ];
+      for (const sx of [-1, 1]) {
+        lumps.push({ a: [sx * 0.24, -0.4, 0.02], b: [sx * 0.29, -0.72, 0.08], ra: 0.23, rb: 0.17, hex: MUD });
+        lumps.push({ a: [sx * 0.29, -0.72, 0.08], b: [sx * 0.3, -1.0, -0.02], ra: 0.16, rb: 0.15, hex: DARK });
+        lumps.push({ a: [sx * 0.3, -1.06, 0], b: [sx * 0.34, -1.08, 0.28], ra: 0.12, rb: 0.09, hex: DARK });
+        // żebra prześwitujące przez skórę
+        for (let r = 0; r < 4; r++) lumps.push({ a: [sx * 0.12, 0.46 - r * 0.12, 0.44 - r * 0.005], b: [sx * 0.42, 0.38 - r * 0.12, 0.2], ra: 0.035, hex: PALE });
+      }
+      return sculpt(lumps, { cell: 0.045, blend: 0.17, bump: 0.035, bumpScale: 7, crust: 0xd9d6c4, crustAmount: 0.34, cavity: 0.75, seed: 4 });
+    }), flesh);
+    for (const [ox, oy, oz, size, seed, rx, rz] of [
+      [-0.26, 1.0, -0.36, 0.5, 3, -0.5, 0.35],
+      [0.14, 1.1, -0.3, 0.66, 8, -0.3, -0.2],
+      [0.46, 0.88, -0.2, 0.4, 13, -0.2, -0.7],
+      [-0.52, 0.82, -0.08, 0.34, 21, 0, 0.8],
+    ] as const) mk(body, sculpted(`druza-${size}-${seed}`, () => crystalCluster(size, 7, seed)), crystal, ox, oy, oz, rx, 0, rz);
+    for (let k = 0; k < 7; k++) mk(body, new THREE.ConeGeometry(0.014, 0.06 + (k % 3) * 0.02, 5), tooth, -0.075 + k * 0.025, k % 2 ? 0.545 : 0.47, 0.665 - Math.abs(k - 3) * 0.008, k % 2 ? Math.PI : 0);
+    mk(body, new THREE.SphereGeometry(0.036, 10, 8), addGlow(glowGreen, 0.62, 0.86, 0.55), -0.11, 0.645, 0.63);
+    mk(body, new THREE.SphereGeometry(0.03, 10, 8), addGlow(glowAmber, 0.95, 0.76, 0.4), 0.11, 0.645, 0.635);
+    // żarzące się pęknięcia: łamane żyłki na brzuchu i boku
+    for (const [ox, oy, oz, len, rz, ry] of [
+      [-0.1, 0.17, 0.585, 0.2, 0.5, -0.1], [-0.03, 0.02, 0.605, 0.17, -0.5, 0], [0.06, -0.12, 0.59, 0.16, 0.7, 0.1], [0.15, 0.08, 0.575, 0.13, -0.9, 0.25],
+      [0.33, 0.22, 0.42, 0.18, 0.3, 0.8], [-0.36, 0.1, 0.4, 0.16, -0.4, -0.8],
+    ] as const) mk(body, new THREE.OctahedronGeometry(0.5, 0), addGlow(basicGlow(0x7fa872), 0.42, 0.66, 0.38), ox, oy, oz, 0, ry, rz, 0.026, len, 0.02);
+    // wodorosty i strzępy sieci zwisające z barków i bioder
+    for (let k = 0; k < 15; k++) {
+      const a = k * 2.4, high = k % 3 !== 0;
+      mk(body, sculpted(`wodorost-${k % 5}`, () => strand(0.62 + (k % 5) * 0.11, 0.035, [0x5c6340, 0x46512f, 0x6e6c3e][k % 3], k * 1.3)), wet, Math.sin(a) * (high ? 0.52 : 0.44), high ? 0.66 : -0.1, Math.cos(a) * 0.34 - (high ? 0.1 : 0), 0, a, 0);
     }
-    // przygarbiony tors
-    mk(body, new THREE.SphereGeometry(0.62, 16, 12), mud, 0, 0.16, 0, 0, 0, 0, 1.08, 1.0, 0.9);
-    mk(body, new THREE.SphereGeometry(0.5, 14, 10), mudDark, 0, 0.62, -0.2, 0, 0, 0, 1.12, 0.85, 0.95);
-    mk(body, new THREE.SphereGeometry(0.36, 12, 9), salt, 0, 0.06, 0.36, 0.2, 0, 0, 1.25, 0.8, 0.62);
-    mk(body, new THREE.SphereGeometry(0.3, 11, 8), mudWet, 0.32, 0.42, 0.18, 0, 0, 0.3, 1.0, 0.8, 0.95);
-    // garb z solnymi kolcami
-    for (const [ox, oy, oz, h, rz] of [
-      [-0.2, 0.9, -0.3, 0.46, -0.35],
-      [0.16, 0.98, -0.24, 0.56, 0.3],
-      [0.42, 0.82, -0.28, 0.38, 0.6],
-      [-0.42, 0.76, -0.22, 0.34, -0.6],
-    ] as const) {
-      mk(body, new THREE.ConeGeometry(0.1, h, 6), salt, ox, oy, oz, -0.35, 0, rz);
-    }
-    // głowa wciśnięta w barki
-    mk(body, new THREE.SphereGeometry(0.29, 14, 10), mudDark, 0, 0.58, 0.42, 0, 0, 0, 1.0, 0.92, 1.05);
-    mk(body, new THREE.BoxGeometry(0.36, 0.09, 0.18), mud, 0, 0.74, 0.6, 0.2);
-    mk(body, new THREE.SphereGeometry(0.055, 8, 6), addGlow(glowGreen, 0.5, 0.66, 0.45), -0.11, 0.63, 0.66);
-    mk(body, new THREE.SphereGeometry(0.048, 8, 6), addGlow(glowAmber, 0.78, 0.64, 0.35), 0.11, 0.62, 0.66);
-    // żarzące się pęknięcia na torsie
-    mk(body, new THREE.BoxGeometry(0.035, 0.34, 0.03), addGlow(basicGlow(0x7fa872), 0.42, 0.62, 0.38), -0.08, 0.24, 0.575, 0, 0, 0.5);
-    mk(body, new THREE.BoxGeometry(0.03, 0.22, 0.03), addGlow(basicGlow(0x7fa872), 0.42, 0.62, 0.38), 0.06, 0.06, 0.6, 0, 0, -0.7);
-    mk(body, new THREE.BoxGeometry(0.028, 0.26, 0.03), addGlow(basicGlow(0x7fa872), 0.42, 0.62, 0.38), 0.44, 0.36, 0.42, 0, 0.9, 0.3);
-    mk(body, new THREE.BoxGeometry(0.03, 0.2, 0.03), addGlow(basicGlow(0xc8a258), 0.72, 0.6, 0.32), -0.2, 0.36, 0.56, 0, 0, 1.0);
-    // wodorosty
-    for (const [ox, oz, len, rz] of [
-      [-0.54, 0.15, 0.5, 0.18],
-      [0.56, 0.1, 0.42, -0.16],
-      [0.1, -0.5, 0.55, 0.05],
-      [-0.3, 0.42, 0.34, 0.25],
-    ] as const) {
-      mk(body, new THREE.BoxGeometry(0.07, len, 0.03), weed, ox, -0.15, oz, 0.1, 0, rz);
-    }
-    // ciężkie ramiona (pivoty w barkach)
+    // ciężkie ramiona (pivoty w barkach): jedno zmutowane, z naroślą soli
     for (const side of [-1, 1] as const) {
       const pivot = new THREE.Group();
       pivot.position.set(side * 0.64, 0.46, 0.12);
       body.add(pivot);
-      mk(pivot, new THREE.BoxGeometry(0.24, 0.8, 0.27), mud, 0, -0.4, 0.02, 0.08);
-      mk(pivot, new THREE.SphereGeometry(0.27, 12, 9), mudDark, 0, -0.86, 0.06, 0, 0, 0, 1.05, 0.9, 1.1);
-      mk(pivot, new THREE.SphereGeometry(0.16, 9, 7), salt, side * 0.1, -0.62, -0.08, 0, 0, 0, 1.0, 0.9, 0.9);
-      for (let k = 0; k < 3; k++) {
-        mk(pivot, new THREE.ConeGeometry(0.045, 0.2, 5), salt, (k - 1) * 0.11, -1.0, 0.26, 1.2);
-      }
-      mk(pivot, new THREE.BoxGeometry(0.03, 0.3, 0.03), addGlow(basicGlow(0x7fa872), 0.42, 0.62, 0.38), side * 0.125, -0.42, 0.14, 0, 0, side * 0.2);
+      mk(pivot, sculpted(`topielec-ramie-${side}`, () => {
+        const big = side > 0 ? 1.18 : 1;
+        const lumps: Lump[] = [
+          { a: [-side * 0.1, 0.1, -0.08], ra: 0.23, hex: DARK },
+          { a: [0, 0, 0], b: [side * 0.07, -0.44, -0.03], ra: 0.17 * big, rb: 0.12 * big, hex: MUD },
+          { a: [side * 0.07, -0.44, -0.03], b: [0, -0.84, 0.1], ra: 0.125 * big, rb: 0.17 * big, hex: MUD },
+          { a: [0, -0.92, 0.13], ra: 0.15 * big, flat: 0.8, hex: WET },
+        ];
+        for (let k = 0; k < 4; k++) {
+          const x = (k - 1.5) * 0.085 * big;
+          lumps.push({ a: [x, -1.0, 0.16], b: [x * 1.35, -1.17, 0.21], ra: 0.05 * big, rb: 0.038, hex: DARK });
+          lumps.push({ a: [x * 1.35, -1.17, 0.21], b: [x * 1.3, -1.29, 0.31], ra: 0.036, rb: 0.012, hex: PALE });
+        }
+        return sculpt(lumps, { cell: 0.036, blend: 0.1, bump: 0.024, bumpScale: 8, crust: 0xd9d6c4, crustAmount: 0.3, cavity: 0.7, seed: 11 + side });
+      }), flesh);
+      mk(pivot, sculpted(`druza-b${side}`, () => crystalCluster(0.26, 5, 40 + side)), crystal, side * 0.16, -0.58, -0.04, 0, 0, -side * 1.2);
+      mk(pivot, new THREE.OctahedronGeometry(0.5, 0), addGlow(basicGlow(0x7fa872), 0.42, 0.66, 0.38), side * 0.05, -0.3, 0.15, 0, 0, side * 0.25, 0.026, 0.26, 0.02);
+      for (let k = 0; k < 3; k++) mk(pivot, sculpted(`wodorost-${k}`, () => strand(0.6, 0.035, 0x5c6340, k)), wet, side * 0.06, -0.35 - k * 0.1, -0.08, 0, k * 2, 0, 1, 0.7, 1);
       if (side < 0) armL = pivot;
       else armR = pivot;
     }
@@ -1510,58 +1536,69 @@ function buildEnemyRig(kind: EnemyKind): EnemyRig {
     leanSwing = 0.34;
   } else if (kind === 'bezimie') {
     // ── BEZIMIĘ Z EWIDENCJI: wysoka, smukła, przemoczony płaszcz, brak twarzy, mglista aureola
-    const coat = stdMat(0x1a2025, 0.48, 0.18);
-    const coatLight = stdMat(0x2b333a, 0.55, 0.14);
-    const voidMat = new THREE.MeshStandardMaterial({ color: 0x040506, roughness: 0.35, metalness: 0.1 });
-    const paper = stdMat(0xd8cfb6, 0.95);
-    const pale = stdMat(0xbfb8a4, 0.8);
+    const cloth = skin(0.6, 0.08, 0x7f98a6, 0.17, THREE.DoubleSide);
+    const voidMat = new THREE.MeshBasicMaterial({ color: 0x020304 });
+    const paper = stdMat(0xd8cfb6, 0.95, 0, { side: THREE.DoubleSide });
+    const pale = skin(0.7, 0, 0x9fb4be, 0.12);
     const brass = stdMat(0xb8933f, 0.35, 0.8);
     const aura = basicGlow(0xa9bcc4, 0.12, true);
     auraMat = aura;
     auraBase = 0.12;
 
-    // dolna część płaszcza (dzwon)
-    mk(body, new THREE.CylinderGeometry(0.34, 0.6, 1.52, 14), coat, 0, -0.24, 0);
-    mk(body, new THREE.CylinderGeometry(0.6, 0.62, 0.12, 14), coatLight, 0, -0.98, 0);
-    // rozcięte poły
-    mk(body, new THREE.BoxGeometry(0.26, 1.1, 0.06), coatLight, -0.24, -0.55, -0.42, -0.14, 0, 0.1);
-    mk(body, new THREE.BoxGeometry(0.26, 1.1, 0.06), coatLight, 0.24, -0.55, -0.42, -0.14, 0, -0.1);
-    // tors i bary
-    mk(body, new THREE.CylinderGeometry(0.24, 0.36, 0.56, 12), coat, 0, 0.62, 0);
-    mk(body, new THREE.BoxGeometry(0.72, 0.14, 0.3), coatLight, 0, 0.88, 0);
-    // dokumenty / kartki wszczepione w płaszcz
-    const slips: Array<[number, number, number, number]> = [
-      [-0.16, 0.42, 0.3, 0.2],
-      [0.12, 0.2, 0.34, -0.14],
-      [0.24, 0.58, 0.26, 0.3],
-      [-0.3, 0.1, 0.3, 0.25],
-      [0.05, -0.25, 0.44, -0.1],
-      [-0.22, -0.48, 0.44, 0.12],
-      [0.34, -0.2, 0.36, -0.3],
-    ];
-    for (const [ox, oy, oz, rz] of slips) {
-      mk(body, new THREE.BoxGeometry(0.13, 0.17, 0.014), paper, ox, oy, oz, 0.05, oz > 0.4 ? 0.35 : 0.1, rz);
-      mk(body, new THREE.SphereGeometry(0.014, 5, 4), brass, ox, oy + 0.05, oz + 0.012);
+    // przemoczony płaszcz: fałdy pogłębiają się ku dołowi, brzeg w strzępach
+    mk(body, sculpted('bezimie-plaszcz', () => drape([
+      [0.98, 0.13, 0.12, 0], [0.9, 0.34, 0.17, 0.02], [0.7, 0.37, 0.2, 0.05], [0.3, 0.27, 0.2, 0.09], [-0.1, 0.32, 0.27, 0.13], [-0.6, 0.45, 0.4, 0.16], [-1.02, 0.56, 0.52, 0.19],
+    ], { folds: 11, hex: 0x28313a, hem: 0x0f1317, ragged: 0.4, slit: 0.32, seed: 3, lean: -0.05 })), cloth);
+    // pelerynka na barkach
+    mk(body, sculpted('bezimie-pelerynka', () => drape([
+      [1.06, 0.12, 0.12, 0], [0.98, 0.34, 0.2, 0.03], [0.82, 0.47, 0.27, 0.08], [0.56, 0.5, 0.32, 0.12],
+    ], { folds: 9, hex: 0x323d47, hem: 0x171d22, ragged: 0.2, slit: 0.25, seed: 8 })), cloth);
+    // dokumenty wszyte w płaszcz, odgięte jak mokre kartki
+    for (let k = 0; k < 13; k++) {
+      const an = (k % 2 ? 1 : -1) * (0.15 + (k * 0.37) % 1.1), y = 0.5 - k * 0.115;
+      const r = 0.27 + Math.max(0, 0.45 - y) * 0.2;
+      const g = new THREE.PlaneGeometry(0.13, 0.18, 1, 3);
+      const gp = g.getAttribute('position');
+      for (let i = 0; i < gp.count; i++) gp.setZ(i, (0.09 - gp.getY(i)) ** 2 * 1.6);
+      g.computeVertexNormals();
+      const m = mk(body, g, paper, Math.sin(an) * r * 1.12, y, Math.cos(an) * r * 1.1, 0, an, ((k * 0.7) % 1 - 0.5) * 0.7);
+      m.rotation.order = 'YXZ';
+      mk(body, new THREE.SphereGeometry(0.013, 6, 5), brass, Math.sin(an) * (r * 1.12 + 0.012), y + 0.07, Math.cos(an) * (r * 1.1 + 0.012));
     }
-    // szyja i kaptur z pustką zamiast twarzy
-    mk(body, new THREE.CylinderGeometry(0.1, 0.14, 0.26, 10), voidMat, 0, 1.02, 0);
-    mk(body, new THREE.SphereGeometry(0.235, 16, 12), voidMat, 0, 1.36, 0.02, 0, 0, 0, 0.86, 1.32, 0.9);
-    mk(body, new THREE.SphereGeometry(0.29, 16, 12), coat, 0, 1.42, -0.07, -0.1, 0, 0, 1.0, 1.1, 0.95);
-    mk(body, new THREE.CylinderGeometry(0.16, 0.27, 0.3, 12, 1, true), coatLight, 0, 1.18, -0.02, 0.08);
+    // kaptur z pustką zamiast twarzy: wydrążona bryła, w środku tylko czerń
+    mk(body, sculpted('bezimie-kaptur', () => sculpt([
+      { a: [0, 1.36, -0.02], b: [0, 1.5, -0.08], ra: 0.23, rb: 0.2, hex: 0x323d47 },
+      { a: [0, 1.6, -0.12], b: [0, 1.62, -0.3], ra: 0.13, rb: 0.04, hex: 0x28313a },
+      { a: [0, 1.06, -0.04], b: [0, 1.22, -0.03], ra: 0.17, rb: 0.2, hex: 0x28313a },
+      { a: [0, 1.33, 0.2], b: [0, 1.46, 0.2], ra: 0.15, rb: 0.12, flat: 1.5, cut: true, hex: 0 },
+    ], { cell: 0.032, blend: 0.12, bump: 0.012, bumpScale: 9, cavity: 0.8, seed: 6 })), cloth);
+    mk(body, new THREE.SphereGeometry(0.17, 16, 12), voidMat, 0, 1.38, 0.0, 0, 0, 0, 0.92, 1.25, 0.8);
+    // dwa ledwie widoczne odblaski w głębi kaptura
+    for (const sx of [-0.055, 0.055]) mk(body, new THREE.SphereGeometry(0.011, 6, 5), addGlow(basicGlow(0xb9d2dc), 0.7, 0.85, 0.92), sx, 1.41, 0.142);
+    // strzępy ciągnące się za rąbkiem
+    for (let k = 0; k < 10; k++) {
+      const a = k * 0.63 + 0.3;
+      mk(body, sculpted(`strzep-${k % 4}`, () => strand(0.34 + (k % 4) * 0.08, 0.05, 0x1b2228, k * 2.1)), cloth, Math.sin(a) * 0.5, -0.78, Math.cos(a) * 0.45 - 0.05, 0, a, 0);
+    }
     // mglista aureola
     mk(body, new THREE.SphereGeometry(0.52, 16, 12), aura, 0, 1.38, 0, 0, 0, 0, 1.0, 1.2, 1.0);
     mk(body, new THREE.SphereGeometry(0.86, 14, 10), basicGlow(0xa9bcc4, 0.05, true), 0, 1.25, 0, 0, 0, 0, 1.0, 1.15, 1.0);
-    // długie, chude ramiona
+    // długie, chude ramiona w luźnych rękawach, z nienaturalnie długimi palcami
     for (const side of [-1, 1] as const) {
       const pivot = new THREE.Group();
       pivot.position.set(side * 0.42, 0.86, 0);
       body.add(pivot);
-      mk(pivot, new THREE.BoxGeometry(0.13, 0.62, 0.16), coat, 0, -0.3, 0, 0.05);
-      mk(pivot, new THREE.BoxGeometry(0.11, 0.56, 0.13), coatLight, 0, -0.82, 0.03, 0.1);
-      mk(pivot, new THREE.SphereGeometry(0.1, 9, 7), pale, 0, -1.14, 0.05, 0.1, 0, 0, 0.82, 1.45, 0.72);
-      for (let k = -1; k <= 1; k++) {
-        mk(pivot, new THREE.BoxGeometry(0.026, 0.2, 0.026), pale, k * 0.045, -1.3, 0.07, 0.25);
-      }
+      mk(pivot, sculpted('bezimie-rekaw', () => drape([
+        [0.08, 0.05, 0.06, 0], [0.02, 0.11, 0.12, 0.03], [-0.4, 0.09, 0.1, 0.1], [-0.75, 0.11, 0.13, 0.14], [-0.98, 0.16, 0.19, 0.2],
+      ], { folds: 6, hex: 0x28313a, hem: 0x12171b, ragged: 0.25, seed: 5, lean: 0.06 })), cloth);
+      mk(pivot, sculpted('bezimie-dlon', () => {
+        const lumps: Lump[] = [{ a: [0, -0.8, 0.04], b: [0, -1.08, 0.06], ra: 0.035, rb: 0.04, hex: 0xa9a593 }, { a: [0, -1.14, 0.07], ra: 0.055, flat: 0.6, hex: 0xbfb8a4 }];
+        for (let k = 0; k < 4; k++) {
+          const x = (k - 1.5) * 0.028;
+          lumps.push({ a: [x, -1.18, 0.075], b: [x * 1.6, -1.34, 0.1], ra: 0.014, rb: 0.012, hex: 0xbfb8a4 }, { a: [x * 1.6, -1.34, 0.1], b: [x * 1.7, -1.5, 0.17], ra: 0.012, rb: 0.005, hex: 0x6e6a5c });
+        }
+        return sculpt(lumps, { cell: 0.013, blend: 0.03, cavity: 0.5, seed: 2 });
+      }), pale);
       if (side < 0) armL = pivot;
       else armR = pivot;
     }
@@ -1578,50 +1615,58 @@ function buildEnemyRig(kind: EnemyKind): EnemyRig {
     body.position.y = 0.04;
   } else if (kind === 'boss_dzwonnik') {
     // ── DZWONNIK ZATOPIONEJ WIEŻY: habit z wodorostów, mosiężny dzwon na plecach i w dłoniach
-    const habit = stdMat(0x2c3a30, 0.95);
-    const habitDark = stdMat(0x1b241f, 0.97);
-    addRimGlow(habit, 0x5f8f80, 0.22);
-    addRimGlow(habitDark, 0x5f8f80, 0.16);
-    const weed = stdMat(0x56603a, 0.95);
-    const salt = stdMat(0xd9d4c0, 0.9);
+    const habit = skin(0.85, 0, 0x5f8f80, 0.2, THREE.DoubleSide);
+    const wet = skin(0.85, 0, 0, 0, THREE.DoubleSide);
+    const crystal = skin(0.28, 0.05, 0xbfe0d0, 0.2);
     const brass = stdMat(0xc19a45, 0.32, 0.85, { emissive: 0x241803 });
     const brassDark = stdMat(0x7a6128, 0.42, 0.8);
-    mk(body, new THREE.CylinderGeometry(0.48, 0.82, 1.5, 14), habit, 0, -0.38, 0);
-    mk(body, new THREE.CylinderGeometry(0.62, 0.5, 0.85, 14), habit, 0, 0.6, 0);
-    mk(body, new THREE.SphereGeometry(0.62, 16, 12), habitDark, 0, 0.92, -0.1, 0, 0, 0, 1.3, 0.75, 1.0);
-    mk(body, new THREE.SphereGeometry(0.27, 14, 10), habitDark, 0, 1.34, 0.22);
-    mk(body, new THREE.SphereGeometry(0.34, 14, 10), habit, 0, 1.42, 0.1, -0.15, 0, 0, 1.0, 1.1, 1.0);
-    for (const sx of [-0.09, 0.09]) mk(body, new THREE.SphereGeometry(0.052, 8, 6), addGlow(basicGlow(0xffc457), 1.0, 0.74, 0.3), sx, 1.37, 0.47);
+    mk(body, sculpted('dzwonnik-habit', () => drape([
+      [1.12, 0.3, 0.26, 0], [0.98, 0.7, 0.42, 0.03], [0.6, 0.6, 0.46, 0.06], [0.12, 0.5, 0.44, 0.09], [-0.4, 0.62, 0.58, 0.12], [-1.14, 0.84, 0.8, 0.15],
+    ], { folds: 13, hex: 0x3a4a3e, hem: 0x141b17, ragged: 0.35, slit: 0.2, seed: 12 })), habit);
+    mk(body, sculpted('dzwonnik-kaptur', () => sculpt([
+      { a: [-0.5, 0.98, -0.12], b: [0.5, 0.98, -0.12], ra: 0.32, hex: 0x26322a },
+      { a: [0, 1.16, -0.2], ra: 0.4, hex: 0x222c26 },
+      { a: [0, 1.32, 0.12], b: [0, 1.46, 0.08], ra: 0.32, rb: 0.27, hex: 0x3a4a3e },
+      { a: [0, 1.66, -0.02], b: [0, 1.62, -0.24], ra: 0.14, rb: 0.05, hex: 0x3a4a3e },
+      { a: [0, 1.3, 0.42], b: [0, 1.44, 0.4], ra: 0.19, rb: 0.16, flat: 1.4, cut: true, hex: 0 },
+    ], { cell: 0.05, blend: 0.2, bump: 0.03, bumpScale: 6, crust: 0xcfcdb8, crustAmount: 0.24, cavity: 0.8, seed: 14 })), habit);
+    mk(body, new THREE.SphereGeometry(0.2, 14, 10), new THREE.MeshBasicMaterial({ color: 0x030504 }), 0, 1.36, 0.17);
+    for (const sx of [-0.08, 0.08]) mk(body, new THREE.SphereGeometry(0.038, 10, 8), addGlow(basicGlow(0xffc457), 1.0, 0.74, 0.3), sx, 1.4, 0.35);
+    // sznur z węzłami w pasie
+    mk(body, new THREE.TorusGeometry(0.5, 0.035, 8, 36), brassDark, 0, 0.12, 0, Math.PI / 2, 0, 0, 1.04, 0.94, 1);
+    for (const [x, len] of [[0.12, 0.62], [0.2, 0.48]] as const) mk(body, sculpted(`sznur-${len}`, () => strand(len, 0.03, 0x8a7846, len * 9)), wet, x, 0.1, 0.5);
     // wielki dzwon na jarzmie nad plecami
     mk(body, new THREE.BoxGeometry(1.5, 0.14, 0.16), brassDark, 0, 1.78, -0.55);
     for (const sx of [-0.62, 0.62]) mk(body, new THREE.BoxGeometry(0.11, 1.0, 0.11), brassDark, sx, 1.3, -0.52);
-    mk(body, new THREE.CylinderGeometry(0.2, 0.52, 0.78, 20, 1, true), brass, 0, 1.3, -0.62);
-    mk(body, new THREE.SphereGeometry(0.205, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), brass, 0, 1.69, -0.62);
-    mk(body, new THREE.TorusGeometry(0.52, 0.055, 8, 28), brass, 0, 0.91, -0.62, Math.PI / 2);
+    mk(body, new THREE.LatheGeometry([[0, 0.5], [0.1, 0.49], [0.19, 0.43], [0.235, 0.3], [0.26, 0.05], [0.33, -0.16], [0.46, -0.32], [0.56, -0.38], [0.57, -0.42], [0.5, -0.42], [0.36, -0.24], [0.2, 0.2]].map(([x, y]) => new THREE.Vector2(x, y)), 40), brass, 0, 1.32, -0.68);
+    for (const y of [0.3, 0.24, -0.2]) mk(body, new THREE.TorusGeometry(y > 0 ? 0.245 : 0.37, 0.014, 6, 36), brassDark, 0, 1.32 + y, -0.68, Math.PI / 2);
+    mk(body, new THREE.TorusGeometry(0.07, 0.025, 8, 16), brassDark, 0, 1.84, -0.62);
     mk(body, new THREE.SphereGeometry(0.11, 10, 8), addGlow(basicGlow(0xd89a3c), 0.7, 0.5, 0.2), 0, 0.92, -0.62);
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2;
-      mk(body, new THREE.BoxGeometry(0.09, 0.62 + (i % 3) * 0.2, 0.03), weed, Math.sin(a) * 0.7, -0.5, Math.cos(a) * 0.7, 0, a, 0.08);
+    for (let i = 0; i < 22; i++) {
+      const a = i * 2.4, r = i % 2 ? 0.62 : 0.5;
+      mk(body, sculpted(`dz-wodorost-${i % 6}`, () => strand(0.7 + (i % 6) * 0.13, 0.045, [0x56603a, 0x3f4a2c, 0x6a6a3c][i % 3], i * 1.9)), wet, Math.sin(a) * r, i % 2 ? 0.98 : 0.05, Math.cos(a) * r * 0.72 - 0.05, 0, a, 0);
     }
-    for (const [ox, oy, h, rz] of [
-      [-0.62, 1.26, 0.5, 0.5],
-      [0.66, 1.22, 0.44, -0.55],
-      [0.4, 1.34, 0.3, -0.2],
-    ] as const) {
-      mk(body, new THREE.ConeGeometry(0.1, h, 6), salt, ox, oy, 0, 0, 0, rz);
+    for (const [ox, oy, size, seed, rz] of [[-0.66, 1.22, 0.5, 51, 0.6], [0.68, 1.2, 0.44, 57, -0.65], [0.36, 1.32, 0.3, 63, -0.2]] as const) {
+      mk(body, sculpted(`druza-${size}-${seed}`, () => crystalCluster(size, 7, seed)), crystal, ox, oy, -0.08, 0, 0, rz);
     }
     for (const side of [-1, 1] as const) {
       const pivot = new THREE.Group();
       pivot.position.set(side * 0.74, 0.9, 0.05);
       body.add(pivot);
-      mk(pivot, new THREE.BoxGeometry(0.28, 0.82, 0.3), habit, 0, -0.4, 0);
-      mk(pivot, new THREE.SphereGeometry(0.2, 10, 8), salt, 0, -0.9, 0.05);
+      mk(pivot, sculpted('dzwonnik-rekaw', () => drape([
+        [0.14, 0.1, 0.1, 0], [0.04, 0.21, 0.22, 0.03], [-0.4, 0.19, 0.21, 0.09], [-0.86, 0.27, 0.31, 0.15],
+      ], { folds: 7, hex: 0x3a4a3e, hem: 0x18201b, ragged: 0.25, seed: 9 })), habit);
+      mk(pivot, sculpted('dzwonnik-dlon', () => {
+        const lumps: Lump[] = [{ a: [0, -0.6, 0], b: [0, -0.92, 0.06], ra: 0.09, rb: 0.1, hex: 0x5a6654 }, { a: [0, -0.99, 0.08], ra: 0.14, flat: 0.85, hex: 0x6c7763 }];
+        for (let k = 0; k < 4; k++) lumps.push({ a: [(k - 1.5) * 0.07, -1.05, 0.16], b: [(k - 1.5) * 0.075, -1.14, 0.06], ra: 0.042, rb: 0.035, hex: 0x4c5646 });
+        return sculpt(lumps, { cell: 0.03, blend: 0.07, bump: 0.015, bumpScale: 9, crust: 0xd9d6c4, crustAmount: 0.25, cavity: 0.7, seed: 3 });
+      }), habit);
       if (side < 0) armL = pivot;
       else {
         armR = pivot;
         // ręczny dzwon-młot
-        mk(pivot, new THREE.CylinderGeometry(0.045, 0.045, 0.46, 8), brassDark, 0, -1.05, 0.14, 0.7);
-        mk(pivot, new THREE.CylinderGeometry(0.14, 0.34, 0.46, 16), brass, 0, -1.3, 0.36, 0.7);
+        mk(pivot, new THREE.CylinderGeometry(0.045, 0.045, 0.62, 10), brassDark, 0, -1.02, 0.12, 0.7);
+        mk(pivot, new THREE.LatheGeometry([[0, 0.24], [0.1, 0.235], [0.15, 0.18], [0.17, 0.05], [0.22, -0.12], [0.33, -0.22], [0.35, -0.25], [0.3, -0.25], [0.2, -0.1], [0.12, 0.15]].map(([x, y]) => new THREE.Vector2(x, y)), 28), brass, 0, -1.3, 0.36, 0.7);
       }
     }
     armRestX = -0.2;
@@ -1642,26 +1687,45 @@ function buildEnemyRig(kind: EnemyKind): EnemyRig {
     const face = stdMat(0xcfc9b8, 0.55);
     const red = stdMat(0x6e1f1a, 0.8);
     const brass = stdMat(0xb8933f, 0.35, 0.8);
-    mk(body, new THREE.CylinderGeometry(0.34, 0.62, 1.55, 16), coat, 0, -0.36, 0);
-    mk(body, new THREE.CylinderGeometry(0.4, 0.33, 0.8, 14), coat, 0, 0.8, 0);
-    mk(body, new THREE.BoxGeometry(0.96, 0.16, 0.42), coatDark, 0, 1.18, 0);
+    const cloth = skin(0.72, 0.06, 0x7f98a6, 0.14, THREE.DoubleSide);
+    mk(body, sculpted('naczelnik-plaszcz', () => drape([
+      [1.3, 0.13, 0.12, 0], [1.22, 0.42, 0.2, 0], [1.0, 0.45, 0.25, 0.02], [0.44, 0.33, 0.27, 0.05], [0.2, 0.38, 0.32, 0.08], [-0.4, 0.5, 0.45, 0.11], [-1.12, 0.62, 0.58, 0.14],
+    ], { folds: 10, hex: 0x36404a, hem: 0x1a2026, ragged: 0.05, slit: 0.22, seed: 17 })), cloth);
+    // postawiony kołnierz i klapy
+    mk(body, sculpted('naczelnik-kolnierz', () => drape([[1.5, 0.235, 0.22, 0.02], [1.36, 0.19, 0.18, 0.02], [1.24, 0.2, 0.17, 0]], { folds: 5, hex: 0x1d242b, hem: 0x2a3138, slit: 0, seed: 2 })), cloth);
+    for (const side of [-1, 1]) mk(body, new THREE.BoxGeometry(0.13, 0.46, 0.025), coatDark, side * 0.09, 1.02, 0.27, 0.1, side * 0.25, side * 0.3);
     for (const side of [-1, 1]) mk(body, new THREE.BoxGeometry(0.24, 0.05, 0.3), red, side * 0.4, 1.29, 0);
     mk(body, new THREE.CylinderGeometry(0.37, 0.37, 0.12, 16), belt, 0, 0.42, 0);
     mk(body, new THREE.BoxGeometry(0.14, 0.11, 0.05), brass, 0, 0.42, 0.37);
     for (let i = 0; i < 4; i++) mk(body, new THREE.SphereGeometry(0.032, 8, 6), brass, 0.07, 1.06 - i * 0.17, 0.39 - i * 0.015);
-    mk(body, new THREE.SphereGeometry(0.23, 18, 14), face, 0, 1.52, 0.02, 0, 0, 0, 0.9, 1.2, 0.95);
-    mk(body, new THREE.CylinderGeometry(0.3, 0.25, 0.17, 18), coatDark, 0, 1.8, 0);
-    mk(body, new THREE.CylinderGeometry(0.255, 0.255, 0.06, 18), red, 0, 1.72, 0);
-    mk(body, new THREE.BoxGeometry(0.36, 0.03, 0.2), belt, 0, 1.7, 0.26, 0.2);
+    mk(body, sculpted('naczelnik-glowa', () => sculpt([
+      { a: [0, 1.6, 0], ra: 0.2, hex: 0xcfc9b8 },
+      { a: [0, 1.46, 0.05], ra: 0.145, hex: 0xc4bdab },
+      { a: [0, 1.25, -0.02], b: [0, 1.42, 0], ra: 0.1, hex: 0xb5ae9c },
+      { a: [0, 1.52, 0.19], b: [0, 1.6, 0.16], ra: 0.028, hex: 0xcfc9b8 },
+      { a: [-0.19, 1.54, 0], ra: 0.04, hex: 0xc4bdab }, { a: [0.19, 1.54, 0], ra: 0.04, hex: 0xc4bdab },
+      // zarys oczodołów pod gładką skórą
+      { a: [-0.075, 1.575, 0.235], ra: 0.05, cut: true, hex: 0 }, { a: [0.075, 1.575, 0.235], ra: 0.05, cut: true, hex: 0 },
+    ], { cell: 0.026, blend: 0.09, bump: 0.004, bumpScale: 9, cavity: 0.9, seed: 1 })), skin(0.5, 0, 0xcfd6da, 0.08));
+    mk(body, new THREE.LatheGeometry([[0.225, -0.1], [0.23, -0.02], [0.33, 0.07], [0.34, 0.1], [0.3, 0.13], [0, 0.15]].map(([x, y]) => new THREE.Vector2(x, y)), 32), coatDark, 0, 1.8, 0, -0.08);
+    mk(body, new THREE.CylinderGeometry(0.238, 0.234, 0.06, 32), red, 0, 1.745, 0);
+    mk(body, new THREE.CylinderGeometry(0.25, 0.27, 0.022, 24, 1, false, -1.05, 2.1), belt, 0, 1.69, 0.09, 0.28);
     mk(body, new THREE.SphereGeometry(0.04, 8, 6), addGlow(basicGlow(0xffdc8a), 0.95, 0.78, 0.4), 0, 1.82, 0.28);
     for (const sx of [-0.17, 0.17]) mk(body, new THREE.BoxGeometry(0.2, 0.3, 0.3), belt, sx, -1.0, 0.04);
     for (const side of [-1, 1] as const) {
       const pivot = new THREE.Group();
       pivot.position.set(side * 0.52, 1.08, 0);
       body.add(pivot);
-      mk(pivot, new THREE.BoxGeometry(0.17, 0.72, 0.2), coat, 0, -0.34, 0);
-      mk(pivot, new THREE.BoxGeometry(0.16, 0.62, 0.18), coatDark, 0, -0.94, 0.03, 0.08);
-      mk(pivot, new THREE.SphereGeometry(0.1, 8, 6), face, 0, -1.3, 0.05);
+      mk(pivot, sculpted('naczelnik-rekaw', () => drape([
+        [0.14, 0.05, 0.06, 0], [0.06, 0.12, 0.13, 0.02], [-0.35, 0.1, 0.12, 0.06], [-0.62, 0.095, 0.115, 0.1], [-1.16, 0.105, 0.12, 0.05],
+      ], { folds: 5, hex: 0x36404a, hem: 0x1a2026, seed: 21, lean: 0.05 })), cloth);
+      mk(pivot, new THREE.CylinderGeometry(0.115, 0.12, 0.1, 20), red, 0, -1.08, 0.05);
+      mk(pivot, sculpted('naczelnik-dlon', () => {
+        const lumps: Lump[] = [{ a: [0, -1.1, 0.05], b: [0, -1.26, 0.06], ra: 0.055, rb: 0.065, hex: 0x15110d }];
+        for (let k = 0; k < 4; k++) lumps.push({ a: [(k - 1.5) * 0.034, -1.3, 0.07], b: [(k - 1.5) * 0.036, -1.42, 0.1], ra: 0.021, rb: 0.017, hex: 0x1d1712 });
+        lumps.push({ a: [-0.05, -1.24, 0.08], b: [-0.06, -1.33, 0.14], ra: 0.022, rb: 0.018, hex: 0x1d1712 });
+        return sculpt(lumps, { cell: 0.018, blend: 0.035, cavity: 0.6, seed: 2 });
+      }), skin(0.45, 0.05));
       if (side < 0) armL = pivot;
       else {
         armR = pivot;
@@ -1680,52 +1744,57 @@ function buildEnemyRig(kind: EnemyKind): EnemyRig {
     root.scale.setScalar(1.36);
   } else {
     // ── STRÓŻ WYROBISK: masywna elitarna sylwetka (skala 1.38×), kryształy soli, mosiężny łańcuch z dzwonem
-    const rock = stdMat(0x403c33, 0.95);
-    const rockLight = stdMat(0x57523f, 0.92);
-    const rockDark = stdMat(0x2a2823, 0.96);
-    const crystal = new THREE.MeshStandardMaterial({ color: 0xd2e0dd, roughness: 0.3, metalness: 0.08, emissive: 0x1c2a2a, emissiveIntensity: 0.6 });
+    const rock = skin(0.94, 0, 0x8fa39b, 0.1);
+    const crystal = skin(0.22, 0.08, 0xcfeee6, 0.3);
     const brass = stdMat(0xb8933f, 0.35, 0.8);
     const brassDark = stdMat(0x7a6128, 0.42, 0.8);
     const iron = stdMat(0x22252a, 0.55, 0.7);
     const glowEye = basicGlow(0xffb347);
+    const STONE = 0x4a453a, LIGHT = 0x6a6350, DEEP = 0x2c2a25;
 
-    // nogi i stopy
-    for (const sx of [-1, 1] as const) {
-      mk(body, new THREE.BoxGeometry(0.36, 0.8, 0.4), rock, sx * 0.33, -0.62, 0);
-      mk(body, new THREE.BoxGeometry(0.44, 0.2, 0.58), rockLight, sx * 0.34, -1.04, 0.08);
-      mk(body, new THREE.BoxGeometry(0.28, 0.24, 0.08), iron, sx * 0.33, -0.42, 0.22);
-    }
-    // biodra / fartuch kamienny
-    mk(body, new THREE.BoxGeometry(1.02, 0.32, 0.66), rockLight, 0, -0.1, 0);
-    for (const sx of [-0.36, 0, 0.36]) {
-      mk(body, new THREE.BoxGeometry(0.26, 0.36, 0.07), rockDark, sx, -0.34, 0.36, 0.1);
-    }
-    // tors
-    mk(body, new THREE.BoxGeometry(1.18, 0.98, 0.74), rock, 0, 0.56, 0);
-    mk(body, new THREE.BoxGeometry(0.84, 0.52, 0.09), rockLight, 0, 0.62, 0.4);
-    mk(body, new THREE.BoxGeometry(0.3, 0.2, 0.05), iron, 0, 0.68, 0.46);
-    // solne żyły na torsie
-    mk(body, new THREE.BoxGeometry(0.05, 0.42, 0.03), crystal, -0.3, 0.56, 0.46, 0, 0, 0.35);
-    mk(body, new THREE.BoxGeometry(0.04, 0.3, 0.03), crystal, 0.28, 0.42, 0.46, 0, 0, -0.5);
-    // barki + kryształy soli
-    for (const side of [-1, 1] as const) {
-      mk(body, new THREE.BoxGeometry(0.52, 0.42, 0.6), rockLight, side * 0.76, 1.02, 0);
-      const cluster: Array<[number, number, number, number, number]> = [
-        [side * 0.66, 1.46, -0.08, 0.5, 0.12],
-        [side * 0.86, 1.42, 0.08, 0.62, -0.28],
-        [side * 0.94, 1.36, -0.14, 0.4, -0.55],
-        [side * 0.56, 1.34, 0.2, 0.34, 0.3],
+    // skalne cielsko: zlepione, popękane bloki z jednego odlewu
+    mk(body, sculpted('stroz-tors', () => {
+      const lumps: Lump[] = [
+        { a: [0, 0.62, -0.02], box: [0.6, 0.42, 0.36], ra: 0.14, hex: STONE },
+        { a: [0, 0.16, 0], box: [0.44, 0.24, 0.29], ra: 0.1, hex: DEEP },
+        { a: [0, -0.12, 0], box: [0.52, 0.17, 0.34], ra: 0.08, hex: LIGHT },
+        { a: [-0.28, 0.72, 0.32], box: [0.25, 0.22, 0.13], ra: 0.09, hex: LIGHT },
+        { a: [0.28, 0.72, 0.32], box: [0.25, 0.22, 0.13], ra: 0.09, hex: LIGHT },
+        { a: [0, 1.02, -0.22], box: [0.42, 0.22, 0.26], ra: 0.14, hex: STONE },
+        { a: [0, 1.2, 0.1], box: [0.2, 0.18, 0.2], ra: 0.08, hex: DEEP },
+        { a: [0, 1.36, 0.22], box: [0.23, 0.055, 0.1], ra: 0.03, hex: LIGHT },
+        { a: [0, 1.06, 0.24], box: [0.17, 0.07, 0.1], ra: 0.04, hex: STONE },
+        // szczelina wzroku i pęknięcia piersi
+        { a: [-0.16, 1.27, 0.34], b: [0.16, 1.27, 0.34], ra: 0.05, cut: true, hex: 0 },
+        { a: [-0.02, 1.0, 0.5], b: [0.04, 0.46, 0.46], ra: 0.045, cut: true, hex: 0 },
+        { a: [0.04, 0.5, 0.48], b: [0.42, 0.34, 0.42], ra: 0.035, cut: true, hex: 0 },
       ];
-      for (const [cx, cy, cz, h, rz] of cluster) {
-        mk(body, new THREE.ConeGeometry(0.11, h, 6), crystal, cx, cy, cz, 0.1, side * 0.6, rz);
+      for (const sx of [-1, 1]) {
+        lumps.push({ a: [sx * 0.76, 1.0, -0.02], box: [0.29, 0.24, 0.31], ra: 0.11, hex: LIGHT });
+        lumps.push({ a: [sx * 0.32, -0.44, 0], box: [0.19, 0.25, 0.21], ra: 0.08, hex: STONE });
+        lumps.push({ a: [sx * 0.33, -0.86, 0.02], box: [0.2, 0.24, 0.23], ra: 0.08, hex: LIGHT });
+        lumps.push({ a: [sx * 0.35, -1.08, 0.1], box: [0.23, 0.1, 0.32], ra: 0.05, hex: DEEP });
       }
-      mk(body, new THREE.OctahedronGeometry(0.15, 0), crystal, side * 0.7, 1.3, 0.24, 0.4, 0.5, 0);
+      return sculpt(lumps, { cell: 0.06, blend: 0.07, bump: 0.05, bumpScale: 4.5, crust: 0xd2d6cc, crustAmount: 0.26, cavity: 0.8, flat: true, seed: 23 });
+    }), rock);
+    // solne żyły świecące w pęknięciach
+    for (const [x, y, len, rz] of [[0, 0.86, 0.26, 0.05], [0.02, 0.6, 0.24, -0.1], [0.15, 0.44, 0.2, 1.1], [0.32, 0.37, 0.16, 1.2]] as const) {
+      mk(body, new THREE.OctahedronGeometry(0.5, 0), addGlow(basicGlow(0xffb347), 0.75, 0.5, 0.2), x, y, 0.425, 0, 0, rz, 0.045, len, 0.05);
     }
-    // głowa
-    mk(body, new THREE.BoxGeometry(0.36, 0.32, 0.36), rockDark, 0, 1.24, 0.06);
-    mk(body, new THREE.BoxGeometry(0.42, 0.1, 0.12), rockLight, 0, 1.36, 0.2);
-    mk(body, new THREE.BoxGeometry(0.07, 0.055, 0.04), addGlow(glowEye, 1.0, 0.7, 0.28), -0.1, 1.26, 0.25);
-    mk(body, new THREE.BoxGeometry(0.07, 0.055, 0.04), addGlow(basicGlow(0xffb347), 1.0, 0.7, 0.28), 0.1, 1.26, 0.25);
+    // żelazne okucia i fartuch z blach
+    mk(body, new THREE.CylinderGeometry(0.5, 0.52, 0.12, 8, 1, true), stdMat(0x22252a, 0.55, 0.7, { side: THREE.DoubleSide }), 0, 0.06, 0, 0, Math.PI / 8, 0, 1.08, 1, 0.74);
+    for (const sx of [-0.33, 0, 0.33]) {
+      mk(body, new THREE.BoxGeometry(0.29, 0.4, 0.035), iron, sx, -0.2, 0.41 - Math.abs(sx) * 0.1, 0.12, sx * 0.4);
+      for (const k of [-1, 1]) mk(body, new THREE.SphereGeometry(0.02, 6, 5), brassDark, sx + k * 0.1, -0.06, 0.445 - Math.abs(sx) * 0.1);
+    }
+    // druzy soli wyrastające z barków i pleców
+    for (const [x, y, z, size, seed, rx, rz] of [
+      [0.72, 1.2, -0.02, 0.72, 71, 0, -0.25], [-0.74, 1.2, 0, 0.6, 77, 0, 0.3], [0.98, 1.05, 0.08, 0.4, 83, 0.2, -0.9], [-0.98, 1.05, -0.05, 0.46, 89, -0.2, 0.9],
+      [0.2, 1.18, -0.4, 0.62, 95, -0.7, -0.15], [-0.26, 1.1, -0.42, 0.5, 101, -0.8, 0.2],
+    ] as const) mk(body, sculpted(`druza-${size}-${seed}`, () => crystalCluster(size, 8, seed)), crystal, x, y, z, rx, 0, rz);
+    // oczy w szczelinie
+    mk(body, new THREE.SphereGeometry(0.5, 10, 8), addGlow(glowEye, 1.0, 0.7, 0.28), -0.085, 1.27, 0.285, 0, 0, 0, 0.075, 0.045, 0.04);
+    mk(body, new THREE.SphereGeometry(0.5, 10, 8), addGlow(basicGlow(0xffb347), 1.0, 0.7, 0.28), 0.085, 1.27, 0.285, 0, 0, 0, 0.075, 0.045, 0.04);
     // mosiężny łańcuch przez pierś (od lewego barku do prawego boku)
     for (let k = 0; k < 6; k++) {
       const tt = k / 5;
@@ -1740,12 +1809,22 @@ function buildEnemyRig(kind: EnemyKind): EnemyRig {
       const pivot = new THREE.Group();
       pivot.position.set(side * 0.84, 0.94, 0);
       body.add(pivot);
-      mk(pivot, new THREE.BoxGeometry(0.3, 0.72, 0.34), rock, 0, -0.36, 0);
-      mk(pivot, new THREE.SphereGeometry(0.21, 10, 8), rockLight, 0, -0.74, 0);
-      mk(pivot, new THREE.BoxGeometry(0.42, 0.56, 0.46), rockLight, 0, -1.06, 0.02);
-      mk(pivot, new THREE.BoxGeometry(0.46, 0.1, 0.5), iron, 0, -0.86, 0.02);
-      mk(pivot, new THREE.BoxGeometry(0.46, 0.1, 0.5), iron, 0, -1.26, 0.02);
-      mk(pivot, new THREE.ConeGeometry(0.09, 0.3, 6), crystal, side * 0.16, -0.52, -0.1, -0.3, 0, side * 0.5);
+      mk(pivot, sculpted(`stroz-ramie-${side}`, () => {
+        const lumps: Lump[] = [
+          { a: [0, -0.02, 0], ra: 0.2, hex: DEEP },
+          { a: [0, -0.34, 0], box: [0.16, 0.26, 0.18], ra: 0.07, hex: STONE },
+          { a: [0, -0.68, 0.01], ra: 0.17, hex: DEEP },
+          { a: [side * 0.02, -1.0, 0.03], box: [0.23, 0.27, 0.25], ra: 0.09, hex: LIGHT },
+          { a: [side * 0.02, -1.36, 0.06], box: [0.21, 0.14, 0.2], ra: 0.06, hex: STONE },
+        ];
+        for (let k = 0; k < 3; k++) lumps.push({ a: [side * 0.02 + (k - 1) * 0.14, -1.44, 0.2], box: [0.062, 0.1, 0.09], ra: 0.03, hex: LIGHT });
+        return sculpt(lumps, { cell: 0.052, blend: 0.05, bump: 0.04, bumpScale: 5, crust: 0xd2d6cc, crustAmount: 0.24, cavity: 0.8, flat: true, seed: 31 + side });
+      }), rock);
+      for (const y of [-0.82, -1.2]) {
+        mk(pivot, new THREE.BoxGeometry(0.52, 0.09, 0.56), iron, side * 0.02, y, 0.03);
+        for (const k of [-1, 1]) mk(pivot, new THREE.SphereGeometry(0.03, 7, 6), brassDark, side * 0.02 + k * 0.17, y, 0.315);
+      }
+      mk(pivot, sculpted(`druza-stroz-${side}`, () => crystalCluster(0.36, 6, 110 + side)), crystal, side * 0.17, -0.45, -0.08, 0, 0, -side * 1.1);
       if (side < 0) armL = pivot;
       else armR = pivot;
     }
