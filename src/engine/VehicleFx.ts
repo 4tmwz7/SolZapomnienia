@@ -186,9 +186,21 @@ export class VehicleFx {
     this.roll = this.rollVel = this.pitch = this.pitchVel = 0;
   }
 
+  /** Koła już poszły za terenem o tyle radianów, a nadwozie jeszcze nie — dogania je na resorach. */
+  follow(dPitch: number, dRoll: number): void {
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dPitch * 0.7, -0.09, 0.09);
+    this.roll = THREE.MathUtils.clamp(this.roll - dRoll * 0.7, -0.1, 0.1);
+  }
+
+  /** Uderzenie: nurkowanie (dodatnie) albo zadarcie nosa. */
+  kick(pitch: number): void {
+    this.pitchVel += pitch * 14;
+  }
+
   settle(parts: VehicleParts): void {
     this.lift();
     parts.body?.rotation.set(0, 0, 0);
+    if (parts.body) parts.body.position.y = PIVOT_Y;
     if (parts.reverseLamps) parts.reverseLamps.visible = false;
   }
 
@@ -206,6 +218,8 @@ export class VehicleFx {
     surface: SurfaceId,
     air: boolean,
     wet: boolean,
+    /** ugięcie resorów [m] */
+    heave: number,
   ): void {
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
@@ -226,12 +240,13 @@ export class VehicleFx {
     } else {
       lean.rotation.z = 0;
       parts.body?.rotation.set(this.pitch, 0, this.roll);
+      if (parts.body) parts.body.position.y = PIVOT_Y + THREE.MathUtils.clamp(heave, -0.12, 0.14);
     }
     tail.color.setHex(TAIL).multiplyScalar(car.braking ? 2.6 : 0.75);
     if (parts.reverseLamps) parts.reverseLamps.visible = car.reversing;
 
     const speed = Math.abs(car.u);
-    const skidding = !air && car.slip > 0.25 && speed > 3;
+    const skidding = !air && car.slip > 0.25 && (speed > 3 || (car.spin > 0.3 && speed > 0.4));
     for (let i = 0; i < 2; i++) {
       const side = parts.track === 0 ? 0 : i === 0 ? -parts.track : parts.track;
       if (!skidding || (i === 1 && parts.track === 0)) {

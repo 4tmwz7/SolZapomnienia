@@ -22,17 +22,14 @@ import {
   formatZloty,
 } from '../data/combat';
 import { NPCS, TESTIMONIES } from '../data/narrative';
-import { drawProvince } from './ProvinceMap';
+import { formatDistance, Minimap, MINIMAP_SIZE, minimapCssSize, placeName, turnText, TURN_PATH, type MapView } from './Minimap';
 import { ARTIFACTS, ECHOES, FAST_TRAVEL_STOPS, INTERIORS, INVESTIGATION_LINKS, MINIGAMES, POIS, REGIONS } from '../data/world';
 import { gameStore } from '../systems/GameStore';
 import { voiceSynth } from '../systems/VoiceSynth';
 import { INTERIOR_LABYRINTHS } from '../data/labyrinths';
 import { MINE_CHAMBERS, MINE_RAIL_EDGES, MINE_RAIL_NODES } from '../data/mineData';
-import {
-  CAPITAL_SERVICE_SPOTS,
-} from '../engine/CapitalWorldBuilder';
-import { MOUNTAIN_ROAD, MOUNTAIN_SUMMIT } from '../engine/MountainZoneBuilder';
-import { drawSatelliteTiles, getSatelliteMap } from './SatelliteMap';
+import { navRoute } from '../engine/NavRoute';
+import { getTerrainHeight } from '../engine/Terrain';
 import {
   DAY_PHASE_LABELS,
   WORLD_HALF_SIZE,
@@ -48,6 +45,8 @@ import {
 
 export interface ExtrasCallbacks {
   onOpenHelp?: () => void;
+  /** liczniki auta, lot i kamera dla minimapy */
+  getMapView?: () => MapView;
   onReplayTutorial?: () => void;
   onSkipTutorial?: () => void;
   isTutorialActive?: () => boolean;
@@ -78,16 +77,6 @@ type Panel = 'zenit' | 'board' | 'shop' | 'settings';
 const STYLE_ID = 'sz-extras-style';
 const FILM_FRAMES = 36;
 const PHOTO_MAX_WIDTH = 640;
-/** jednostki rysowania; rozmiar na ekranie zależy od wysokości okna (minimapCssSize) */
-const MINIMAP_SIZE = 230;
-const MINIMAP_RANGE = 130;
-const MINIMAP_SATELLITE_SIZE = 256;
-
-/** Bok minimapy w pikselach CSS — ta sama reguła co `--ms` w stylach. */
-function minimapCssSize(): number {
-  return Math.min(440, Math.max(210, window.innerHeight * 0.25));
-}
-
 const DEFAULT_SETTINGS: GameSettings = {
   postProcessing: true,
   bloomEnabled: true,
@@ -115,6 +104,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   radioVolume: 0.65,
   mouseSensitivity: 1,
   showMinimap: true,
+  minimapRotate: true,
   objectiveGuide: true,
   hdr: 'auto',
   hdrPeakNits: 600,
@@ -372,7 +362,27 @@ const STYLES = `
 .szx-clock{width:100%;text-align:right;font:600 11px var(--mono);color:var(--a);border-top:1px dashed var(--m);padding-top:3px}
 .szx-map{--ms:clamp(210px,25vh,440px);width:calc(var(--ms) + 10px);height:calc(var(--ms) + 10px);padding:4px;background:var(--p);border:1px solid var(--m);
   box-shadow:0 3px 10px rgba(10,8,6,.45)}
+.szx-map{height:auto}
 .szx-map canvas{display:block;width:var(--ms);height:var(--ms)}
+.szx-place{display:flex;justify-content:space-between;gap:8px;padding:4px 3px 1px;font:600 11px var(--mono);color:var(--s)}
+.szx-place b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.szx-place span{flex:none;color:var(--a)}
+.szx-place[hidden],.szx-turn[hidden],.szx-drive[hidden]{display:none}
+.szx-turn{display:flex;align-items:center;gap:7px;box-sizing:border-box;width:calc(clamp(210px,25vh,440px) + 18px);padding:5px 8px;background:var(--a);color:#f4eedd;font:600 11.5px var(--mono);box-shadow:0 3px 10px rgba(10,8,6,.45)}
+.szx-turn svg{flex:none;width:21px;height:21px;fill:none;stroke:#f2bd1f;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.szx-turn b{flex:1;line-height:1.25}
+.szx-turn span{flex:none;font-size:10px;opacity:.8}
+.szx-turn.is-near{background:var(--r)}
+.szx-turn.is-near svg{stroke:#fff3d0}
+.szx-drive{position:relative;display:flex;align-items:baseline;gap:6px;box-sizing:border-box;width:calc(clamp(210px,25vh,440px) + 18px);padding:3px 10px 11px;background:#1c1712;color:#f4eedd;border:1px solid var(--m);box-shadow:0 3px 10px rgba(10,8,6,.45);font-family:var(--mono)}
+.szx-drive strong{min-width:3ch;text-align:right;font:700 30px/1.1 var(--mono);font-variant-numeric:tabular-nums}
+.szx-drive small{font-size:11px;opacity:.75}
+.szx-drive .szx-gear{margin-left:auto;font:700 20px/1 var(--mono);color:#f2bd1f}
+.szx-drive em{order:-1;position:absolute;left:auto;right:44px;top:6px;padding:1px 5px;background:var(--r);font:700 9px var(--mono)}
+.szx-rpm{position:absolute;left:10px;right:10px;bottom:5px;height:4px;background:rgba(244,238,221,.18)}
+.szx-rpm div{height:100%;width:0;background:#c9ab72}
+.szx-drive.is-red .szx-rpm div{background:#e2543c}
+@media (max-height:760px){.szx-corner{--mw:calc(clamp(210px,25vh,440px) + 18px)}.szx-turn,.szx-drive{position:absolute;right:calc(var(--mw) + 8px);width:200px}.szx-turn{top:102px}.szx-drive{top:158px}}
 .szx-boss{position:fixed;top:100px;left:50%;transform:translateX(-50%);z-index:41;width:min(520px,60vw);text-align:center;pointer-events:none}
 .szx-boss-name{display:inline-block;background:var(--p);border:1px solid var(--m);padding:2px 14px;font:700 13px var(--mono);letter-spacing:.14em;text-transform:uppercase}
 .szx-boss-track{height:14px;margin-top:3px;background:#1c1712;border:2px solid var(--m);box-shadow:0 0 0 1px #3d2e1c,0 4px 10px rgba(10,8,6,.5)}
@@ -478,6 +488,18 @@ export class ExtrasController {
   private readonly bossEl: HTMLDivElement;
   private readonly bossNameEl: HTMLSpanElement;
   private readonly bossFillEl: HTMLDivElement;
+  private readonly minimap = new Minimap();
+  private readonly placeEl: HTMLElement;
+  private readonly altEl: HTMLElement;
+  private readonly turnEl: HTMLElement;
+  private readonly leftEl: HTMLElement;
+  private readonly turnIcon: SVGPathElement;
+  private readonly driveEl: HTMLElement;
+  private readonly speedEl: HTMLElement;
+  private readonly gearEl: HTMLElement;
+  private readonly brakeEl: HTMLElement;
+  private readonly rpmEl: HTMLElement;
+  private lastInfo = 0;
   private readonly overlay: HTMLDivElement;
   private readonly observer: MutationObserver | null = null;
 
@@ -520,7 +542,11 @@ export class ExtrasController {
           <button type="button" data-act="open-settings"><kbd>[O]</kbd> Opcje</button>
           <div class="szx-clock"></div>
         </nav>
-        <div class="szx-map" hidden><canvas aria-label="Minimapa"></canvas></div>
+        <div class="szx-map" hidden><canvas aria-label="Minimapa"></canvas>
+          <div class="szx-place" hidden><b></b><span></span></div>
+        </div>
+        <div class="szx-turn" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><b></b><span></span></div>
+        <div class="szx-drive" hidden aria-label="Prędkość"><strong>0</strong><small>km/h</small><i class="szx-gear">N</i><em hidden>RĘCZNY</em><div class="szx-rpm"><div></div></div></div>
       </div>
       <div class="szx-boss" hidden>
         <span class="szx-boss-name"></span>
@@ -535,6 +561,16 @@ export class ExtrasController {
     this.clockEl = q('.szx-clock');
     this.mapWrap = q('.szx-map');
     this.mapCanvas = q('.szx-map canvas');
+    this.placeEl = q('.szx-place b');
+    this.altEl = q('.szx-place span');
+    this.turnEl = q('.szx-turn b');
+    this.leftEl = q('.szx-turn span');
+    this.turnIcon = q('.szx-turn path');
+    this.driveEl = q('.szx-drive');
+    this.speedEl = q('.szx-drive strong');
+    this.gearEl = q('.szx-gear');
+    this.brakeEl = q('.szx-drive em');
+    this.rpmEl = q('.szx-rpm div');
     this.bossEl = q('.szx-boss');
     this.bossNameEl = q('.szx-boss-name');
     this.bossFillEl = q('.szx-boss-fill');
@@ -668,7 +704,11 @@ export class ExtrasController {
     const showMap = !!s.settings?.showMinimap;
     this.mapWrap.hidden = !showMap;
     const now = performance.now();
-    if (showMap && !this.corner.hidden && now - this.lastMapDraw > 48) {
+    if (!this.corner.hidden && now - this.lastInfo > 90) {
+      this.lastInfo = now;
+      this.updateMapInfo(s, showMap);
+    }
+    if (showMap && !this.corner.hidden && now - this.lastMapDraw > 32) {
       this.lastMapDraw = now;
       if (s.currentInterior) this.drawInteriorMinimap(s);
       else this.drawMinimap(s);
@@ -917,213 +957,44 @@ export class ExtrasController {
   }
 
   private drawMinimap(s: GameSnapshot): void {
-    const size = MINIMAP_SIZE;
-    const backing = Math.round(minimapCssSize() * Math.min(2, window.devicePixelRatio || 1));
-    if (this.mapCanvas.width !== backing || this.mapCanvas.height !== backing) {
-      this.mapCanvas.width = backing;
-      this.mapCanvas.height = backing;
-    }
-    const dpr = backing / size;
-    const ctx = this.mapCanvas.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.minimap.draw(this.mapCanvas, s, this.mapView(), s.settings?.minimapRotate !== false);
+  }
 
-    const half = size / 2;
-    const k = half / MINIMAP_RANGE;
-    const px = (x: number): number => half + (x - s.playerX) * k;
-    const pz = (z: number): number => half + (z - s.playerZ) * k;
+  private mapView(): MapView {
+    return this.callbacks.getMapView?.() ?? { drive: null, flying: false, camYaw: 0 };
+  }
 
-    // ortofotomapa; poza granicą doliny zostaje ciemne tło
-    ctx.fillStyle = '#1c261c';
-    ctx.fillRect(0, 0, size, size);
-    const worldPx = WORLD_HALF_SIZE * 2 * k;
-    // województwo pod spodem, a ortofotomapa doliny przechodzi w nie miękkim, nieregularnym brzegiem
-    if (Math.max(Math.abs(s.playerX), Math.abs(s.playerZ)) + MINIMAP_RANGE > 780) {
-      drawProvince(ctx, px, pz, k, [s.playerX - MINIMAP_RANGE, s.playerZ - MINIMAP_RANGE, s.playerX + MINIMAP_RANGE, s.playerZ + MINIMAP_RANGE]);
-    }
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(
-      getSatelliteMap(s.waterLevel, MINIMAP_SATELLITE_SIZE),
-      px(-WORLD_HALF_SIZE),
-      pz(-WORLD_HALF_SIZE),
-      worldPx,
-      worldPx,
-    );
-    ctx.imageSmoothingQuality = 'high';
-    drawSatelliteTiles(
-      ctx,
-      'near',
-      s.waterLevel,
-      px,
-      pz,
-      k,
-      [s.playerX - MINIMAP_RANGE - 25, s.playerZ - MINIMAP_RANGE - 25, s.playerX + MINIMAP_RANGE + 25, s.playerZ + MINIMAP_RANGE + 25],
-      [s.playerX, s.playerZ],
-      3,
-    );
-
-    // Otwarty świat poza doliną: teren, ulice Solnogrodu, obwodnica, A-47, serpentyny
-    {
-      // Szczyt Góry Solnej 1015 m
-      ctx.fillStyle = '#f2e8cf';
-      ctx.beginPath();
-      ctx.arc(px(MOUNTAIN_SUMMIT.x), pz(MOUNTAIN_SUMMIT.z), 4, 0, Math.PI * 2);
-      ctx.fill();
-      // Punkty usługowe Solnogrodu (CPN, Sklepy, Warsztat, Kantor, Gospodarstwo)
-      for (const sp of CAPITAL_SERVICE_SPOTS) {
-        const sx = px(sp.x);
-        const sz = pz(sp.z);
-        if (sx < -6 || sx > size + 6 || sz < -6 || sz > size + 6) continue;
-        ctx.fillStyle =
-          sp.kind === 'cpn' ? '#e59a3a'
-            : sp.kind === 'farm_hq' ? '#79b851'
-              : sp.kind === 'salt_exchange' ? '#d8e6f2'
-                : sp.kind === 'garage_find' ? '#e05848'
-                  : '#f2cf7e';
-        ctx.fillRect(sx - 2.5, sz - 2.5, 5, 5);
-      }
-    }
-
-    // napis z jasną obwódką, czytelny na zdjęciu
-    const label = (text: string, x: number, y: number): void => {
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(230,222,200,0.92)';
-      ctx.lineWidth = 3;
-      ctx.strokeText(text, x, y);
-      ctx.fillStyle = '#2b2620';
-      ctx.fillText(text, x, y);
+  /** Podpis pod minimapą i deska rozdzielcza. */
+  private updateMapInfo(s: GameSnapshot, showMap: boolean): void {
+    const view = this.mapView();
+    const outside = !s.currentInterior;
+    const set = (el: Element, text: string): void => {
+      if (el.textContent !== text) el.textContent = text;
     };
-
-    ctx.font = "600 9px 'IBM Plex Mono', monospace";
-    ctx.textAlign = 'center';
-    for (const r of Object.values(REGIONS)) {
-      if (Math.hypot(r.center.x - s.playerX, r.center.z - s.playerZ) > r.radius + MINIMAP_RANGE * 1.5) continue;
-      const x = px(r.center.x);
-      const y = pz(r.center.z) - 4;
-      if (x < 0 || x > size || y < 0 || y > size) continue;
-      // pełna nazwa, w razie potrzeby w dwóch wierszach i dosunięta od krawędzi mapy
-      const lines: string[] = [];
-      for (const word of r.name.split(' ')) {
-        const last = lines[lines.length - 1];
-        if (last !== undefined && last.length + word.length < 18) lines[lines.length - 1] = `${last} ${word}`;
-        else lines.push(word);
-      }
-      const half = Math.max(...lines.map((t) => ctx.measureText(t).width)) / 2 + 3;
-      const cx = Math.min(size - half, Math.max(half, x));
-      let top = Math.min(size - 4 - (lines.length - 1) * 10, Math.max(22, y));
-      // nazwa nie może zasłaniać strzałki gracza na środku
-      if (Math.abs(cx - size / 2) < half + 8 && Math.abs(top - size / 2) < 20) top = size / 2 - 24;
-      lines.forEach((t, i) => label(t, cx, top + i * 10));
+    this.placeEl.parentElement!.hidden = !showMap || !outside;
+    if (showMap && outside) {
+      set(this.placeEl, placeName(s));
+      set(this.altEl, `${Math.round(getTerrainHeight(s.playerX, s.playerZ))} m n.p.m.`);
     }
-
-    // wejścia do budynków (kwadrat) i metra („M”)
-    ctx.textBaseline = 'middle';
-    for (const def of Object.values(INTERIORS)) {
-      if (!s.exploration && def.accessibleAtWater < s.waterLevel) continue;
-      const x = px(def.exteriorX);
-      const y = pz(def.exteriorZ);
-      if (x < 0 || x > size || y < 0 || y > size) continue;
-      const metro = def.theme === 'underground_city';
-      const half2 = metro ? 6 : 3;
-      ctx.fillStyle = metro ? '#b83624' : '#e6dec8';
-      ctx.strokeStyle = '#2b2620';
-      ctx.lineWidth = 1;
-      ctx.fillRect(x - half2, y - half2, half2 * 2, half2 * 2);
-      ctx.strokeRect(x - half2, y - half2, half2 * 2, half2 * 2);
-      if (metro) {
-        ctx.fillStyle = '#f4ecd6';
-        ctx.fillText('M', x, y + 0.5);
-      }
+    const turn = outside && view.drive ? navRoute.active && navRoute.nextTurn() : null;
+    this.turnEl.parentElement!.hidden = !turn;
+    if (turn) {
+      const d = turn.s - navRoute.at;
+      set(this.turnEl, turnText(turn, d));
+      set(this.leftEl, turn.kind === 'goal' ? '' : `cel ${formatDistance(navRoute.left)}`);
+      const path = TURN_PATH[turn.kind];
+      if (this.turnIcon.getAttribute('d') !== path) this.turnIcon.setAttribute('d', path);
+      this.turnEl.parentElement!.classList.toggle('is-near', d < 90);
     }
-    ctx.textBaseline = 'alphabetic';
-
-    // przystanki PKS
-    for (const stop of FAST_TRAVEL_STOPS) {
-      if (!s.exploration && stop.accessibleAtWater < s.waterLevel) continue;
-      ctx.fillStyle = '#e6dec8';
-      ctx.strokeStyle = '#9c4e2e';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(px(stop.x), pz(stop.z), 3.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+    const drive = outside ? view.drive : null;
+    this.driveEl.hidden = !drive;
+    if (drive) {
+      set(this.speedEl, String(Math.round(drive.speed * 3.6)));
+      set(this.gearEl, drive.reversing ? 'R' : drive.speed < 0.3 ? 'N' : String(drive.gear));
+      this.rpmEl.style.width = `${Math.min(100, drive.rpm * 100).toFixed(0)}%`;
+      this.driveEl.classList.toggle('is-red', drive.rpm > 0.9);
+      this.brakeEl.hidden = !drive.handbrake;
     }
-
-    const dot = (x: number, z: number, color: string): void => {
-      ctx.fillStyle = color;
-      ctx.strokeStyle = '#e6dec8';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(px(x), pz(z), 2.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    };
-    for (const a of ARTIFACTS) {
-      if (a.interiorId || a.hiddenUntilSonar || (!s.exploration && a.accessibleAtWater < s.waterLevel)) continue;
-      if (!s.collectedArtifacts.includes(a.id)) dot(a.x, a.z, '#9c4e2e');
-    }
-    for (const e of ECHOES) {
-      if (e.interiorId || (!s.exploration && e.accessibleAtWater < s.waterLevel)) continue;
-      if (!s.heardEchoes.includes(e.id)) dot(e.x, e.z, '#6e8f63');
-    }
-    if (s.activeTarget) {
-      ctx.strokeStyle = '#f4ecd6';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(px(s.activeTarget.x) - 4, pz(s.activeTarget.z) - 4, 8, 8);
-    }
-
-    if (s.boat && !s.boat.boarded) {
-      ctx.save();
-      // łódź poza zasięgiem przypinamy do krawędzi arkusza
-      const clamp = (v: number): number => Math.min(size - 7, Math.max(7, v));
-      ctx.translate(clamp(px(s.boat.x)), clamp(pz(s.boat.z)));
-      ctx.rotate(-s.boat.yaw);
-      ctx.fillStyle = '#9c4e2e';
-      ctx.strokeStyle = '#e6dec8';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 2.8, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // cel kursu TAXI (przy krawędzi, gdy poza zasięgiem minimapy)
-    const fare = s.taxi?.activeFare;
-    if (fare) {
-      const ox = (fare.destX - s.playerX) * k;
-      const oz = (fare.destZ - s.playerZ) * k;
-      const fit = Math.min(1, (half - 8) / Math.max(1, Math.hypot(ox, oz)));
-      ctx.save();
-      ctx.fillStyle = '#f2bd1f';
-      ctx.strokeStyle = '#141311';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(half + ox * fit, half + oz * fit, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // gracz: kierunek = (sin h, cos h) w płaszczyźnie XZ, północ (−Z) u góry
-    ctx.save();
-    ctx.translate(half, half);
-    ctx.rotate(Math.PI - gameStore.getPlayerHeading());
-    ctx.fillStyle = '#b83624';
-    ctx.strokeStyle = '#f4ecd6';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(0, -7);
-    ctx.lineTo(5, 6);
-    ctx.lineTo(0, 3);
-    ctx.lineTo(-5, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.font = "700 9px 'IBM Plex Mono', monospace";
-    label('N', half, 10);
   }
 
   // ── Nakładki ─────────────────────────────────────────────────────────────
@@ -1587,6 +1458,7 @@ export class ExtrasController {
         | 'touchpadMode'
         | 'oscilloscope'
         | 'showMinimap'
+        | 'minimapRotate'
         | 'objectiveGuide'
         | 'voiceWhispers'
         | 'interiorFpp',
@@ -1718,6 +1590,7 @@ export class ExtrasController {
          <label class="szx-row"><span>Poziom trudności</span>${difficulty}<span></span></label>
          <label class="szx-row"><span>Skala HUD</span>${hudScale}<span></span></label>
          ${check('showMinimap', 'Minimapa')}
+         ${check('minimapRotate', 'Minimapa obraca się z kierunkiem jazdy')}
          ${check('oscilloscope', 'Oscyloskop i jego buczenie [F8]')}
        </section>
        <section class="szx-group">

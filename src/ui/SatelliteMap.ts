@@ -363,6 +363,8 @@ const LAYERS: Record<'near' | 'sheet', TileLayer> = {
   sheet: { span: 280, px: 160, nodes: 56, max: 120, tiles: new Map(), job: null },
 };
 let tileClock = 0;
+/** Rośnie z każdym gotowym kaflem. */
+export let satelliteVersion = 0;
 
 function* renderTile(layer: TileLayer, tx: number, tz: number, level: WaterLevel): Generator<void, HTMLCanvasElement> {
   const { span, px, nodes } = layer;
@@ -503,6 +505,7 @@ export function drawSatelliteTiles(
       const id = job.key.slice(0, job.key.lastIndexOf(':'));
       layer.tiles.set(id, { canvas: step.value, level, used: tileClock });
       layer.job = null;
+      satelliteVersion++;
       if (layer.tiles.size > layer.max) {
         let oldest = '';
         let age = Infinity;

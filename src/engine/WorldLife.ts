@@ -6,21 +6,19 @@
  */
 import * as THREE from 'three';
 import { cullInstances, instancesChanged } from './InstanceCulling';
-import { AIRPORT_MAP } from '../data/airport';
 import { inCity } from '../data/cityStreets';
 import { LIFE_BARKS, LIFE_NIGHT_BARKS } from '../data/worldLife';
 import type { WeatherKind } from '../types/game';
 import type { AmbientActors } from './AmbientLife';
-import { CAPITAL_LINK_ROADS } from './CapitalWorldBuilder';
 import { GROUND, pushFromBox, pushFromCircle, type CollisionWorld, type Point } from './Collision';
 import { cityLook, createCrowd, CROWD_SIT, CROWD_STAND, CROWD_WALK, type Crowd } from './models/CrowdKit';
 import { mulberry32 } from './models/MeshKit';
 import { citySolid, PED_MAX, PED_WALK, PedSim, SidewalkGraph, type Threat } from './PedSim';
-import { RoadGraph, roadSources, type RoadSource } from './RoadGraph';
+import { extraRoads } from './NavRoute';
+import { RoadGraph, roadSources } from './RoadGraph';
 import { TrafficSim, type Car } from './TrafficSim';
 import type { VehicleModelKind } from './models/Vehicles';
 import { CityYards } from './WorldLifeYards';
-import { SEA_ROAD } from './SeaBuilder';
 import { getTerrainHeight } from './Terrain';
 import { slopeAt } from './uplands';
 import { bakeVehicles, createCritterMaterial, createPropMaterial, createSignTexture, PROPS, SPECIES, type BakedVehicle, type PropKind, type Species } from './WorldLifeModels';
@@ -60,16 +58,6 @@ const BUS = 11;
 const TRACTOR = 12;
 const CAR_PICK = [0, 1, 2, 3, 4, 5, 6, 0, 3, 7, 8, 1, 5, 12];
 const HEAVY_PICK = [9, 10, 11, 0, 3, 5, 7];
-
-/** Łączniki, droga nadmorska i lotniskowa: w reszcie świata nie ma ich w danych dróg. */
-function extraRoads(): RoadSource[] {
-  const road = (id: string, pts: RoadSource['pts'], width: number, lane: number): RoadSource => ({ id, pts, width, lane, lanes: 1, limit: 16, prio: 3, city: false, walk: 0, snap: 30 });
-  return [
-    ...CAPITAL_LINK_ROADS.map((pts, i) => road(`lacznik_${i}`, pts, 12, 3)),
-    road('nadmorska', SEA_ROAD, 10, 2.6),
-    road('lotniskowa', AIRPORT_MAP.road, 9, 2.4),
-  ];
-}
 
 const hash = (a: number, b: number): number => {
   const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;

@@ -327,6 +327,8 @@ export interface GameSettings {
   radioVolume: number;
   mouseSensitivity: number;
   showMinimap: boolean;
+  /** Minimapa za kierownicą obraca się z autem (inaczej północ zawsze u góry). */
+  minimapRotate?: boolean;
   /** Linia i znacznik prowadzące do bieżącego celu. */
   objectiveGuide?: boolean;
 }

@@ -1627,6 +1627,7 @@ function bootstrap(): void {
 
   setMapFootprints(engine.mapFootprints());
   extras = new ExtrasController({
+    getMapView: () => ({ drive: engine.driveView, flying: engine.isFlying, camYaw: engine.cameraYaw }),
     onOpenHelp: () => help.open(),
     onReplayTutorial: () => tutorial?.start(),
     onSkipTutorial: () => tutorial?.skip(),

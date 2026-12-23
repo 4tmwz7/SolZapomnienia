@@ -85,11 +85,13 @@ export function drawProvince(
   pz: Proj,
   k: number,
   view: readonly [number, number, number, number],
+  /** false: podkład (barwy i rzeźbę) narysował już wołający */
+  ground = true,
 ): void {
   const H = CAPITAL_WORLD_HALF;
   ctx.save();
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(getBase(), px(-H), pz(-H), H * 2 * k, H * 2 * k);
+  if (ground) ctx.drawImage(getBase(), px(-H), pz(-H), H * 2 * k, H * 2 * k);
 
   const seen = (x0: number, z0: number, x1: number, z1: number): boolean => x1 >= view[0] && x0 <= view[2] && z1 >= view[1] && z0 <= view[3];
   const box = (x0: number, z0: number, x1: number, z1: number, color: string): void => {
@@ -181,7 +183,7 @@ export function drawProvince(
   const half = Math.max(rw.width / 2, 1.5 / k);
   box(rw.x0, rw.z0 - half, rw.x1, rw.z0 + half, '#55534e');
 
-  for (const v of PROVINCE_VILLAGES) box(v.x - 110, v.z - 70, v.x + 110, v.z + 70, '#b98f6c');
+  for (const v of PROVINCE_VILLAGES) box(v.x - 110, v.z - 70, v.x + 110, v.z + 70, ground ? '#b98f6c' : 'rgba(185,143,108,.38)');
 
   // ── Solnogród: prawdziwy obrys, dzielnice, rzeka i ulice ──
   const near = k > 0.15;

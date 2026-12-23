@@ -654,6 +654,7 @@ export function createDefaultSettings(): GameSettings {
     radioVolume: 0.65,
     mouseSensitivity: 1.0,
     showMinimap: true,
+    minimapRotate: true,
     objectiveGuide: true,
   };
 }

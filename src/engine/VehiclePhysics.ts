@@ -80,6 +80,8 @@ export interface CarState {
   ay: number;
   /** poślizg tylnych opon 0…1 (ślady, dym) */
   slip: number;
+  /** buksowanie kół napędowych przy ruszaniu 0…1 */
+  spin: number;
   /** jak mocno tył jest jeszcze „puszczony” po ręcznym (1 → 0) */
   loose: number;
   /** czas stania z wciśniętym przeciwnym pedałem, zanim wskoczy drugi kierunek */
@@ -107,15 +109,19 @@ export interface CarEnv {
   wet: boolean;
   /** nachylenie wzdłuż auta (przyrost wysokości na metr, dodatnie = pod górę) */
   grade: number;
+  /** nachylenie w poprzek (dodatnie = lewa strona wyżej) */
+  bank: number;
+  /** docisk kół: 1 na płaskim, mniej na szczycie górki, więcej w dołku */
+  load: number;
   air: boolean;
 }
 
 export function createCarState(): CarState {
-  return { u: 0, v: 0, r: 0, delta: 0, steer: 0, gear: 1, shift: 0, rpm: 0.12, ax: 0, ay: 0, slip: 0, loose: 0, hold: 0, braking: false, reversing: false };
+  return { u: 0, v: 0, r: 0, delta: 0, steer: 0, gear: 1, shift: 0, rpm: 0.12, ax: 0, ay: 0, slip: 0, spin: 0, loose: 0, hold: 0, braking: false, reversing: false };
 }
 
 export function resetCar(s: CarState): void {
-  s.u = s.v = s.r = s.delta = s.steer = s.ax = s.ay = s.slip = s.loose = s.hold = s.shift = 0;
+  s.u = s.v = s.r = s.delta = s.steer = s.ax = s.ay = s.slip = s.spin = s.loose = s.hold = s.shift = 0;
   s.gear = 1;
   s.rpm = 0.12;
   s.braking = s.reversing = false;
@@ -127,7 +133,7 @@ const toward = (v: number, to: number, step: number): number => (v < to ? Math.m
 /** Jeden podkrok (h ≤ CAR_SUBSTEP). Zmienia prędkości w `s`; pozycją zajmuje się wołający. */
 export function stepCar(s: CarState, spec: CarSpec, env: CarEnv, inp: CarInput, h: number): void {
   const surf = SURFACES[env.surface];
-  const mu = spec.mu * env.grip * surf.grip * (env.wet ? surf.wet : 1);
+  const mu = spec.mu * env.grip * surf.grip * (env.wet ? surf.wet : 1) * env.load;
   const u = s.u;
   const au = Math.abs(u);
   const L = spec.wheelbase;
@@ -137,7 +143,11 @@ export function stepCar(s: CarState, spec: CarSpec, env: CarEnv, inp: CarInput, 
   // ── kierownica: narastanie i szybki powrót na klawiaturze, pad wprost ──
   const target = clamp(inp.steer, -1, 1);
   if (inp.analog) s.steer += (target - s.steer) * Math.min(1, 14 * h);
-  else s.steer = toward(s.steer, target, (target === 0 || target * s.steer < 0 ? 7 : 3.6) * h);
+  else {
+    // na parkingu kierownica kręci się żwawo, przy setce tylko tyle, ile trzeba do zmiany pasa
+    const calm = clamp((au - 6) / 26, 0, 1);
+    s.steer = toward(s.steer, target, (target === 0 || target * s.steer < 0 ? 8 - 2 * calm : 4.6 - 2.2 * calm) * h);
+  }
   const handbrake = inp.handbrake && !env.air;
   // skręt maleje z prędkością tak, żeby pełne wychylenie dawało mniej więcej granicę przyczepności
   const gripSteer = Math.atan((L * mu * G * 0.95) / Math.max(u * u, 1)) + 0.13;
@@ -198,7 +208,7 @@ export function stepCar(s: CarState, spec: CarSpec, env: CarEnv, inp: CarInput, 
   }
   const gearTop = s.reversing ? 0.34 : tops[s.gear - 1];
   const wheelRpm = clamp(frac / gearTop, 0, 1.05);
-  const rpmTo = env.air && gas !== 0 ? 1 : Math.max(0.12 + 0.2 * Math.abs(gas) * (s.gear === 1 ? 1 : 0), wheelRpm);
+  const rpmTo = env.air && gas !== 0 ? 1 : Math.max(0.12 + 0.2 * Math.abs(gas) * (s.gear === 1 ? 1 : 0), Math.min(1, wheelRpm + 0.4 * s.spin));
   s.rpm += (rpmTo - s.rpm) * Math.min(1, 16 * h);
 
   // ── siły wzdłużne (na jednostkę masy) ──
@@ -220,7 +230,11 @@ export function stepCar(s: CarState, spec: CarSpec, env: CarEnv, inp: CarInput, 
   const gripR = mu * G * wr * spec.rear;
   // napęd ogranicza przyczepność osi napędzanej
   const driveAxle = spec.drive === 'front' ? gripF : gripR;
-  drive = clamp(drive, -driveAxle * 1.5, driveAxle * 1.5);
+  // buksowanie: moc ponad przyczepność kręci kołami zamiast pchać auto
+  const over = Math.abs(drive) / Math.max(0.5, driveAxle) - 1.05;
+  const spinTo = over > 0 && !env.air ? clamp(over * 1.6, 0, 1) * clamp(1.25 - au / 12, 0, 1) : 0;
+  s.spin += (spinTo - s.spin) * Math.min(1, 10 * h);
+  drive = clamp(drive, -driveAxle * 1.5, driveAxle * 1.5) * (1 - 0.22 * s.spin);
 
   const dir = u > 0.02 ? 1 : u < -0.02 ? -1 : 0;
   const brakeF = brake * (8 + 7 * Math.min(1, mu / 1.5)) * Math.min(1, mu / 1.1);
@@ -246,13 +260,18 @@ export function stepCar(s: CarState, spec: CarSpec, env: CarEnv, inp: CarInput, 
   const fyR = env.air ? 0 : maxR * Math.tanh((10.5 * slipR) / Math.max(0.35, mu * 0.75));
 
   // ── ruch ──
-  const slope = env.air ? 0 : G * clamp(env.grade, -0.45, 0.45) * 0.6;
+  // pod górę auto naprawdę ciężko się wspina, z góry samo się rozpędza (biegiem da się je przytrzymać)
+  const slope = env.air ? 0 : G * clamp(env.grade, -0.5, 0.5) * 0.8;
   let du = drive - slope + s.v * s.r;
   let nu = u + du * h;
   // opory tylko hamują, nigdy nie cofają
   if (nu > 0) nu = Math.max(0, nu - resist * h);
   else if (nu < 0) nu = Math.min(0, nu + resist * h);
-  const nv = s.v + (fyF + fyR - u * s.r) * h;
+  // przechył w poprzek stoku: opony trzymają łagodne zbocze, a w poślizgu i na stromym znosi w dół
+  const side = env.air ? 0 : -G * clamp(env.bank, -0.6, 0.6) * 0.8;
+  const hold = mu * G * 0.42 * (1 - 0.8 * s.slip);
+  const pullDown = Math.sign(side) * Math.max(Math.abs(side) - hold, Math.abs(side) * 0.12);
+  const nv = s.v + (fyF + fyR - u * s.r + pullDown) * h;
   // bezwładność: m·a·b·k, siły liczone na jednostkę masy
   const iz = a * b * spec.inertia;
   let nr = s.r + ((a * fyF - b * fyR) / iz) * h;
@@ -277,7 +296,7 @@ export function stepCar(s: CarState, spec: CarSpec, env: CarEnv, inp: CarInput, 
   s.r = env.air ? s.r * (1 - 0.5 * h) : nr;
 
   // postój: auto nie pełza i nie zsuwa się z łagodnych zboczy
-  if (gas === 0 && Math.abs(s.u) < 0.35 && Math.abs(env.grade) < 0.3) {
+  if (gas === 0 && Math.abs(s.u) < 0.35 && (handbrake || Math.abs(env.grade) < 0.3)) {
     s.u = 0;
     if (Math.abs(s.v) < 0.4) s.v = s.r = 0;
   }
@@ -293,5 +312,6 @@ export function stepCar(s: CarState, spec: CarSpec, env: CarEnv, inp: CarInput, 
   let slip = clamp((sideways - 0.09) / 0.25, 0, 1);
   if (handbrake && au > 3) slip = Math.max(slip, 0.6);
   else if (s.braking && brake > 0.6 && au > 9) slip = Math.max(slip, 0.3);
+  if (s.spin > 0.2) slip = Math.max(slip, 0.25 + 0.6 * s.spin);
   s.slip = env.air || (spec.moto && !handbrake) ? 0 : slip;
 }

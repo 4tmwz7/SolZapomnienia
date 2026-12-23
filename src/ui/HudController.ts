@@ -123,6 +123,7 @@ import {
 import type { Objective } from '../data/objectives';
 import { STORY_TITLES, isStoryFinished, resolveStoryEnding, type StoryEnding } from '../data/storyEndings';
 import { drawProvince } from './ProvinceMap';
+import { navRoute } from '../engine/NavRoute';
 import { SEA_MAP } from '../engine/SeaBuilder';
 import { CITY_AREAS, CITY_RIVER } from '../data/cityStreets';
 import { LAND_PONDS, LAND_RIVER } from '../data/landscape';
@@ -4011,6 +4012,21 @@ export class HudController {
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(getSatelliteMap(s.waterLevel, SATELLITE_MAP_SIZE), px(-V), py(-V), V * 2 * scale, V * 2 * scale);
       if (scale > 0.2) drawSatelliteTiles(ctx, 'sheet', s.waterLevel, px, py, scale, view, [clamp(cx, -V, V), clamp(cz, -V, V)], 7);
+    }
+
+    // trasa nawigacji: przejechany kawałek znika
+    if (navRoute.active) {
+      const p = { x: 0, z: 0, tx: 0, tz: 0 };
+      ctx.beginPath();
+      if (navRoute.ahead(0, p)) ctx.moveTo(px(p.x), py(p.z));
+      for (let i = navRoute.seg; i < navRoute.xs.length; i++) ctx.lineTo(px(navRoute.xs[i]), py(navRoute.zs[i]));
+      ctx.lineCap = ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(255,246,222,.95)';
+      ctx.lineWidth = 6.5;
+      ctx.stroke();
+      ctx.strokeStyle = '#d6452c';
+      ctx.lineWidth = 3.8;
+      ctx.stroke();
     }
 
     // Napisy: ważniejsze pierwsze, kolejne ustępują miejsca.

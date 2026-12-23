@@ -127,6 +127,7 @@ import { inMassif, lakeAt, massifBlocks, queryRoadLine, queryTrailLine, lineHit 
 import { MASSIF_CACHES } from '../data/massif';
 import { CAPITAL_SERVICE_SPOTS, CAPITAL_WORLD_HALF } from './CapitalWorldBuilder';
 import { setCityNight, setCityQuality } from './CityArchitecture';
+import { navRoute } from './NavRoute';
 import { CAR_SPECS, CAR_SUBSTEP, createCarState, resetCar, stepCar, SURFACES, type CarEnv, type CarInput, type SurfaceId } from './VehiclePhysics';
 import { surfaceAt } from './VehicleSurface';
 import { prepareVehicleParts, VehicleFx, type VehicleParts } from './VehicleFx';
@@ -532,6 +533,7 @@ function buildMotorcycleRider(): THREE.Object3D {
 }
 
 const GPS_CHEVRON_COUNT = 26;
+const NAV_POINT = { x: 0, z: 0, tx: 0, tz: 1 };
 /** Józef na grobli: w jego stronę patrzy kamera na starcie nowej gry. */
 export const START_LOOK = { x: 18, z: -280 };
 
@@ -2829,10 +2831,18 @@ export class GameEngine {
   private get taxiSpeed(): number { return this.car.u; }
   private set taxiSpeed(value: number) { this.car.u = value; }
   private readonly carInput: CarInput = { throttle: 0, steer: 0, handbrake: false, analog: false };
-  private readonly carEnv: CarEnv = { vmax: 20, grip: 1, accel: 1, surface: 'asphalt', wet: false, grade: 0, air: false };
+  private readonly carEnv: CarEnv = { vmax: 20, grip: 1, accel: 1, surface: 'asphalt', wet: false, grade: 0, bank: 0, load: 1, air: false };
   private carSurface: SurfaceId = 'asphalt';
   private carSurfaceTimer = 0;
   private carZoom = 0;
+  /** ziemia pod czterema kołami: wysokość środka, nachylenie wzdłuż i w poprzek oraz odchyłki kół od płaszczyzny */
+  private readonly carGround = { h: 0, grade: 0, bank: 0, twist: 0, wheels: [0, 0, 0, 0] };
+  private carSlopeVy = 0;
+  private carLoad = 1;
+  private taxiRoll = 0;
+  /** ile kamera już pochyliła się za stokiem i o ile rozszerzyła kadr */
+  private carCamTilt = 0;
+  private carFov = 0;
   private carStuck = 0;
   private carStuckX = 0;
   private carStuckZ = 0;
@@ -3280,6 +3290,13 @@ export class GameEngine {
 
   get heading(): number {
     return this.playerHeading;
+  }
+
+  /** Liczniki pojazdu dla deski rozdzielczej i minimapy (null = pieszo). */
+  get driveView(): { speed: number; rpm: number; gear: number; reversing: boolean; handbrake: boolean } | null {
+    if (!this.taxiBoarded) return null;
+    const c = this.car;
+    return { speed: Math.hypot(c.u, c.v), rpm: c.rpm, gear: c.gear, reversing: c.reversing, handbrake: this.carInput.handbrake };
   }
 
   get cameraYaw(): number {
@@ -4288,6 +4305,7 @@ export class GameEngine {
     const rawFov = Number(settings.fov);
     this.baseFov = Number.isFinite(rawFov) ? clamp(rawFov, 50, 80) : 60;
     this.camera.fov = this.baseFov;
+    this.carFov = 0;
     this.camera.updateProjectionMatrix();
     this.worldEvents.setBaseFov(this.baseFov);
     this.invertY = settings.invertY === true;
@@ -7268,7 +7286,9 @@ export class GameEngine {
       return;
     }
     const inside = this.currentInterior !== null;
-    const targetY = (inside ? 0 : this.playerY) + (inside ? INSIDE_TARGET_HEIGHT : 1.75);
+    // w skoku kamera leci razem z autem
+    const lift = this.taxiBoarded ? Math.max(0, this.taxiY - this.playerY) * 0.75 : 0;
+    const targetY = (inside ? 0 : this.playerY + lift) + (inside ? INSIDE_TARGET_HEIGHT : 1.75);
     // za autem kamera spóźnia się odrobinę bardziej
     const kT = snap ? 1 : 1 - Math.exp(-dt * (this.taxiBoarded && !this.reduceCameraShake ? 11 : 16));
     this.camTarget.x += (this.playerX - this.camTarget.x) * kT;
@@ -7278,11 +7298,14 @@ export class GameEngine {
     const kD = snap ? 1 : 1 - Math.exp(-dt * 11);
     this.camDist += (this.camDistTarget - this.camDist) * kD;
 
-    const cp = Math.cos(this.camPitch);
-    const sp = Math.sin(this.camPitch);
+    // za kierownicą kamera pochyla się razem ze stokiem, więc pod górę widać drogę, a nie samo niebo
+    const pitch = this.taxiBoarded ? clamp(this.camPitch - this.carCamTilt, 0.05, 1.3) : this.camPitch;
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
     const dirX = Math.sin(this.camYaw);
     const dirZ = Math.cos(this.camYaw);
     const dist = this.camDist + (this.taxiBoarded ? this.carZoom : 0);
+    this.updateDriveFov(dt);
     let cx = this.camTarget.x + dirX * cp * dist;
     let cy = this.camTarget.y + sp * dist;
     let cz = this.camTarget.z + dirZ * cp * dist;
@@ -7322,6 +7345,20 @@ export class GameEngine {
     const squeeze = inside ? Math.max(0, cp * dist - Math.hypot(cx - this.camTarget.x, cz - this.camTarget.z)) * 0.35 : 0;
     this.camera.lookAt(this.camTarget.x - dirX * squeeze, this.camTarget.y, this.camTarget.z - dirZ * squeeze);
     this.applyCameraShake(dt, snap);
+  }
+
+  /** Przy dużej prędkości kadr lekko się rozszerza. Nie rusza pola widzenia, gdy steruje nim ktoś inny. */
+  private updateDriveFov(dt: number): void {
+    const to = this.taxiBoarded && !this.reduceCameraShake ? 9 * THREE.MathUtils.smoothstep(Math.abs(this.car.u), 12, 42) : 0;
+    if (to === 0 && this.carFov === 0) return;
+    if (Math.abs(this.camera.fov - this.baseFov - this.carFov) > 0.01) {
+      this.carFov = 0;
+      return;
+    }
+    this.carFov = damp(this.carFov, to, 2.2, dt);
+    if (to === 0 && this.carFov < 0.02) this.carFov = 0;
+    this.camera.fov = this.baseFov + this.carFov;
+    this.camera.updateProjectionMatrix();
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -9487,6 +9524,11 @@ export class GameEngine {
     this.vehicleFx.lift();
     this.carStuck = 0;
     this.carSurfaceTimer = 0;
+    this.sampleCarGround();
+    this.taxiY = this.taxiGroundPrev = this.carGround.h;
+    this.taxiVelY = this.carSlopeVy = 0;
+    this.taxiAirborne = false;
+    this.carLoad = 1;
     this.velX = 0;
     this.velZ = 0;
     this.dodgeTimer = 0;
@@ -9531,6 +9573,9 @@ export class GameEngine {
     this.taxiBoarded = false;
     resetCar(this.car);
     this.carZoom = 0;
+    this.carCamTilt = 0;
+    this.taxiBounce = this.taxiBounceVel = 0;
+    navRoute.clear();
     this.taxiFare = null;
     this.taxiCooldown = 0;
     this.taxiModel.leanPivot.rotation.z = 0;
@@ -9674,10 +9719,10 @@ export class GameEngine {
     env.surface = this.carSurface;
     env.wet = this.weatherKind === 'rain';
     env.air = this.taxiAirborne;
-    const hb0 = this.taxiModel.wheelBaseHalf;
-    const sx = Math.sin(this.taxiYaw) * hb0;
-    const sz = Math.cos(this.taxiYaw) * hb0;
-    env.grade = (getTerrainHeight(this.taxiX + sx, this.taxiZ + sz) - getTerrainHeight(this.taxiX - sx, this.taxiZ - sz)) / (hb0 * 2);
+    this.sampleCarGround();
+    env.grade = this.carGround.grade;
+    env.bank = this.carGround.bank;
+    env.load = this.carLoad;
 
     this.crashCooldown = Math.max(0, this.crashCooldown - dt);
     const n = Math.max(1, Math.ceil(dt / CAR_SUBSTEP - 1e-6));
@@ -9703,36 +9748,39 @@ export class GameEngine {
     }
 
     // Fizyka skoków, lotu i zawieszenia pojazdu (nie jest przyklejony do ziemi!)
-    const m = this.taxiModel;
-    const fx = Math.sin(this.taxiYaw);
-    const fz = Math.cos(this.taxiYaw);
-    const hb = m.wheelBaseHalf;
-    const frontH = getTerrainHeight(this.taxiX + fx * hb, this.taxiZ + fz * hb);
-    const rearH = getTerrainHeight(this.taxiX - fx * hb, this.taxiZ - fz * hb);
-    const groundH = (frontH + rearH) * 0.5;
-    const GRAVITY = 21;
+    this.sampleCarGround();
+    const groundH = this.carGround.h;
+    const GRAVITY = 18;
+    const slopeVy = clamp((groundH - this.taxiGroundPrev) / Math.max(dt, 0.004), -14, 14);
 
     if (!this.taxiAirborne) {
-      const slopeVy = (groundH - this.taxiGroundPrev) / Math.max(dt, 0.004);
-      // Wybicie w powietrze na szczytach wzniesień / grobli / muld przy większej prędkości
-      if (Math.abs(this.taxiSpeed) > 6.5 && this.taxiVelY - slopeVy > 1.35) {
+      // docisk: na szczycie górki auto robi się lekkie, w dołku resory siadają, a opony trzymają mocniej
+      const bend = clamp((slopeVy - this.carSlopeVy) / Math.max(dt, 0.008) / GRAVITY, -0.6, 0.6);
+      this.carLoad = damp(this.carLoad, 1 + bend, 9, dt);
+      this.taxiBounceVel -= bend * 2.4 * dt;
+      // Wybicie w powietrze: ziemia ucieka spod kół szybciej, niż resory zdążą się rozprężyć
+      if (Math.abs(this.taxiSpeed) > 9 && this.taxiVelY - slopeVy > 1.9) {
         this.taxiAirborne = true;
-        this.taxiVelY = Math.min(12, Math.max(this.taxiVelY, 2.2));
+        this.taxiVelY = Math.min(12, this.taxiVelY + 0.4);
       } else {
         this.taxiY = groundH;
-        this.taxiVelY = damp(this.taxiVelY, clamp(slopeVy, -6, 11), 14, dt);
+        this.taxiVelY = damp(this.taxiVelY, slopeVy, 14, dt);
       }
     }
+    this.carSlopeVy = slopeVy;
 
     if (this.taxiAirborne) {
       this.taxiVelY -= GRAVITY * dt;
       this.taxiY += this.taxiVelY * dt;
       if (this.taxiY <= groundH) {
-        const impactVy = -this.taxiVelY;
+        // liczy się prędkość względem ziemi: lądowanie na zjeździe jest miękkie, w przeciwstok — twarde
+        const impactVy = Math.max(0, slopeVy - this.taxiVelY);
         this.taxiY = groundH;
-        this.taxiVelY = 0;
+        this.taxiVelY = slopeVy;
         this.taxiAirborne = false;
-        this.taxiBounceVel -= clamp(impactVy * 0.14, 0.1, 1.4);
+        this.carLoad = 1;
+        this.taxiBounceVel -= clamp(impactVy * 0.16, 0.1, 1.5);
+        this.vehicleFx.kick(clamp(impactVy * 0.012, 0, 0.09));
         if (impactVy > 3.8) {
           const str = clamp((impactVy - 3.5) / 10, 0.15, 0.75);
           this.cameraShake(0.08 + 0.16 * str, 0.24);
@@ -9753,9 +9801,15 @@ export class GameEngine {
 
     // kamera wraca za bagażnik, gdy gracz jej sam nie obraca; w poślizgu patrzy trochę w stronę jazdy
     if (!this.dragging && this.taxiSpeed > 1 && this.elapsed - this.lastManualCamTime > 1.5) {
-      const behind = wrapAngle(this.taxiYaw + Math.atan2(this.car.v, this.taxiSpeed) * 0.6 + Math.PI);
-      this.camYaw = wrapAngle(this.camYaw + angleDelta(this.camYaw, behind) * (1 - Math.exp(-3 * dt)));
+      // w zakręcie zagląda w jego głąb, zanim auto się obróci
+      const lead = this.reduceCameraShake ? 0 : clamp(this.car.r * 0.22, -0.2, 0.2);
+      const behind = wrapAngle(this.taxiYaw + Math.atan2(this.car.v, this.taxiSpeed) * 0.6 + lead + Math.PI);
+      const rate = 2.6 + Math.min(1.8, this.taxiSpeed * 0.07);
+      this.camYaw = wrapAngle(this.camYaw + angleDelta(this.camYaw, behind) * (1 - Math.exp(-rate * dt)));
     }
+    // cos: patrząc na auto od przodu, stok ma przeciwny znak
+    const tiltTo = this.taxiAirborne ? this.carCamTilt : Math.atan(clamp(this.carGround.grade, -0.5, 0.5)) * 0.7 * -Math.cos(this.camYaw - this.taxiYaw);
+    this.carCamTilt = damp(this.carCamTilt, tiltTo, 2.6, dt);
     const zoomTo = this.reduceCameraShake ? 0 : clamp(Math.abs(this.taxiSpeed) / 44, 0, 1) * 4.2;
     this.carZoom = damp(this.carZoom, zoomTo, 2.5, dt);
 
@@ -9766,6 +9820,29 @@ export class GameEngine {
     this.activeTarget = this.computeActiveTarget(this.activeTarget);
     this.updateSun();
     this.syncExterior(dt);
+  }
+
+  /** Ziemia pod kołami: płaszczyzna z czterech punktów, brzuch auta nie wchodzi w garb między osiami. */
+  private sampleCarGround(): void {
+    const m = this.taxiModel;
+    const g = this.carGround;
+    const w = g.wheels;
+    const fx = Math.sin(this.taxiYaw);
+    const fz = Math.cos(this.taxiYaw);
+    const hb = m.wheelBaseHalf;
+    const tr = m.parts.track;
+    // kolejność: lewy przód, prawy przód, lewy tył, prawy tył (lewa strona = +x auta)
+    for (let i = 0; i < 4; i++) {
+      const along = i < 2 ? hb : -hb;
+      const side = i % 2 === 0 ? tr : -tr;
+      w[i] = tr === 0 && i % 2 === 1 ? w[i - 1] : getTerrainHeight(this.taxiX + fx * along + fz * side, this.taxiZ + fz * along - fx * side);
+    }
+    const mean = (w[0] + w[1] + w[2] + w[3]) / 4;
+    g.grade = (w[0] + w[1] - w[2] - w[3]) / (4 * hb);
+    g.bank = tr > 0 ? (w[0] + w[2] - w[1] - w[3]) / (4 * tr) : 0;
+    // skręcenie: na nierównym jedno koło wisi, a sąsiednie się chowa
+    g.twist = (w[0] - w[1] - w[2] + w[3]) / 4;
+    g.h = Math.max(mean, getTerrainHeight(this.taxiX, this.taxiZ) - 0.1);
   }
 
   /** Koła obrysu auta: (bok, wzdłuż, promień) — 2–3 na długości i małe w narożnikach. */
@@ -9883,7 +9960,7 @@ export class GameEngine {
         car.u = -preSpd * clamp(0.5 - CAR_SPECS[this.activeVehicle].mass / 7000, 0.25, 0.45);
         nx += ex * Math.min(0.45, Math.abs(preSpd) * 0.025);
         nz += ez * Math.min(0.45, Math.abs(preSpd) * 0.025);
-        this.taxiPitch += Math.sign(preSpd) * clamp(Math.abs(preSpd) / 38, 0.05, 0.18);
+        this.vehicleFx.kick(Math.sign(preSpd) * clamp(Math.abs(preSpd) / 38, 0.05, 0.18) * 0.6);
       } else {
         car.u = 0;
       }
@@ -10005,6 +10082,7 @@ export class GameEngine {
     }
 
     if (!target || this.currentInterior !== null) {
+      navRoute.clear();
       this.taxiBeacon.visible = false;
       for (const ch of this.gpsStrip.chevrons) ch.visible = false;
       return;
@@ -10032,26 +10110,31 @@ export class GameEngine {
       return;
     }
     const yaw = Math.atan2(dx, dz);
-    const spacing = Math.max(5.5, Math.min(18, totalDist / (GPS_CHEVRON_COUNT + 1)));
+    // za kierownicą strzałki prowadzą drogami; rajd ma własne bramki na wprost
+    if (this.taxiBoarded && !this.rallyStage) navRoute.update(ox, oz, this.taxiYaw, target.x, target.z, this.elapsed);
+    else navRoute.clear();
+    const guided = navRoute.active;
+    const spacing = guided ? 11 : Math.max(5.5, Math.min(18, totalDist / (GPS_CHEVRON_COUNT + 1)));
     const phase = (this.elapsed * 4.5) % 1;
 
     for (let i = 0; i < GPS_CHEVRON_COUNT; i++) {
       const mesh = this.gpsStrip.chevrons[i];
       const mat = this.gpsStrip.mats[i];
       const d = (i + 0.5 + phase) * spacing;
-      if (d > totalDist - 4) {
+      if (guided ? !navRoute.ahead(d, NAV_POINT) : d > totalDist - 4) {
         mesh.visible = false;
         continue;
       }
-      const nx = ox + (dx / totalDist) * d;
-      const nz = oz + (dz / totalDist) * d;
+      // na drodze strzałki leżą na prawym pasie, nie na osi
+      const nx = guided ? NAV_POINT.x - NAV_POINT.tz * 2.2 : ox + (dx / totalDist) * d;
+      const nz = guided ? NAV_POINT.z + NAV_POINT.tx * 2.2 : oz + (dz / totalDist) * d;
       const ny = Math.max(getTerrainHeight(nx, nz), this.currentWaterHeight) + 0.22;
       mesh.position.set(nx, ny, nz);
-      mesh.rotation.y = yaw;
+      mesh.rotation.y = guided ? Math.atan2(NAV_POINT.tx, NAV_POINT.tz) : yaw;
       mesh.scale.setScalar(this.taxiBoarded ? 1 : 0.45);
       mesh.visible = true;
       const wave = 0.5 + 0.5 * Math.sin(this.elapsed * 7 - i * 0.65);
-      const fade = Math.min(1, d / 12) * Math.min(1, (totalDist - d) / 14);
+      const fade = Math.min(1, d / 12) * Math.min(1, ((guided ? GPS_CHEVRON_COUNT * spacing : totalDist) - d) / (guided ? 60 : 14));
       mat.color.setHex(target.color);
       mat.opacity = (0.28 + 0.62 * wave) * Math.max(0.25, fade);
     }
@@ -10059,21 +10142,34 @@ export class GameEngine {
 
   private updateTaxiVisual(dt: number): void {
     const m = this.taxiModel;
-    const fx = Math.sin(this.taxiYaw);
-    const fz = Math.cos(this.taxiYaw);
-    const hb = m.wheelBaseHalf;
-    const front = getTerrainHeight(this.taxiX + fx * hb, this.taxiZ + fz * hb);
-    const rear = getTerrainHeight(this.taxiX - fx * hb, this.taxiZ - fz * hb);
-    const groundY = (front + rear) / 2;
-    const visY = this.taxiBoarded ? Math.max(groundY, this.taxiY) + this.taxiBounce : groundY;
-    const targetPitch = this.taxiAirborne
-      ? -clamp(Math.atan2(this.taxiVelY, Math.max(10, Math.abs(this.taxiSpeed))) * 0.65, -0.35, 0.35)
-      : -Math.atan2(front - rear, hb * 2);
-    this.taxiPitch = damp(this.taxiPitch, targetPitch, this.taxiAirborne ? 5 : 12, Math.max(dt, 0.016));
-    m.group.position.set(this.taxiX, visY, this.taxiZ);
-    m.group.rotation.set(this.taxiPitch, this.taxiYaw, 0, 'YXZ');
-    const car = this.car;
     const parts = m.parts;
+    const ground = this.carGround;
+    this.sampleCarGround();
+    // resory uginają samo nadwozie; motocykl nie ma go osobno, więc siada cały
+    const bounce = this.taxiBoarded && !parts.body ? this.taxiBounce : 0;
+    const visY = this.taxiBoarded ? Math.max(ground.h, this.taxiY) + bounce : ground.h;
+    const air = this.taxiAirborne;
+    const targetPitch = air
+      ? -clamp(Math.atan2(this.taxiVelY, Math.max(10, Math.abs(this.taxiSpeed))) * 0.65, -0.35, 0.35)
+      : -Math.atan(ground.grade);
+    const pitch0 = this.taxiPitch;
+    const roll0 = this.taxiRoll;
+    const settleDt = this.taxiBoarded ? Math.max(dt, 0.016) : 1;
+    this.taxiPitch = damp(pitch0, targetPitch, air ? 4 : 20, settleDt);
+    this.taxiRoll = damp(roll0, air ? roll0 * 0.6 : Math.atan(ground.bank), air ? 1.5 : 20, settleDt);
+    m.group.position.set(this.taxiX, visY, this.taxiZ);
+    m.group.rotation.set(this.taxiPitch, this.taxiYaw, this.taxiRoll, 'YXZ');
+    if (this.taxiBoarded && !air) this.vehicleFx.follow(this.taxiPitch - pitch0, this.taxiRoll - roll0);
+    // każde koło dosięga ziemi z osobna
+    const twist = air ? -0.05 : clamp(ground.twist, -0.1, 0.1);
+    for (const list of [m.frontPivots, parts.rearWheels]) {
+      for (const w of list) {
+        const rest: number = (w.userData.restY ??= w.position.y);
+        const along = list === m.frontPivots ? 1 : -1;
+        w.position.y = rest + (air ? twist : parts.track > 0 ? twist * along * Math.sign(w.position.x) : 0);
+      }
+    }
+    const car = this.car;
     const locked = this.taxiBoarded && this.carInput.handbrake;
     for (const w of m.wheels) {
       if (!locked || !parts.rearWheels.includes(w)) w.rotation.x += (car.u * dt) / m.wheelRadius;
@@ -10081,7 +10177,7 @@ export class GameEngine {
     for (const p of m.frontPivots) p.rotation.y = car.delta;
     const tail = playerVehicleMats.tail as THREE.MeshBasicMaterial;
     if (this.taxiBoarded) {
-      this.vehicleFx.drive(dt, car, CAR_SPECS[m.id], parts, tail, m.leanPivot, this.taxiX, this.taxiZ, this.taxiYaw, this.carSurface, this.taxiAirborne, this.weatherKind === 'rain');
+      this.vehicleFx.drive(dt, car, CAR_SPECS[m.id], parts, tail, m.leanPivot, this.taxiX, this.taxiZ, this.taxiYaw, this.carSurface, this.taxiAirborne, this.weatherKind === 'rain', this.taxiBounce);
     } else {
       this.vehicleFx.settle(parts);
       m.leanPivot.rotation.z = 0;

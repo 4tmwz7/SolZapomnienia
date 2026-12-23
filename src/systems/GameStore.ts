@@ -422,6 +422,7 @@ function sanitizeSettings(raw: unknown): GameSettings {
     radioVolume: clamp(finiteNumber(raw.radioVolume, base.radioVolume), 0, 1),
     mouseSensitivity: clamp(finiteNumber(raw.mouseSensitivity, base.mouseSensitivity), 0.25, 3.0),
     showMinimap: raw.showMinimap !== undefined ? !!raw.showMinimap : base.showMinimap,
+    minimapRotate: raw.minimapRotate !== undefined ? !!raw.minimapRotate : true,
     objectiveGuide: raw.objectiveGuide !== undefined ? !!raw.objectiveGuide : true,
   };
 }
@@ -1611,6 +1612,7 @@ export class GameStore {
       next.radioVolume === prev.radioVolume &&
       next.mouseSensitivity === prev.mouseSensitivity &&
       next.showMinimap === prev.showMinimap &&
+      next.minimapRotate === prev.minimapRotate &&
       next.objectiveGuide === prev.objectiveGuide
     ) {
       return;
