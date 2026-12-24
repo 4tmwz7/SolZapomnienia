@@ -1,5 +1,7 @@
 # Sól Zapomnienia: Kronika Zalanych
 
+> **Uwaga, slop:** to gra w pełni wygenerowana przez AI. Kod, fabuła, dialogi, grafika i dźwięk, wszystko napisał model na podstawie poleceń człowieka.
+
 Przygodowa gra 3D z otwartym światem w przeglądarce. Polska, rok 1987: zalana dolina, górnicze miasteczko i stolica województwa, a we wszystkim sól. Cała grafika powstaje proceduralnie w kodzie, bez gotowych modeli.
 
 ![Masyw górski](docs/zrzuty/masyw.jpg)
