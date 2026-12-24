@@ -2250,6 +2250,7 @@ function buildChurch(def: InteriorDef): InteriorSceneHandle {
     cyl(b, pal.ironDark, 0.28, 0.34, 0.06, x, 0, z, { seg: 8 });
     cyl(b, pal.ironDark, 0.035, 0.055, 1.34, x, 0.06, z, { seg: 8 });
     box(b, pal.ironDark, 0.66, 0.04, 0.04, x, 1.37, z);
+    cyl(b, pal.ironDark, 0.022, 0.03, 0.18, x, 1.4, z, { seg: 8 });
     for (const [ox, oy, h] of [
       [-0.3, 1.38, 0.1],
       [0.3, 1.38, 0.1],
@@ -2292,7 +2293,7 @@ function buildChurch(def: InteriorDef): InteriorSceneHandle {
     box(b, pal.brass, 0.07, 0.42, 0.05, 0, 3.05, 0.5, p);
     box(b, pal.brass, 0.28, 0.07, 0.05, 0, 3.22, 0.5, p);
     // rail + vestments
-    cyl(b, pal.brassDark, 0.025, 0.025, 2.1, 0, 2.55, 0, { seg: 8, rz: Math.PI / 2, parent: g });
+    cyl(b, pal.brassDark, 0.025, 0.025, 2.1, 0, 2.55 - 1.05, 0, { seg: 8, rz: Math.PI / 2, parent: g });
     const robes: Array<[number, THREE.Material, number]> = [
       [-0.78, dress(new THREE.MeshStandardMaterial({ color: 0x4a2c3c, roughness: 0.9 }), 'cloth'), 1.28],
       [-0.3, dress(new THREE.MeshStandardMaterial({ color: 0xa67c2e, roughness: 0.85 }), 'cloth'), 1.36],
@@ -2415,6 +2416,7 @@ function buildChurch(def: InteriorDef): InteriorSceneHandle {
     box(b, pal.ironDark, 0.82, 0.06, 0.4, vx, 0.62, vz);
     for (const ox of [-0.32, 0.32]) for (const oz of [-0.14, 0.14]) box(b, pal.ironDark, 0.045, 0.62, 0.045, vx + ox, 0, vz + oz);
     box(b, pal.ironDark, 0.82, 0.08, 0.05, vx, 0.95, vz - 0.18);
+    for (const ox of [-0.385, 0.385]) box(b, pal.ironDark, 0.045, 0.28, 0.045, vx + ox, 0.68, vz - 0.18);
     const standFlames: Array<{ mat: THREE.MeshBasicMaterial; flame: THREE.Mesh; seed: number }> = [];
     for (let i = 0; i < 5; i++) {
       const cx = vx - 0.3 + i * 0.15;
@@ -2717,7 +2719,7 @@ export function addTypewriter(b: Builder, pal: Palette, x: number, y: number, z:
   }
   // carriage + roller + paper
   box(b, pal.steel, 0.5, 0.05, 0.07, 0, 0.19, -0.12, p);
-  cyl(b, pal.black, 0.035, 0.035, 0.52, 0, 0.23, -0.12, { seg: 10, rz: Math.PI / 2, parent: g });
+  cyl(b, pal.black, 0.035, 0.035, 0.52, 0, 0.23 - 0.26, -0.12, { seg: 10, rz: Math.PI / 2, parent: g });
   box(b, pal.paper, 0.21, 0.26, 0.006, 0, 0.24, -0.16, { rx: -0.16, ...p });
   box(b, pal.brass, 0.03, 0.06, 0.03, 0.23, 0.2, -0.12, p);
   box(b, pal.brass, 0.03, 0.06, 0.03, -0.23, 0.2, -0.12, p);
@@ -3168,7 +3170,7 @@ function buildCinema(def: InteriorDef): InteriorSceneHandle {
     for (let s = 0; s < 3; s++) {
       const colors = [pal.paper, pal.paperOld, pal.sepia, pal.rust];
       for (let k = 0; k < 4; k++) {
-        box(b, colors[(k + s) % 4], 0.34, 0.028, 0.25, cx + 0.52, top + k * 0.03, cz + 0.14, { ry: -0.2 + k * 0.07 + s * 0.02, parent: g });
+        box(b, colors[(k + s) % 4], 0.34, 0.028, 0.25, 0.52, top + k * 0.03, 0.14, { ry: -0.2 + k * 0.07 + s * 0.02, parent: g });
       }
     }
     // loose sheet + stamp + ink pad + pencil cup
@@ -3796,8 +3798,8 @@ function buildPrison(def: InteriorDef): InteriorSceneHandle {
     box(b, pal.tinBlueDark, 0.9, 0.5, 0.56, dx, 0.24, dz - 0.62);
     box(b, pal.tinBlueDark, 0.9, 0.5, 0.56, dx, 0.24, dz + 0.62);
     for (const dzz of [-0.76, -0.48, 0.48, 0.76]) {
-      box(b, pal.tinBlue, 0.03, 0.18, 0.24, dx - 0.462, 0.5, dzz);
-      box(b, pal.brass, 0.025, 0.035, 0.12, dx - 0.482, 0.58, dzz);
+      box(b, pal.tinBlue, 0.03, 0.18, 0.24, dx - 0.462, 0.5, dz + dzz);
+      box(b, pal.brass, 0.025, 0.035, 0.12, dx - 0.482, 0.58, dz + dzz);
     }
     const top = 0.85;
     // ledger
@@ -3880,7 +3882,7 @@ function buildPrison(def: InteriorDef): InteriorSceneHandle {
     // tape head + tone arm
     box(b, pal.brass, 0.03, 0.02, 0.16, 0, 0.18, 0.1, rp);
     // microphone lying on the table
-    cyl(b, pal.steel, 0.035, 0.035, 0.14, tx - 0.6, top + 0.045, tz + 0.12, { seg: 10, rz: Math.PI / 2 });
+    cyl(b, pal.steel, 0.035, 0.035, 0.14, tx - 0.6, top + 0.045 - 0.07, tz + 0.12, { seg: 10, rz: Math.PI / 2 });
     sphere(b, pal.steelLight, 0.05, tx - 0.68, top + 0.045, tz + 0.12, 1.4, 1, 1);
     // ashtray, folder, glass, protocol sheet
     cyl(b, pal.steelLight, 0.1, 0.08, 0.03, tx + 0.45, top, tz + 0.34, { seg: 14 });
@@ -8788,7 +8790,7 @@ function buildBunkerArchive(def: InteriorDef): InteriorSceneHandle {
       page('UWAGI', ['wieś: makieta 1:1', 'rzeka: prawdziwa', 'zapis: ciągły', 'odsłuch: zakazany', '', 'dr K.']),
     ];
     pages.forEach((tex, i) => planeMesh(b, paintMaterial(tex, false), 0.42, 0.56, 0.05 + (i * 2 - 1) * 0.215, 0.855, z + 0.05, { rx: -Math.PI / 2, rz: 0.06 }));
-    cyl(b, pal.brass, 0.012, 0.012, 0.24, 0.62, 0.84, z + 0.18, { seg: 6, rz: 1.4, ry: 0.6 });
+    cyl(b, pal.brass, 0.012, 0.012, 0.24, 0.62, 0.875 - 0.12, z + 0.18, { seg: 6, rz: 1.4, ry: 0.6 });
     for (let i = 0; i < 5; i++) box(b, i % 2 ? pal.sepia : pal.paperOld, 0.34, 0.045, 0.46, 1.02 + rnd() * 0.05, 0.8 + i * 0.047, z - 0.25, { ry: rnd() * 0.3 - 0.15 });
     cyl(b, pal.ceramic, 0.055, 0.045, 0.1, -0.62, 0.8, z + 0.3, { seg: 14 });
     cyl(b, new THREE.MeshStandardMaterial({ color: 0x5c2c10, roughness: 0.2 }), 0.048, 0.048, 0.01, -0.62, 0.885, z + 0.3, { seg: 14 });
@@ -9448,7 +9450,7 @@ function buildTownHall(def: InteriorDef): InteriorSceneHandle {
   addLampProp(b, pal, green, cx - 1.7, 0.875, -7.45);
   cyl(b, pal.glass, 0.09, 0.12, 0.3, cx + 1.3, 0.875, -7.3, { seg: 14 });
   for (const dx of [0.6, 0.85]) cyl(b, pal.glass, 0.04, 0.035, 0.11, cx + dx, 0.875, -7.15, { seg: 10 });
-  cyl(b, pal.woodMid, 0.045, 0.045, 0.14, cx - 0.7, 0.875, -7.05, { seg: 8, rz: Math.PI / 2 });
+  cyl(b, pal.woodMid, 0.045, 0.045, 0.14, cx - 0.7, 0.92 - 0.07, -7.05, { seg: 8, rz: Math.PI / 2 });
   addEmblem(b, pal, cx, 3.95, -hd + 0.02, 0, 1.2);
   paintSign(b, signTexture(['„CO URZĄD ZŁĄCZYŁ, RZEKA NIE ROZŁĄCZY”'], { w: 1024, h: 100, bg: '#7a1f1a', color: '#f4e3b0', border: '#c49a4c' }), 5.2, 0.5, cx, 2.5, -hd + 0.06);
   for (const s of [-1, 1]) {
@@ -9519,7 +9521,7 @@ function buildTownHall(def: InteriorDef): InteriorSceneHandle {
     addPaper(b, erasedLedgerTexture(), 1.06, 0.7, x - 0.05, 0.896, z);
     addDeskLamp(b, pal, x - 0.9, 0.83, z - 0.25, 0.8, 8);
     cyl(b, pal.black, 0.05, 0.06, 0.08, x + 0.75, 0.83, z - 0.25, { seg: 10 });
-    cyl(b, pal.woodLight, 0.006, 0.006, 0.28, x + 0.62, 0.845, z + 0.2, { seg: 6, rz: Math.PI / 2, ry: 0.5 });
+    cyl(b, pal.woodLight, 0.006, 0.006, 0.28, x + 0.62, 0.845 - 0.14, z + 0.2, { seg: 6, rz: Math.PI / 2, ry: 0.5 });
     box(b, pal.woodDark, 0.09, 0.09, 0.06, x + 0.85, 0.83, z + 0.2);
     addChair(b, pal, x, z + 1.05, 0, pal.velvetDark);
     for (let i = 0; i < 5; i++) box(b, leathers[i % leathers.length], 0.46 - i * 0.02, 0.1, 0.6, x + 1.6, i * 0.102, z - 0.3, { ry: rnd() * 0.4 - 0.2 });

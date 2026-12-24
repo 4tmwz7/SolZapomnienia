@@ -2462,6 +2462,11 @@ export const ENDINGS: Record<EndingId, EndingDef> = {
         flag: 'bond_done_bond_tomasz_3',
         text: 'W Obiekcie 04 zgasły lampy nad makietą. W domu Wójcików drzwi na podwórze stoją otwarte na oścież i naleciało zimna, tak jak zapowiedział. Na ławce leży kalendarz z kiosku „Ruchu”. Kartka z czternastym listopada wreszcie dała się zerwać. Pod spodem jest zwykły czwartek.',
       },
+      {
+        index: 1,
+        flag: 'ryszard_odpowiedzial',
+        text: 'Z pociągu wysiadło czterdzieści siedem osób. Na peronie czekał kapral Ryszard ze słuchawkami na szyi i nie wiedział, komu salutować. Podeszła do niego dziewczyna z tobołkiem i wystukała mu palcem na mankiecie: trzy krótkie, trzy długie, trzy krótkie. „To my” – powiedziała. – „Dziękujemy, że Pan przestał szumieć”. Bolesław wpisał opóźnienie: czterdzieści lat i osiem minut.',
+      },
     ],
     quote: '„Podpis bez głosu nie obowiązuje.”',
   },
@@ -2475,6 +2480,13 @@ export const ENDINGS: Record<EndingId, EndingDef> = {
       'Halina wciąż uczy dzieci przyszłości, a one wciąż palą zeszyty w piecu. Bolesław trzyma dłoń na zwrotnicy. Władysław wpisuje do raportu stan osobowy: zgodny.',
       'W listopadzie 1988 roku na Twoje biurko trafia nowy spis. Zofia Wójcik, między krową a kopami siana. Lewą ręką, równo, z uporem. Przykładasz gumkę do papieru i trzymasz ją tak aż do końca dnia pracy.',
       'W nocy wiadro nie stuka. Jest ciszej niż kiedykolwiek. Za cicho, żeby nazwać to spokojem.',
+    ],
+    epilogueVariants: [
+      {
+        index: 2,
+        flag: 'ryszard_odpowiedzial',
+        text: 'Halina wciąż uczy dzieci przyszłości, a one wciąż palą zeszyty w piecu. Bolesław trzyma dłoń na zwrotnicy. W bazie R-47 Ryszard co noc o trzeciej siada przy kluczu i nadaje jedno słowo. Potem czeka do rana. W dzienniku radiostacji pisze: „Odbiór dobry. Korespondent nie odpowiada”.',
+      },
     ],
     quote: '„Dużo ciszy. Za dużo, żeby oddychać.”',
   },

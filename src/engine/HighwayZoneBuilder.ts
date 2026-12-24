@@ -58,10 +58,13 @@ function flatDistance(x: number, z: number): number {
   );
 }
 
-export function getHighwayZoneHeight(x: number, z: number): number | null {
+const inZone = (x: number, z: number): boolean => {
   const dx = Math.abs(x - HIGHWAY_X);
-  if (z > ZONE_SOUTH || z < ZONE_NORTH || dx > ZONE_HALF) return null;
-  if (z > CAUSEWAY_END && dx > CAUSEWAY_HALF) return null;
+  return z <= ZONE_SOUTH && z >= ZONE_NORTH && dx <= ZONE_HALF && (z <= CAUSEWAY_END || dx <= CAUSEWAY_HALF);
+};
+
+/** Kształt zbocza, z którego powstaje siatka gruntu. */
+function profile(x: number, z: number): number {
   const d = flatDistance(x, z);
   if (d <= 0) return Y;
   const ridge = Math.sin(x * 0.031 + z * 0.013) * 0.5 + Math.sin(z * 0.047 - x * 0.022) * 0.3 + Math.sin(x * 0.09 + z * 0.071) * 0.2;
@@ -69,6 +72,47 @@ export function getHighwayZoneHeight(x: number, z: number): number | null {
   // przy zaporze zbocza dopiero wynurzają się z wody, żeby nie stała tam ściana
   const shore = smooth01((-z + CAUSEWAY_END) / 120);
   return (Y + rise) * (1 - smooth01(d / 14) * (1 - shore));
+}
+
+/** Linie siatki gruntu: odsunięcia od osi szosy i rzędy z południa na północ. */
+let lattice: { cols: number[]; rows: number[]; h: Float32Array } | null = null;
+const CAUSEWAY_COLS = [-34, -18, -16, -8, 0, 8, 16, 18, 34];
+
+function groundLattice(): NonNullable<typeof lattice> {
+  if (lattice) return lattice;
+  const half = [0, 8, 16, 18, 22, 28, 34, 46, 58, 72, 88, 104, 115, 125, 150, 175, 190, 210, 230, 250];
+  const cols = [...half.slice(1).map((v) => -v).reverse(), ...half];
+  const set = new Set<number>([ZONE_SOUTH, -560, -1540, CAUSEWAY_END, -1470, -1530, -2415, HIGHWAY_Z_END, -2620, ZONE_NORTH]);
+  for (let z = ZONE_SOUTH; z > ZONE_NORTH; z -= 12) set.add(z);
+  const rows = [...set].sort((a, b) => b - a);
+  const h = new Float32Array(rows.length * cols.length);
+  rows.forEach((z, j) => cols.forEach((dx, i) => {
+    const x = HIGHWAY_X + dx;
+    // poza groblą skarpa schodzi w wodę (tylko bryła, wysokości gry tam nie ma)
+    h[j * cols.length + i] = inZone(x, z) ? profile(x, z) : -1;
+  }));
+  return (lattice = { cols, rows, h });
+}
+
+/** Wysokość na trójkącie widocznej siatki, więc nic nie lewituje i nie tonie na stoku. */
+export function getHighwayZoneHeight(x: number, z: number): number | null {
+  if (!inZone(x, z)) return null;
+  const { cols, rows, h } = groundLattice();
+  const dx = x - HIGHWAY_X;
+  const W = cols.length;
+  let lo = 0, hi = rows.length - 2;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (z >= rows[m + 1]) hi = m; else lo = m + 1;
+  }
+  const line = rows[lo] > CAUSEWAY_END ? CAUSEWAY_COLS : cols;
+  let c = 0;
+  while (c < line.length - 2 && dx > line[c + 1]) c++;
+  const x0 = line[c], x1 = line[c + 1];
+  const i0 = line === cols ? c : cols.indexOf(x0), i1 = line === cols ? c + 1 : cols.indexOf(x1);
+  const u = (dx - x0) / (x1 - x0), v = (rows[lo] - z) / (rows[lo] - rows[lo + 1]);
+  const a = h[lo * W + i0], b = h[lo * W + i1], d = h[(lo + 1) * W + i0], e = h[(lo + 1) * W + i1];
+  return u + v <= 1 ? a + (b - a) * u + (d - a) * v : e + (d - e) * (1 - u) + (b - e) * (1 - v);
 }
 
 /** Miejsce na trawę: 0 poza strefą, −1 na jezdni i placach, 1 zbocze. */
@@ -404,11 +448,7 @@ function slab(c: Ctx, mat: THREE.Material, x0: number, x1: number, z0: number, z
 // ─────────────────────────────────────────────────────────────────────────────
 
 function buildGround(c: Ctx): void {
-  const half = [0, 8, 16, 18, 22, 28, 34, 46, 58, 72, 88, 104, 115, 125, 150, 175, 190, 210, 230, 250];
-  const offsets = [...half.slice(1).map((v) => -v).reverse(), ...half];
-  const rows = new Set<number>([ZONE_SOUTH, -560, -1540, CAUSEWAY_END, -1470, -1530, -2415, HIGHWAY_Z_END, -2620, ZONE_NORTH]);
-  for (let z = ZONE_SOUTH; z > ZONE_NORTH; z -= 12) rows.add(z);
-  const zs = [...rows].sort((a, b) => b - a);
+  const { cols: offsets, rows: zs, h: heights } = groundLattice();
 
   const soil = new THREE.Color(0x66603f);
   const yard = new THREE.Color(0x6e624c);
@@ -418,12 +458,7 @@ function buildGround(c: Ctx): void {
   const mud = new THREE.Color(0x4c4636);
   const tmp = new THREE.Color();
 
-  const vertex = (dx: number, z: number): [number, number, number] => {
-    const x = HIGHWAY_X + dx;
-    // poza groblą skarpa schodzi w wodę (tylko bryła, wysokości gry tam nie ma)
-    const h = getHighwayZoneHeight(x, z) ?? (Math.abs(dx) <= CAUSEWAY_HALF ? Y : -1);
-    return [x, h - 0.03, z];
-  };
+  const vertex = (dx: number, j: number): [number, number, number] => [HIGHWAY_X + dx, heights[j * offsets.length + offsets.indexOf(dx)] - 0.03, zs[j]];
   const colorAt = (x: number, h: number, z: number): THREE.Color => {
     if (h < 5) tmp.copy(mud);
     else if (h < Y + 0.4) {
@@ -448,16 +483,15 @@ function buildGround(c: Ctx): void {
     };
     for (let j = start; j < Math.min(start + 24, zs.length - 1); j++) {
       const za = zs[j];
-      const zb = zs[j + 1];
       const narrow = za > CAUSEWAY_END;
-      const cols = narrow ? [-34, -18, -16, -8, 0, 8, 16, 18, 34] : offsets;
+      const cols = narrow ? CAUSEWAY_COLS : offsets;
       for (let i = 0; i < cols.length - 1; i++) {
         // dalej na zachód leży już siatka góry: dwa zbocza naraz przenikałyby się płatami
         if (HIGHWAY_X + cols[i + 1] <= -105 && za <= -1540) continue;
-        const a = vertex(cols[i], za);
-        const b = vertex(cols[i + 1], za);
-        const d = vertex(cols[i], zb);
-        const e = vertex(cols[i + 1], zb);
+        const a = vertex(cols[i], j);
+        const b = vertex(cols[i + 1], j);
+        const d = vertex(cols[i], j + 1);
+        const e = vertex(cols[i + 1], j + 1);
         push(a); push(b); push(d);
         push(b); push(e); push(d);
       }
