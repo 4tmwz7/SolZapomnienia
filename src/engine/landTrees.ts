@@ -299,6 +299,50 @@ function makeDwarfPine(seed: number): THREE.BufferGeometry {
   return partsGeometry(p);
 }
 
+/** Krzew: kilka kęp prętów wyrastających z ziemi i przewieszających się na boki (ok. 1,7 m wysokości). */
+export function makeThicket(seed: number, clumps = 5): THREE.BufferGeometry {
+  let s = seed * 6151 + 11;
+  const rnd = (): number => ((s = (s * 48271) % 2147483647) - 1) / 2147483646;
+  const p = newParts();
+  const centre = new THREE.Vector3(0, 0.25, 0);
+  for (let c = 0; c < clumps; c++) {
+    const ca = (c / clumps) * 6.283 + rnd() * 0.9, cr = c ? 0.28 + rnd() * 0.38 : 0;
+    const tall = (c ? 0.72 : 1.05) + rnd() * 0.4;
+    for (let i = 0; i < 7; i++) {
+      const a = i * 2.39996 + rnd() * 0.7, r = Math.sqrt(i / 7) * 0.34;
+      const root = new THREE.Vector3(Math.cos(ca) * cr + Math.cos(a) * r * 0.5, 0, Math.sin(ca) * cr + Math.sin(a) * r * 0.5);
+      const out = new THREE.Vector3(Math.cos(ca) * cr + Math.cos(a) * r * 1.5, 0, Math.sin(ca) * cr + Math.sin(a) * r * 1.5);
+      const face = a + Math.PI / 2 + (rnd() - 0.5) * 1.6;
+      pushCard(p, root, new THREE.Vector3(Math.cos(face), 0, Math.sin(face)), new THREE.Vector3(out.x * 0.42, 1, out.z * 0.42).normalize(), new THREE.Vector3(out.x * 0.24, -0.05 - rnd() * 0.12, out.z * 0.24), 0.9 + rnd() * 0.4, tall * (1.3 + rnd() * 0.55), centre, 0.8 + rnd() * 0.5, false, 2);
+    }
+  }
+  return partsGeometry(p);
+}
+
+/** Podrost świerkowy: okółki igliwia na wysokość ok. 1,6 m. */
+export function makeSapling(seed: number): THREE.BufferGeometry {
+  let s = seed * 5237 + 17;
+  const rnd = (): number => ((s = (s * 48271) % 2147483647) - 1) / 2147483646;
+  const p = newParts();
+  const centre = new THREE.Vector3(0, 0.3, 0);
+  for (let k = 0; k < 6; k++) {
+    const y = 0.12 + k * 0.24, len = 0.78 * (1 - k / 7.2);
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.2566 + k * 0.8 + rnd() * 0.4;
+      const out = new THREE.Vector3(Math.cos(a), 0.34, Math.sin(a)).normalize();
+      pushCard(p, new THREE.Vector3(0, y, 0), new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), out, new THREE.Vector3(0, -0.12, 0), len * 0.8, len * (0.9 + rnd() * 0.25), centre, 0.6 + k * 0.06 + rnd() * 0.15, false, 1);
+    }
+  }
+  for (const a of [0.3, 1.87]) pushCard(p, new THREE.Vector3(0, 1.05, 0), new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), new THREE.Vector3(0, 1, 0), new THREE.Vector3(), 0.3, 0.62, centre, 1.05, false, 1);
+  return partsGeometry(p);
+}
+
+/** Barwy krzewów późną jesienią: tarnina, leszczyna, dereń, dzika róża. */
+export const BUSH_TINT = [0x9fb070, 0xc4b46a, 0xc08a5c, 0xaab878];
+
+let brush: { thicket: THREE.BufferGeometry[]; sapling: THREE.BufferGeometry } | null = null;
+export const underwood = (): NonNullable<typeof brush> => (brush ??= { thicket: [makeThicket(301), makeThicket(302, 4)], sapling: makeSapling(303) });
+
 let alpine: { dwarf: THREE.BufferGeometry; dwarfMat: THREE.Material; rock: THREE.BufferGeometry; rockMat: THREE.Material } | null = null;
 
 /** Kosodrzewina i głazy gór; promień głazu przy skali 1 to ok. 1 m. */

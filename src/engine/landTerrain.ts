@@ -599,6 +599,27 @@ vec4 lfPlot(vec2 p) {
     base = mix(base, clay, bare);
     // dno wąwozu trzyma wilgoć
     base = mix(base, ${linear(0x35491f)} * (0.75 + 0.5 * n2), smoothstep(0.55, 1.0, vLand.z) * (1.0 - bare) * 0.7);
+    // las: ściółka z igieł i liści, a na niej poduchy mchu
+    if (forest > 0.02) {
+      float moss = smoothstep(0.50, 0.68, n2 * 0.55 + n1 * 0.45 + (n3 - 0.5) * 0.25);
+      vec3 duff = mix(${linear(0x4a3a24)}, ${linear(0x6b5230)}, n1) * (0.72 + 0.5 * n3 + 0.45 * fine);
+      float litter = 1.0 - smoothstep(12.0, 34.0, far);
+      if (litter > 0.0) {
+        for (int k = 0; k < 2; k++) {
+          vec2 q = p / (k == 0 ? 0.17 : 0.11) + float(k) * 7.3;
+          vec2 id = floor(q);
+          float h1 = lgHash(id), h2 = lgHash(id + 31.7), a = h1 * 6.283;
+          vec2 f = fract(q) - 0.5 - (vec2(h2, lgHash(id + 71.1)) - 0.5) * 0.4;
+          f = vec2(f.x * cos(a) - f.y * sin(a), f.x * sin(a) + f.y * cos(a)) * vec2(1.0, 2.1);
+          float leaf = (1.0 - smoothstep(0.26, 0.36, length(f))) * step(0.35, h2);
+          vec3 lc = mix(${linear(0x7d5a2a)}, ${linear(0xa0803c)}, h1);
+          lc = mix(lc, ${linear(0x6e3a20)}, step(0.8, h2));
+          duff = mix(duff, lc * (0.8 + 0.4 * abs(f.x)), leaf * litter * 0.75);
+        }
+      }
+      vec3 pad = mix(${linear(0x3d4d1e)}, ${linear(0x66752c)}, n3) * (0.8 + 0.6 * fine + 0.2 * n2);
+      base = mix(base, mix(duff, pad, moss * 0.8), forest * (1.0 - bare) * 0.8);
+    }
     diffuseColor.rgb = mix(diffuseColor.rgb, base, wildK);
   }
   if (vField > 0.01) {
@@ -624,6 +645,6 @@ vec4 lfPlot(vec2 p) {
     diffuseColor.rgb = mix(diffuseColor.rgb, cc, vField);
   }`);
   };
-  mat.customProgramCacheKey = () => 'land-fields';
+  mat.customProgramCacheKey = () => 'land-fields2';
   return mat;
 }

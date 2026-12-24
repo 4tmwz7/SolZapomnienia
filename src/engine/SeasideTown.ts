@@ -8,7 +8,8 @@
  */
 import * as THREE from 'three';
 import { GROUND, type CollisionWorld } from './Collision';
-import { bench, box, cyl, hull, lampPost, merged, paint, quad, rod, roof, smallCar, tris, umbrella } from './ResortBuilder';
+import { FIAT, bodyPaint, carDistance, carModel, type CarShape } from './parkedCars';
+import { bench, box, cyl, hull, lampPost, merged, paint, quad, rod, roof, tris, umbrella } from './ResortBuilder';
 import { RESORT_Y, SEA_Y } from './SeaBuilder';
 import { BANDSHELL, FUNFAIR, MARKET, PORT, SIDEWALK, SPA, TOWN_STREETS, townLots, type TownLot } from './SeasidePlan';
 import { patchLanes, paved, SURF } from './paving';
@@ -451,7 +452,7 @@ function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<voi
   for (let i = 0; i < 14; i++) trees.push([SPA.x0 + 6 + (i % 7) * 14, i < 7 ? SPA.z0 + 5 : SPA.z1 - 5, i * 2]);
   for (const x of [-10180, -10170, -10158]) for (let z = 1610; z < 3200; z += 23) trees.push([x + ((z * 7) % 11), z + ((x * 3) % 9), z]);
 
-  const instanced = (geo: Geo, at: number[][], mat: THREE.Material, y = Y, colors?: number[], scale?: (i: number) => number): void => {
+  const instanced = (geo: Geo, at: number[][], mat: THREE.Material, y = Y, colors?: number[], scale?: (i: number) => number, car?: CarShape): void => {
     // kępami po 400 m: odcinanie kadrem działa także na powtórki
     const cells = new Map<number, number[][]>();
     for (const p of at) {
@@ -469,6 +470,7 @@ function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<voi
       im.receiveShadow = im.castShadow = true;
       im.matrixAutoUpdate = false;
       group.add(im);
+      if (car) group.add(carDistance(im, car));
     }
   };
   const woods: Array<ReturnType<ReturnType<typeof treeKit>['cluster']>> = [];
@@ -487,7 +489,8 @@ function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<voi
   instanced(lampPost(), lamps, plain);
   instanced(new THREE.CylinderGeometry(0.2, 0.13, 0.42, 8).translate(0, 4.04, 0), lamps, lampMat);
   instanced(bench(), benches, plain);
-  instanced(smallCar(), cars, plain, Y + 0.06, [0xb8473a, 0x3f6a86, 0xd8c8a0, 0x5a7a52, 0xd98a3a, 0xe8e4da, 0x6a4a3a]);
+  const lacquer = bodyPaint(applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.2 })));
+  instanced(carModel(FIAT), cars, lacquer, Y + 0.06, [0xb8473a, 0x3f6a86, 0xd8c8a0, 0x5a7a52, 0xd98a3a, 0xe8e4da, 0x6a4a3a], undefined, FIAT);
   for (const [x, z] of trees) collision.addCircle(x, z, 0.3, GROUND);
   for (const [x, z] of lamps) {
     solid(x, z, 0.3, 0.3);

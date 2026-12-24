@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { DECK, GROUND, type CollisionWorld } from './Collision';
+import { FIAT, bodyPaint, carDistance, carModel } from './parkedCars';
 import { applyAtmosphere } from './Shaders';
 import { coastX, PIER, RESORT_Y, SEA_Y } from './SeaBuilder';
 import { patchLanes, paved, SURF } from './paving';
@@ -253,26 +254,6 @@ export function lampPost(): THREE.BufferGeometry {
   ]);
 }
 
-/** Mały fiat w wakacyjnym kolorze (instancja tonuje karoserię). */
-export function smallCar(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [
-    soft(1.55, 0.55, 3.15, 0, 0.28, 0, 0xffffff, 0.24),
-    soft(1.42, 0.6, 1.7, 0, 0.74, -0.18, 0xffffff, 0.26),
-    soft(1.46, 0.3, 1.42, 0, 0.92, -0.18, 0x202b33, 0.1),
-    soft(1.3, 0.3, 1.74, 0, 0.92, -0.18, 0x202b33, 0.1),
-    box(1.58, 0.1, 0.1, 0, 0.36, 1.57, 0xb8bcbf),
-    box(1.58, 0.1, 0.1, 0, 0.36, -1.57, 0xb8bcbf),
-  ];
-  for (const sx of [-1, 1]) {
-    parts.push(box(0.2, 0.14, 0.05, sx * 0.5, 0.56, 1.575, 0xf2ecd0), box(0.2, 0.12, 0.05, sx * 0.52, 0.56, -1.575, 0x9a2a22));
-    for (const sz of [-1, 1]) {
-      parts.push(paint(new THREE.CylinderGeometry(0.3, 0.3, 0.2, 14).rotateZ(Math.PI / 2).translate(sx * 0.72, 0.3, sz * 1.02), 0x141414));
-      parts.push(paint(new THREE.CylinderGeometry(0.15, 0.15, 0.22, 10).rotateZ(Math.PI / 2).translate(sx * 0.73, 0.3, sz * 1.02), 0xaaadb0));
-    }
-  }
-  return merged(parts);
-}
-
 /** Kadłub łódki wzdłuż X, dziób w +X. */
 export function hull(len: number, beam: number, depth: number, hex: number, inner: number): THREE.BufferGeometry {
   const N = 10;
@@ -322,7 +303,7 @@ export function buildResort(collision: CollisionWorld): Resort {
   const group = new THREE.Group();
   group.name = 'resort';
   const std = applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.82, metalness: 0, side: THREE.DoubleSide }));
-  const carMat = applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.2 }));
+  const carMat = bodyPaint(applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.2 })));
   // światła: ten sam materiał w dzień przygaszony, w nocy jasny
   const lampMat = applyAtmosphere(new THREE.MeshBasicMaterial({ color: 0x55504a }));
   const windowMat = applyAtmosphere(new THREE.MeshBasicMaterial({ color: 0x2c3a46 }));
@@ -654,7 +635,9 @@ export function buildResort(collision: CollisionWorld): Resort {
       at3.push([x, Y + 0.05, z, i < 7 ? 0 : Math.PI]);
       solid(x, z, 1.7, 3.3);
     }
-    instanced(smallCar(), at3, carMat, [0xb8473a, 0x3f6a86, 0xd8c8a0, 0x5a7a52, 0xd98a3a, 0xe8e4da]);
+    const parked = instanced(carModel(FIAT), at3, carMat, [0xb8473a, 0x3f6a86, 0xd8c8a0, 0x5a7a52, 0xd98a3a, 0xe8e4da]);
+    parked.castShadow = true;
+    group.add(carDistance(parked, FIAT));
     sign('PARKING STRZEŻONY', 5, PARKING.x1 - 3, Y + 2.3, 2440, Math.PI / 2, '#1d4a7a');
     fixed.push(box(0.14, 2.6, 0.14, PARKING.x1 - 3.05, Y, 2440, 0x55595c));
     sign('SŁONE PIASKI ZAPRASZAJĄ', 8, -10384, Y + 3.6, 2441, Math.PI / 2, '#8a3f30');

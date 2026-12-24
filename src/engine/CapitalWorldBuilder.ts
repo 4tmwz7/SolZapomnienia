@@ -42,6 +42,7 @@ import { treadRect } from './footprints';
 import { cityY, configureUplands, onCityGround, slopeAt, uplandAt } from './uplands';
 import { configureLand, landDeck, landHeight, landPaint, patchFields, waterEdge } from './landTerrain';
 import { inlandWater, lakeGeometry, quarryWater } from './InlandWater';
+import { CAR_SHAPES, bodyPaint, carDistance, carModel } from './parkedCars';
 import { buildFarmstead } from './farmstead';
 import { buildLandscape } from './LandscapeBuilder';
 import { POIS, ECHOES, ARTIFACTS, SALVAGE_SPOTS } from '../data/world';
@@ -848,51 +849,6 @@ function buildingPrefabs(): Record<string, Prefab> {
   return out;
 }
 
-/** Sylwetka auta: profil boczny (dł. × wys.) wyciągnięty na szerokość; przód w stronę +z. */
-function carGeometry(body: number[][], glass: number[][], width: number, paintHex: number, wheelZ: number): THREE.BufferGeometry {
-  const extrude = (pts: number[][], w: number, hex: number): THREE.BufferGeometry => {
-    const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
-    const g = new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false });
-    g.translate(0, 0, -w / 2).rotateY(-Math.PI / 2);
-    g.computeVertexNormals();
-    return paint(g, hex);
-  };
-  const parts = [extrude(body, width, paintHex), extrude(glass, width + 0.04, 0x1b252b)];
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      parts.push(paint(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 12).rotateZ(Math.PI / 2).translate(sx * (width / 2 - 0.02), 0.34, sz * wheelZ), 0x121212));
-      parts.push(paint(new THREE.CylinderGeometry(0.17, 0.17, 0.26, 10).rotateZ(Math.PI / 2).translate(sx * (width / 2), 0.34, sz * wheelZ), 0xa8a8a2));
-    }
-    parts.push(bx(0.28, 0.14, 0.08, sx * (width / 2 - 0.28), 0.66, body[0][0] * -1 + 0.02, 0xfff2c8));
-    parts.push(bx(0.28, 0.14, 0.08, sx * (width / 2 - 0.28), 0.7, body[0][0] - 0.02, 0x8a1c16));
-  }
-  return merged(parts);
-}
-
-/** Profile klasyków: nadwozie, przeszklenie, szerokość, rozstaw osi/2. Oś X profilu: tył (−) → przód (+). */
-const CAR_SHAPES: Record<string, { body: number[][]; glass: number[][]; w: number; axle: number; paint: number }> = {
-  syrena_sport: {
-    body: [[-2.05, 0.35], [2.05, 0.35], [2.1, 0.66], [1.6, 0.82], [0.55, 0.9], [-0.05, 1.3], [-0.7, 1.3], [-1.7, 0.9], [-2.1, 0.72]],
-    glass: [[0.42, 0.93], [-0.08, 1.24], [-0.66, 1.24], [-1.4, 0.95]], w: 1.6, axle: 1.3, paint: 0x8f3a30,
-  },
-  stratopolonez: {
-    body: [[-1.9, 0.35], [2.0, 0.3], [2.1, 0.55], [0.6, 0.9], [0.0, 1.28], [-0.9, 1.26], [-1.45, 1.02], [-1.9, 1.05]],
-    glass: [[0.48, 0.92], [-0.04, 1.22], [-0.85, 1.2], [-1.2, 0.98]], w: 1.78, axle: 1.2, paint: 0xd9d4c4,
-  },
-  warszawa_210: {
-    body: [[-2.25, 0.4], [2.25, 0.4], [2.3, 0.95], [1.9, 1.1], [0.85, 1.12], [0.55, 1.66], [-0.9, 1.68], [-1.35, 1.15], [-2.2, 1.05]],
-    glass: [[0.74, 1.15], [0.5, 1.58], [-0.85, 1.6], [-1.2, 1.16]], w: 1.68, axle: 1.42, paint: 0x3f5a4a,
-  },
-  mercedes_w123: {
-    body: [[-2.35, 0.38], [2.35, 0.38], [2.38, 0.9], [2.2, 1.0], [0.95, 1.04], [0.35, 1.5], [-0.95, 1.5], [-1.45, 1.08], [-2.35, 1.02]],
-    glass: [[0.8, 1.06], [0.3, 1.42], [-0.92, 1.42], [-1.32, 1.08]], w: 1.78, axle: 1.45, paint: 0x7a6f52,
-  },
-  porsche_911: {
-    body: [[-2.0, 0.36], [2.05, 0.36], [2.14, 0.62], [1.8, 0.78], [0.75, 0.88], [0.15, 1.3], [-0.55, 1.34], [-1.55, 0.98], [-2.08, 0.86]],
-    glass: [[0.62, 0.91], [0.13, 1.24], [-0.55, 1.27], [-1.25, 1.0]], w: 1.72, axle: 1.22, paint: 0xb8862e,
-  },
-};
-
 /** Krzew z kart liści, w wymiarach dawnej bryłki (ok. 1,8 m szerokości). */
 const bushGeometry = (): THREE.BufferGeometry => makeShrub(303).scale(1.9, 1.25, 1.9);
 
@@ -945,7 +901,7 @@ function windowTextures(): { map: THREE.CanvasTexture; glow: THREE.CanvasTexture
   return { map, glow };
 }
 
-interface Kind { geo: THREE.BufferGeometry; mat: THREE.Material; cast: boolean }
+interface Kind { geo: THREE.BufferGeometry; far?: THREE.BufferGeometry; mat: THREE.Material; cast: boolean }
 
 /** Drobnica, której z dalszego pierścienia chunków i tak nie widać. */
 const DETAIL_KINDS = new Set(['deco', 'crystal', 'bush', 'plot']);
@@ -987,7 +943,7 @@ function makeAssets() {
   const plain = std({ color: 0xffffff, map: grain });
   const tinted = std({ color: 0xffffff, vertexColors: true, flatShading: true });
   const facade = std({ color: 0xffffff, vertexColors: true, map: win.map, emissive: 0xffffff, emissiveMap: win.glow, emissiveIntensity: 0.75 });
-  const carPaint = std({ color: 0xffffff, vertexColors: true, roughness: 0.55, metalness: 0.25 });
+  const carPaint = bodyPaint(std({ color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0.2 }));
   const salt = std({ color: 0xf2efe6, emissive: 0x2c3438, roughness: 0.3, flatShading: true });
   const glow = applyAtmosphere(new THREE.MeshBasicMaterial({ color: 0xffffff }));
   // klosze latarń gasną w dzień, szyldy i tablice świecą zawsze
@@ -1025,10 +981,10 @@ function makeAssets() {
     bush: { geo: unit(bushGeometry()), mat: foliage, cast: false },
     plot: { geo: unit(picketFence()), mat: tinted, cast: false },
     studnia: { geo: unit(wellGeometry()), mat: tinted, cast: true },
-    car: { geo: carGeometry(CAR_SHAPES.mercedes_w123.body, CAR_SHAPES.mercedes_w123.glass, 1.68, 0xffffff, 1.4), mat: carPaint, cast: true },
+    car: { geo: carModel(CAR_SHAPES.duzy_fiat), far: carModel(CAR_SHAPES.duzy_fiat, true), mat: carPaint, cast: true },
   };
   for (const [name, p] of Object.entries(prefabs)) kinds[name] = { geo: p.geo, mat: facade, cast: true };
-  for (const [name, c] of Object.entries(CAR_SHAPES)) kinds[name] = { geo: carGeometry(c.body, c.glass, c.w, 0xffffff, c.axle), mat: carPaint, cast: true };
+  for (const [name, c] of Object.entries(CAR_SHAPES)) kinds[name] = { geo: carModel(c), far: carModel(c, true), mat: carPaint, cast: true };
 
   const signCache = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material }>();
   const sign = (lines: string[], w: number, h: number, bg: string, fg: string): { geo: THREE.BufferGeometry; mat: THREE.Material } => {
@@ -2338,6 +2294,11 @@ class ChunkBuilder {
       chunk.group.add(im);
       chunk.instanced.push(im);
       if (DETAIL_KINDS.has(name)) chunk.details.push(im);
+      if (kind.far) {
+        const low = carDistance(im, kind.far);
+        chunk.group.add(low);
+        chunk.instanced.push(low);
+      }
     }
     if (this.trees.length) {
       chunk.wood = treeKit().wood(this.trees);

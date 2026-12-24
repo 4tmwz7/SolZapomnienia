@@ -12,9 +12,9 @@ import { applyAtmosphere } from './Shaders';
 import { getTerrainHeight } from './Terrain';
 import { flowGeometry, inlandWater, lakeGeometry } from './InlandWater';
 import { Kit, deadTree, lowPlants, merge, textPlane, type Sign } from './wildKit';
-import { V, treeKit, type TreeItem, type TreeKind } from './landTrees';
+import { BUSH_TINT, V, treeKit, underwood, type TreeItem, type TreeKind } from './landTrees';
 import { PLACE_BUILDERS, placeMarkers, type Spin } from './wildPlaces';
-import { BRIDGES, RIVER_LINE, ROAD_HALF, ROAD_LINES, STREAM_HALF, STREAM_LINES, hash2, meshHeight, nearLine, nearPond, pondLevels, wildMask, nearRoadDistance, noise, pointInPoly, wildReserved, type Line } from './wildTerrain';
+import { BRIDGES, RIVER_LINE, ROAD_HALF, ROAD_LINES, STREAM_HALF, STREAM_LINES, clamp, hash2, meshHeight, nearLine, nearPond, pondLevels, wildMask, nearRoadDistance, noise, pointInPoly, wildReserved, type Line } from './wildTerrain';
 
 const CELL = 200;
 const TREE_RADIUS = 3;
@@ -131,10 +131,9 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
   const kit3 = treeKit();
   const plants = lowPlants();
   const dead = deadTree();
-  /** Krzak = sama korona jabłonki, zapadnięta w ziemię (znika z daleka jak pełne drzewa). */
-  const shrub = kit3.full[V.Apple];
-  shrub.leaves.computeBoundingBox();
-  const shrubBase = shrub.leaves.boundingBox!.min.y;
+  /** Krzewy i podrost znikają z daleka jak pełne drzewa, więc biorą ich materiały. */
+  const under = underwood();
+  const bushMat = kit3.full[V.Apple].leafMat, youngMat = kit3.full[V.Spruce].leafMat;
   /** Drzewa dopisane spoza siatki lasu (wierzby nad wodą, zieleń wokół miejsc), wg komórki. */
   const extra = new Map<string, TreeItem[]>();
   const addTree = (x: number, z: number, s: number, kind: TreeKind): void => {
@@ -144,8 +143,7 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     list.push({ x, y: getTerrainHeight(x, z), z, s, kind });
   };
   const bushAt = (list: number[], x: number, y: number, z: number, s: number, r: number): void => {
-    // korona zaczyna się wysoko na pniu, więc schodzi w grunt o tę wysokość z zapasem
-    list.push(x, y - (shrubBase * 0.34 * 0.85 + 0.35) * s, z, 0.34 * s, r);
+    list.push(x, y - 0.1, z, 1.15 * s, r - Math.floor(r));
   };
   const treeMat = std({ side: THREE.DoubleSide });
   const m4 = new THREE.Matrix4();
@@ -155,7 +153,7 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
   const size = new THREE.Vector3();
   const tint = new THREE.Color();
   /** Lista piątek [x, y, z, skala, los] → InstancedMesh. */
-  const instances = (geo: THREE.BufferGeometry, list: number[], parent: THREE.Group, mat: THREE.Material = treeMat): THREE.InstancedMesh | null => {
+  const instances = (geo: THREE.BufferGeometry, list: number[], parent: THREE.Group, mat: THREE.Material = treeMat, hues?: readonly number[]): THREE.InstancedMesh | null => {
     if (!list.length) return null;
     const im = new THREE.InstancedMesh(geo, mat, list.length / 5);
     for (let k = 0; k < list.length; k += 5) {
@@ -164,13 +162,22 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
       m4.compose(pos.set(list[k], list[k + 1], list[k + 2]), q.setFromAxisAngle(up, r * 6.283), size.set(s, s * (0.85 + ((r * 7) % 1) * 0.35), s));
       im.setMatrixAt(k / 5, m4);
       const v = 0.82 + ((r * 13) % 1) * 0.3;
-      im.setColorAt(k / 5, tint.setRGB(v, v, v * 0.96));
+      if (hues) tint.set(hues[Math.floor(r * 7.99) % hues.length]).multiplyScalar(v);
+      else tint.setRGB(v, v, v * 0.96);
+      im.setColorAt(k / 5, tint);
     }
     im.computeBoundingSphere();
     im.receiveShadow = true;
     parent.add(im);
     return im;
   };
+
+  /** Krzewy w dwóch pokrojach, wybieranych losem z listy. */
+  const thickets = (list: number[], parent: THREE.Group): Array<THREE.InstancedMesh | null> => [0, 1].map((v) => {
+    const own: number[] = [];
+    for (let k = 0; k < list.length; k += 5) if ((list[k + 4] * 97) % 1 > 0.5 === (v === 1)) own.push(...list.slice(k, k + 5));
+    return instances(under.thicket[v], own, parent, bushMat, BUSH_TINT);
+  });
 
   // ── miejsca ──
   const places = new Map<string, THREE.Group>();
@@ -222,7 +229,7 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
       collision.addCircle(x, z, 0.32 * size, GROUND);
       shapes.push(collision.shapes[collision.shapes.length - 1]);
     }
-    instances(shrub.leaves, bushes, root, shrub.leafMat);
+    thickets(bushes, root);
   };
 
   // wierzby nad stawami i strumieniami
@@ -293,7 +300,7 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     }
     root.add(kit.finish(mats, false));
     instances(plants.reed, reeds, root);
-    instances(shrub.leaves, bushes, root, shrub.leafMat);
+    thickets(bushes, root);
   };
 
   // ── drogi i rzeka odcinkami ──
@@ -623,12 +630,30 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     const items: TreeItem[] = [];
     const snags: number[] = [];
     const bushes: number[] = [];
+    const young: number[] = [];
     const heather: number[] = [];
     const trunk = (x: number, z: number, r: number): void => {
       cell.boxes.push({ minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r });
     };
     const STEP = 11.5;
     const n = Math.round(CELL / STEP);
+    // węzły siatki terenu z zapasem na podszyt wystający za kafel; reszta wysokości z interpolacji
+    const G = CELL / 20 + 3, gx0 = cx * CELL - 20, gz0 = cz * CELL - 20;
+    const grid = new Float32Array(G * G).fill(NaN);
+    const node = (i: number, j: number): number => {
+      const k = j * G + i;
+      return Number.isNaN(grid[k]) ? (grid[k] = getTerrainHeight(gx0 + i * 20, gz0 + j * 20)) : grid[k];
+    };
+    const ground = (x: number, z: number): number => {
+      const u = clamp((x - gx0) / 20, 0, G - 1.001), v = clamp((z - gz0) / 20, 0, G - 1.001);
+      const i = u | 0, j = v | 0, fu = u - i, fv = v - j;
+      if (fu + fv <= 1) {
+        const a = node(i, j);
+        return a + (node(i + 1, j) - a) * fu + (node(i, j + 1) - a) * fv;
+      }
+      const e = node(i + 1, j + 1);
+      return e + (node(i, j + 1) - e) * (1 - fu) + (node(i + 1, j) - e) * (1 - fv);
+    };
     for (let i = 0; i < n; i++) {
       for (let j = 0; j < n; j++) {
         const gx = cx * n + i;
@@ -644,12 +669,23 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
           // polanki
           if (noise(x / 70, z / 70, 303) > 0.76) continue;
           kind = roll < 0.1 ? 5 : species(x, z, hash2(gx, gz, 46));
+          // podszyt między pniami: młode świerki kępami i krzewy
+          const lush = noise(x / 38, z / 38, 311), tight = wildReserved(x, z, 10);
+          for (let m = 0; m < 3; m++) {
+            const h = hash2(gx, gz, 70 + m);
+            if (h > 0.25 + lush * 0.8) continue;
+            const ux = x + (hash2(gx, gz, 73 + m) - 0.5) * 11, uz = z + (hash2(gx, gz, 76 + m) - 0.5) * 11;
+            if (tight && wildReserved(ux, uz, 1.5)) continue;
+            const uy = ground(ux, uz);
+            if (noise(ux / 55, uz / 55, 312) > 0.5) young.push(ux, uy - 0.08, uz, 0.6 + hash2(gx, gz, 79 + m) ** 2 * 1.5, hash2(gx, gz, 82 + m));
+            else bushAt(bushes, ux, uy, uz, 0.45 + h * 0.8, hash2(gx, gz, 85 + m));
+          }
         } else if (onRange) {
           // wrzosowisko z brzozowymi kępami
           for (let m = 0; m < 3; m++) {
             const hx = x + (hash2(gx, gz, 48 + m) - 0.5) * 9;
             const hz = z + (hash2(gx, gz, 51 + m) - 0.5) * 9;
-            if (hash2(gx, gz, 54 + m) < 0.75 && !wildReserved(hx, hz, 0)) heather.push(hx, meshHeight(hx, hz, getTerrainHeight) - 0.03, hz, 0.45 + hash2(gx, gz, 57 + m) * 0.4, hash2(gx, gz, 60 + m));
+            if (hash2(gx, gz, 54 + m) < 0.75 && !wildReserved(hx, hz, 0)) heather.push(hx, ground(hx, hz) - 0.03, hz, 0.45 + hash2(gx, gz, 57 + m) * 0.4, hash2(gx, gz, 60 + m));
           }
           if (noise(x / 90, z / 90, 307) > 0.6 && roll > 0.5 && Math.hypot(x - POLIGON.x, z - POLIGON.z) > 130) kind = roll > 0.92 ? 1 : 2;
         } else {
@@ -660,9 +696,9 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
           else if (roll > 0.9965) kind = 3;
           if (wildMask(x, z) < 0.5) continue;
         }
-        if (kind < 0 || wildReserved(x, z, onRange ? 0 : 3)) continue;
+        if (kind < 0 || wildReserved(x, z, onRange ? 0 : kind === 5 ? 4.5 : 3)) continue;
         const s = 0.7 + hash2(gx, gz, 44) * 0.6;
-        const y = getTerrainHeight(x, z);
+        const y = ground(x, z);
         if (kind === 5) bushAt(bushes, x, y, z, s * 1.2, hash2(gx, gz, 45));
         else if (kind === 4) {
           snags.push(x, y - 0.2, z, s, hash2(gx, gz, 45));
@@ -683,7 +719,8 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     }
     for (const im of [
       instances(dead, snags, root),
-      instances(shrub.leaves, bushes, root, shrub.leafMat),
+      ...thickets(bushes, root),
+      instances(under.sapling, young, root, youngMat, [0xffffff, 0xd8e8c0, 0xf0ecb8]),
       instances(plants.heather, heather, root),
     ]) if (im) cell.meshes.push(im);
     group.add(root);

@@ -15,10 +15,10 @@ import { getTerrainHeight } from './Terrain';
 import { massifCover } from './massifTerrain';
 import { mountainCover } from './MountainZoneBuilder';
 import { highwayCover } from './HighwayZoneBuilder';
-import { makeLog, makeRock, makeShrub, makeTuft, valleyTurf } from './SceneBuilder';
+import { makeLog, makeRock, makeTuft, valleyTurf } from './SceneBuilder';
 import { makeGrassTuft, makeReeds, makeTwigs } from './ProceduralTextures';
 import { Kit, blob, merge, paint, textPlane, type Sign } from './wildKit';
-import { RIVER_LINE, ROAD_HALF, ROAD_LINES, clamp, lakeLevelOf, pointInPoly, hash2, inWildForest, lerp, noise, smooth, wildReserved } from './wildTerrain';
+import { RIVER_LINE, ROAD_HALF, ROAD_LINES, clamp, lakeLevelOf, pointInPoly, hash2, inWildForest, lerp, nearPond, noise, smooth, streamDistance, wildReserved } from './wildTerrain';
 import {
   LAND_ALLOTMENTS, LAND_AVENUES, LAND_DITCHES, LAND_HOUSES, LAND_SHRINES, type WoodKind,
 } from '../data/landscape';
@@ -32,7 +32,7 @@ import { cityY } from './uplands';
 import { flowGeometry, inlandWater, lakeGeometry } from './InlandWater';
 import { townPaved } from './SeasidePlan';
 import { PROVINCE_VILLAGES, provinceHills } from './CapitalWorldBuilder';
-import { FAR_TINT, GROUP, GROUPS, LEAF_TINT, TRUNK, V, leafMaterial, treeKit, ranged, type Quality, type Range } from './landTrees';
+import { BUSH_TINT, FAR_TINT, GROUP, GROUPS, LEAF_TINT, TRUNK, V, leafMaterial, treeKit, ranged, underwood, type Quality, type Range } from './landTrees';
 
 /** Strefy ręczne (masyw, góra Szyb-7, autostrada): 0 poza nimi, −1 miejsce zajęte, 1 las, 2 hala. */
 const zoneCover = (x: number, z: number, y: number): number => massifCover(x, z, y) || mountainCover(x, z, y) || highwayCover(x, z);
@@ -187,6 +187,36 @@ const fernTex = (): THREE.CanvasTexture => plantTexture(61, (g, r) => {
   }
 }, '#57742e');
 
+/** Jagodziny: gęste, niskie gałązki z drobnymi liśćmi, tu i ówdzie przebarwione. */
+const berryTex = (): THREE.CanvasTexture => plantTexture(67, (g, r) => {
+  for (let i = 0; i < 30; i++) {
+    const x = 20 + r() * 216, a = (r() - 0.5) * 1.1, len = 90 + r() * 140;
+    const ex = x + Math.sin(a) * len * 0.6, ey = 256 - Math.cos(a) * len;
+    stroke(g, 2.4, '#5a4a2c', x, 256, x, (256 + ey) / 2, ex, ey);
+    const col = ['#486428', '#56732e', '#3d5724', '#8a5a2c', '#64803a'][i % 5];
+    for (let k = 3; k < 13; k++) {
+      const t = k / 12, px = x + (ex - x) * t * t, py = 256 + (ey - 256) * t;
+      for (const s of [-1, 1]) dot(g, px + s * 7, py - 2, 7.5, 4.6, col, s * -0.5 + a);
+    }
+    if (r() < 0.4) dot(g, ex - 6, ey + 24, 4, 4, '#2b2f4c');
+  }
+}, '#486428');
+
+function mushrooms(hex: number, dotted: boolean): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const add = (g: THREE.BufferGeometry, c: number): void => void parts.push(paint(g.index ? g.toNonIndexed() : g, c, 0.12));
+  for (const [x, z, s, lean] of [[0, 0, 1, 0.08], [0.17, 0.09, 0.66, -0.2], [-0.1, 0.16, 0.48, 0.25]]) {
+    const cap = new THREE.SphereGeometry(0.085 * s, 9, 5, 0, 6.2832, 0, 1.65).scale(1, 0.72, 1);
+    add(cap.rotateZ(lean).translate(x + lean * -0.13 * s, 0.13 * s, z), hex);
+    add(new THREE.CylinderGeometry(0.026 * s, 0.04 * s, 0.16 * s, 7).rotateZ(lean).translate(x, 0.07 * s, z), 0xd8ccb0);
+    if (dotted) for (let i = 0; i < 7; i++) {
+      const a = i * 2.4, r = Math.sqrt((i + 0.4) / 7) * 0.075 * s;
+      add(new THREE.SphereGeometry(0.011 * s, 4, 3).translate(x + lean * -0.13 * s + Math.cos(a) * r, 0.13 * s + Math.sqrt(Math.max(0, (0.085 * s) ** 2 - r * r)) * 0.74, z + Math.sin(a) * r), 0xefe8d8);
+    }
+  }
+  return merge(parts);
+}
+
 // ── płytka próbkowania wysokości zgodna z siatką terenu ──
 
 const HN = CELL / 20;
@@ -198,6 +228,8 @@ interface Cell {
   /** x, y, z, skala, wariant, jasność */
   trees: number[];
   bushes: number[];
+  /** podrost świerkowy: x, y, z, skala, los */
+  young: number[];
   boxes: LiveBox[];
   lod1: THREE.InstancedMesh[];
   lod2: THREE.InstancedMesh | null;
@@ -358,6 +390,9 @@ export function plantable(x: number, z: number, r: number): boolean {
   return true;
 }
 
+/** Nurt dzikich strumieni i stawów (waterEdge zna tylko wody z planu krajobrazu). */
+const inBrook = (x: number, z: number): boolean => streamDistance(x, z, 9) < 4.2 || nearPond(x, z).d < 0.4;
+
 function pickVariant(kind: WoodKind | null, x: number, z: number, h: number): number {
   const patch = noise(x / 120, z / 120, 441);
   const two = (a: number, b: number): number => (hash2(Math.round(x), Math.round(z), 442) > 0.5 ? a : b);
@@ -408,7 +443,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
   const strawMat = applyAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
   materials.push(logMat, rockMat, strawMat);
 
-  const bushProtos = [geo(makeShrub(301)), geo(makeShrub(302))];
+  const under = underwood();
 
   // ── pule bliskich drzew i krzewów ──
   const WHITE = new THREE.Color(1, 1, 1);
@@ -430,7 +465,8 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
     leaves: pool(f.leaves, f.leafMat, TREE_CAP, true),
   }));
   const BUSH_CAP = 1100;
-  const nearBush = bushProtos.map((g) => pool(g, twig, BUSH_CAP, false));
+  const nearBush = under.thicket.map((g) => pool(g, twig, BUSH_CAP, false));
+  const nearYoung = pool(under.sapling, kit.full[V.Spruce].leafMat, 900, false);
 
   // ── runo i łany ──
   interface Cover { tex: THREE.Texture; w: number; h: number; cards: number; cap: number; tint: number }
@@ -442,8 +478,12 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
     { tex: track(rapeTex()), w: 1.9, h: 1.1, cards: 3, cap: 5200, tint: 0xe2d690 },
     { tex: track(cornTex()), w: 1.6, h: 2.1, cards: 3, cap: 4200, tint: 0xffffff },
     { tex: track(beetTex()), w: 1, h: 0.45, cards: 4, cap: 5200, tint: 0xffffff },
+    { tex: track(berryTex()), w: 1.15, h: 0.42, cards: 4, cap: 3200, tint: 0xffffff }, // jagodziny
   ];
   const coverPools = COVERS.map((c) => pool(geo(makeTuft(c.cards, c.w, c.h, 0.5, 71)), leafMat(c.tex, 0.07, rCover, true, c.tint), c.cap, false));
+
+  // grzyby: borowiki i muchomory z geometrii, po trzy w kępce
+  coverPools.push(...[0x7a4a26, 0xb3301f].map((hex, i) => pool(geo(mushrooms(hex, i === 1)), ranged(applyAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })), rCover, true), 160, false)));
 
   // ── gęsta trawa tuż przy graczu: same źdźbła z geometrii, bez przezroczystości ──
   const rBlade: Range = { value: new THREE.Vector2(0, bladeReach(quality)) };
@@ -458,6 +498,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
     const list: number[] = [];
     const dale = Math.abs(x0 + 6) < 1394 && Math.abs(z0 + 6) < 1394;
     if (!dale && Math.abs(x0 + 6) < 1406 && Math.abs(z0 + 6) < 1406) return new Float32Array(0);
+    const brook = streamDistance(x0 + BC / 2, z0 + BC / 2, 30) < 20 || nearPond(x0 + BC / 2, z0 + BC / 2).d < 12;
     const lawn = !dale && urbanGap(x0 + BC / 2, z0 + BC / 2) < BC && inCity(x0 + BC / 2, z0 + BC / 2) ? cityLawn(x0, z0, BC) : null;
     if (!dale && !lawn && urbanSquare(x0, z0, BC)) return new Float32Array(0);
     const hs: number[] = [];
@@ -502,6 +543,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         const crop = standingCrop(x, z);
         if (crop >= 0 && crop !== 5) continue;
         if ((x < -9500 && (x - coastX(z) < 90 || townPaved(x, z))) || (nearKeep(x, z, -8) && !villageLawn(x, z) && !placeLawn(x, z)) || trodden(x, z) || inAirport(x, z, 6)) continue;
+        if (brook && inBrook(x, z)) continue;
         const w = woodAt(x, z);
         if (w.kind && w.d > 6 && h > 0.3) continue;
         list.push(x, y, z, 0.62 + lush * 0.75 + h * 0.3, h);
@@ -559,7 +601,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
   const GC = 24;
   const coverCells = new Map<number, number[][]>();
   const coverCell = (i: number, j: number): number[][] => {
-    const out: number[][] = COVERS.map(() => []);
+    const out: number[][] = coverPools.map(() => []);
     const x0 = i * GC, z0 = j * GC;
     const mx = x0 + GC / 2, mz = z0 + GC / 2;
     if (urbanSquare(x0, z0, GC)) return out;
@@ -595,6 +637,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         if (x < -9500 && (x - coastX(z) < 200 || townPaved(x, z))) continue;
         if (roadEdge(x, z) < 1 || waterEdge(x, z) < 0.5 || paved(x, z) || trodden(x, z) || (nearKeep(x, z, -8) && !placeLawn(x, z))) continue;
         if (Math.abs(x) < 1420 && Math.abs(z) < 1420) continue;
+        if (inBrook(x, z)) continue;
         const meadow = noise(x / 34, z / 34, 494);
         const y = height(x, z);
         const zone = zoneCover(x, z, y);
@@ -609,7 +652,10 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         }
         const w = woodAt(x, z);
         if (w.kind && w.kind !== 'sad' && w.d > 6) {
-          if (noise(x / 26, z / 26, 495) > 0.55 && h < 0.6) put(2, x, z, 0.6 + h, h);
+          const bed = noise(x / 26, z / 26, 495);
+          if (h > 0.988) put(h > 0.9955 ? 9 : 8, x, z, 0.8 + hash2(gz, gx, 496) * 0.6, h);
+          else if (bed > 0.55 && h < 0.6) put(2, x, z, 0.6 + h, h);
+          else if (bed < 0.47 && h < 0.85) put(7, x, z, 0.75 + h * 0.6, h);
           else if (h < 0.3) put(0, x, z, 0.6 + h, h);
         } else if (meadow > 0.66 && h < 0.55) put(1, x, z, 0.8 + h * 0.5, h);
         else if (h < 0.28 + meadow * 0.6) put(0, x, z, 0.6 + meadow * 0.9 * (0.6 + h * 0.6), h);
@@ -626,6 +672,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
   const tint = new THREE.Color();
   const leafTint = LEAF_TINT.map((h) => new THREE.Color(h));
   const farTint = FAR_TINT.map((h) => new THREE.Color(h));
+  const bushTint = BUSH_TINT.map((h) => new THREE.Color(h));
 
   const put = (im: THREE.InstancedMesh, x: number, y: number, z: number, sx: number, sy: number, rot: number, color: THREE.Color): void => {
     if (im.count >= im.instanceMatrix.count) return;
@@ -655,6 +702,11 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
     paint(new THREE.LatheGeometry([[0.01, 0], [2.1, 0], [2.35, 1], [2.1, 2], [1.4, 2.9], [0.5, 3.6], [0.01, 3.9]].map(([r, y]) => new THREE.Vector2(r, y)), 13), 0xc4a356, 0.35),
     paint(new THREE.CylinderGeometry(0.07, 0.09, 1.4, 5).translate(0, 4.2, 0), 0x5a4630),
   ]));
+  const stumpGeo = geo(merge([
+    paint(new THREE.LatheGeometry([[0.52, 0], [0.36, 0.14], [0.31, 0.34], [0.3, 0.46], [0.27, 0.48]].map(([r, y]) => new THREE.Vector2(r, y)), 10), 0x56432e, 0.4),
+    paint(new THREE.CircleGeometry(0.28, 10).rotateX(-Math.PI / 2).translate(0, 0.478, 0), 0xa88a5a, 0.2),
+    paint(new THREE.CircleGeometry(0.13, 8).rotateX(-Math.PI / 2).translate(0.02, 0.484, 0.01), 0x86683e, 0.2),
+  ]));
   const antGeo = geo(merge([paint(new THREE.LatheGeometry([[0.75, 0], [0.6, 0.25], [0.38, 0.55], [0.01, 0.72]].map(([r, y]) => new THREE.Vector2(r, y)), 11), 0x6a4a28, 0.5)]));
 
   const cells = new Map<string, Cell>();
@@ -662,7 +714,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
   function* buildCell(cx: number, cz: number): Generator<void, void, void> {
     const x0 = cx * CELL, z0 = cz * CELL;
     const key = `${cx}:${cz}`;
-    const cell: Cell = { cx, cz, group: new THREE.Group(), trees: [], bushes: [], boxes: [], lod1: [], lod2: null, detail: [] };
+    const cell: Cell = { cx, cz, group: new THREE.Group(), trees: [], bushes: [], young: [], boxes: [], lod1: [], lod2: null, detail: [] };
     cell.group.name = `land-${key}`;
     const inside = urbanSquare(x0, z0, CELL);
     if (inside || x0 >= HALF || z0 >= HALF || x0 + CELL <= -HALF || z0 + CELL <= -HALF) {
@@ -681,7 +733,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
       const b = hs[a + 1], d = hs[a + HN + 1];
       return fu + fv <= 1 ? hs[a] + (b - hs[a]) * fu + (d - hs[a]) * fv : hs[a + HN + 2] + (d - hs[a + HN + 2]) * (1 - fu) + (b - hs[a + HN + 2]) * (1 - fv);
     };
-    const rocks: number[] = [], logs: number[] = [], stacks: number[] = [], ants: number[] = [];
+    const rocks: number[] = [], logs: number[] = [], stumps: number[] = [], stacks: number[] = [], ants: number[] = [];
     const tree = (x: number, z: number, v: number, s: number): void => {
       const h = hash2(Math.round(x * 2), Math.round(z * 2), 443);
       const y = height(x, z) - 0.25;
@@ -724,6 +776,16 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
           }
           const glade = noise(x / 75, z / 75, 450) > 0.77;
           if (glade || !plantable(x, z, 1.2)) continue;
+          // podszyt między pniami: kępy młodych świerków albo krzewów
+          const lush = noise(x / 38, z / 38, 471);
+          for (let m = 0; m < 3; m++) {
+            const u = hash2(gx, gz, 484 + m);
+            if (u > lush * 1.05) continue;
+            const ux = x + (hash2(gx, gz, 474 + m) - 0.5) * 8, uz = z + (hash2(gx, gz, 476 + m) - 0.5) * 8;
+            if (roadEdge(ux, uz) < 3 || waterEdge(ux, uz) < 2 || nearKeep(ux, uz, 1)) continue;
+            if (kind !== 'olszyna' && noise(ux / 55, uz / 55, 478) > 0.5) cell.young.push(ux, height(ux, uz) - 0.08, uz, 0.6 + hash2(gx, gz, 479 + m) ** 2 * 1.5, hash2(gx, gz, 481 + m));
+            else bush(ux, uz, 0.45 + u * 0.9);
+          }
           if (depth < 13) {
             // poszarpany skraj: młodniki i krzaki
             if (h < 0.34) tree(x, z, pickVariant(kind, x, z, hash2(gz, gx, 451)), 0.5 + h);
@@ -732,8 +794,9 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
             const s = (0.82 + hash2(gz, gx, 452) * hash2(gx, gz, 453) * 0.75) * inCutLine(kind);
             tree(x, z, pickVariant(kind, x, z, hash2(gz, gx, 451)), s);
           } else if (h < 0.955) bush(x, z, 0.9 + (h - 0.9) * 12);
-          else if (h < 0.962) logs.push(x, height(x, z), z, 0.8 + h - 0.95, hash2(gz, gx, 454));
-          else if (h < 0.967) ants.push(x, height(x, z) - 0.05, z, 0.8 + hash2(gz, gx, 455), h);
+          else if (h < 0.968) logs.push(x, height(x, z), z, 0.8 + h - 0.95, hash2(gz, gx, 454));
+          else if (h < 0.982) stumps.push(x, height(x, z) - 0.08, z, 0.7 + hash2(gz, gx, 456) * 0.6, h * 731);
+          else if (h < 0.987) ants.push(x, height(x, z) - 0.05, z, 0.8 + hash2(gz, gx, 455), h);
           continue;
         }
         const F = plotAt(x, z);
@@ -853,6 +916,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
     };
     scatter(rocks, rockGeo[Math.abs(cx + cz) % 2], rockMat, 0.75, 0xffffff, true);
     scatter(logs, logGeo, logMat, 1, 0xffffff, false);
+    scatter(stumps, stumpGeo, strawMat, 1, 0xffffff, false);
     scatter(stacks, stackGeo, strawMat, 1, 0xffffff, true);
     scatter(ants, antGeo, strawMat, 1, 0xffffff, false);
     group.add(cell.group);
@@ -883,6 +947,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
   const refreshNear = (px: number, pz: number): void => {
     for (const p of near) p.wood.count = p.leaves.count = 0;
     for (const b of nearBush) b.count = 0;
+    nearYoung.count = 0;
     const R = quality.near + 26;
     const R2 = R * R;
     for (const c of cells.values()) {
@@ -903,7 +968,14 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         const dx = B[k] - px, dz = B[k + 2] - pz;
         if (dx * dx + dz * dz > R2) continue;
         const h = B[k + 4];
-        put(nearBush[h > 0.5 ? 1 : 0], B[k], B[k + 1], B[k + 2], B[k + 3] * 1.3, B[k + 3] * (0.9 + h * 0.6), h * 6.283, tint.copy(leafTint[h > 0.7 ? 7 : 6]).multiplyScalar(0.8 + h * 0.3));
+        put(nearBush[h > 0.5 ? 1 : 0], B[k], B[k + 1], B[k + 2], B[k + 3] * 1.05, B[k + 3] * (0.8 + h * 0.45), h * 6.283, tint.copy(bushTint[Math.floor(h * 37) % 4]).multiplyScalar(0.8 + h * 0.3));
+      }
+      const Y = c.young;
+      for (let k = 0; k < Y.length; k += 5) {
+        const dx = Y[k] - px, dz = Y[k + 2] - pz;
+        if (dx * dx + dz * dz > R2) continue;
+        const h = Y[k + 4];
+        put(nearYoung, Y[k], Y[k + 1], Y[k + 2], Y[k + 3], Y[k + 3] * (0.85 + h * 0.4), h * 6.283, tint.setRGB(0.8 + h * 0.3, 0.86 + h * 0.2, 0.7 + ((h * 7) % 1) * 0.3));
       }
     }
     for (const p of near) {
@@ -911,7 +983,10 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
       flush(p.leaves);
       p.wood.visible = p.leaves.visible = p.wood.count > 0;
     }
-    for (const b of nearBush) flush(b);
+    for (const b of [...nearBush, nearYoung]) {
+      flush(b);
+      b.visible = b.count > 0;
+    }
   };
 
   /** Zwraca false, dopóki brakuje którejś płytki runa. */

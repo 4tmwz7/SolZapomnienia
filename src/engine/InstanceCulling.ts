@@ -162,6 +162,7 @@ function splitFar(e: Entry, n: number, far: NonNullable<Entry['far']>): number {
     dst.needsUpdate = true;
   };
   copy(e.mesh.instanceMatrix, far.mesh.instanceMatrix);
+  if (e.mesh.instanceColor && far.mesh.instanceColor) copy(e.mesh.instanceColor, far.mesh.instanceColor);
   const from = e.mesh.geometry.attributes, to = far.mesh.geometry.attributes;
   for (const name in from) {
     const at = from[name] as THREE.InstancedBufferAttribute;
