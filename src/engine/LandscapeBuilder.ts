@@ -759,16 +759,23 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
       const b = hs[a + 1], d = hs[a + HN + 1];
       return fu + fv <= 1 ? hs[a] + (b - hs[a]) * fu + (d - hs[a]) * fv : hs[a + HN + 2] + (d - hs[a + HN + 2]) * (1 - fu) + (b - hs[a + HN + 2]) * (1 - fv);
     };
+    /** Dokładna wysokość pod obiektem: siatka co 20 m myli się na pofałdowanym stoku nawet o metr. */
+    const ground = (x: number, z: number): number => getTerrainHeight(clamp(x, -HALF + 1, HALF - 1), clamp(z, -HALF + 1, HALF - 1));
+    /** Głaz siedzi w stoku: liczy się najniższy punkt pod jego obrysem, inaczej dolna krawędź wisi w powietrzu. */
+    const rockY = (x: number, z: number, s: number): number => {
+      const r = s * 0.34;
+      return Math.min(ground(x, z), ground(x - r, z), ground(x + r, z), ground(x, z - r), ground(x, z + r)) + s * 0.08;
+    };
     const rocks: number[] = [], logs: number[] = [], stumps: number[] = [], stacks: number[] = [], ants: number[] = [];
     const tree = (x: number, z: number, v: number, s: number): void => {
       const h = hash2(Math.round(x * 2), Math.round(z * 2), 443);
-      const y = height(x, z) - 0.25;
+      const y = ground(x, z) - 0.25;
       cell.trees.push(x, y, z, s, v, h);
       const r = TRUNK[v] * s;
       cell.boxes.push({ minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r });
     };
     const bush = (x: number, z: number, s: number): void => {
-      cell.bushes.push(x, height(x, z) - 0.12, z, s, hash2(Math.round(x * 2), Math.round(z * 2), 444));
+      cell.bushes.push(x, ground(x, z) - 0.12, z, s, hash2(Math.round(x * 2), Math.round(z * 2), 444));
     };
 
     for (const [list, check] of [[avenues.get(key), false], [bankTrees.get(key), true]] as const) {
@@ -809,7 +816,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
             if (u > lush * 1.05) continue;
             const ux = x + (hash2(gx, gz, 474 + m) - 0.5) * 8, uz = z + (hash2(gx, gz, 476 + m) - 0.5) * 8;
             if (roadEdge(ux, uz) < 3 || waterEdge(ux, uz) < 2 || nearKeep(ux, uz, 1)) continue;
-            if (kind !== 'olszyna' && noise(ux / 55, uz / 55, 478) > 0.5) cell.young.push(ux, height(ux, uz) - 0.08, uz, 0.6 + hash2(gx, gz, 479 + m) ** 2 * 1.5, hash2(gx, gz, 481 + m));
+            if (kind !== 'olszyna' && noise(ux / 55, uz / 55, 478) > 0.5) cell.young.push(ux, ground(ux, uz) - 0.08, uz, 0.6 + hash2(gx, gz, 479 + m) ** 2 * 1.5, hash2(gx, gz, 481 + m));
             else bush(ux, uz, 0.45 + u * 0.9);
           }
           if (depth < 13) {
@@ -820,9 +827,9 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
             const s = (0.82 + hash2(gz, gx, 452) * hash2(gx, gz, 453) * 0.75) * inCutLine(kind);
             tree(x, z, pickVariant(kind, x, z, hash2(gz, gx, 451)), s);
           } else if (h < 0.955) bush(x, z, 0.9 + (h - 0.9) * 12);
-          else if (h < 0.968) logs.push(x, height(x, z), z, 0.8 + h - 0.95, hash2(gz, gx, 454));
-          else if (h < 0.982) stumps.push(x, height(x, z) - 0.08, z, 0.7 + hash2(gz, gx, 456) * 0.6, h * 731);
-          else if (h < 0.987) ants.push(x, height(x, z) - 0.05, z, 0.8 + hash2(gz, gx, 455), h);
+          else if (h < 0.968) logs.push(x, ground(x, z), z, 0.8 + h - 0.95, hash2(gz, gx, 454));
+          else if (h < 0.982) stumps.push(x, ground(x, z) - 0.08, z, 0.7 + hash2(gz, gx, 456) * 0.6, h * 731);
+          else if (h < 0.987) ants.push(x, ground(x, z) - 0.05, z, 0.8 + hash2(gz, gx, 455), h);
           continue;
         }
         const F = plotAt(x, z);
@@ -840,7 +847,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
             const hedge = noise(x / 130, z / 130, 456);
             if ((hedge > 0.52 ? h < 0.8 : h < 0.12) && plantable(x, z, 1)) bush(x, z, 0.8 + h);
             else if (h > 0.975 && plantable(x, z, 2)) tree(x, z, hash2(gz, gx, 457) > 0.5 ? V.Lime : hedge > 0.5 ? V.Pollard : V.Birch, 0.8 + hash2(gx, gz, 458) * 0.5);
-          } else if (F.crop === 5 && h < 0.006 && plantable(x, z, 3)) stacks.push(x, height(x, z) - 0.15, z, 0.85 + h * 40, h * 900);
+          } else if (F.crop === 5 && h < 0.006 && plantable(x, z, 3)) stacks.push(x, ground(x, z) - 0.15, z, 0.85 + h * 40, h * 900);
           else if (h < 0.0012 && plantable(x, z, 3)) tree(x, z, V.Oak, 1.15);
           continue;
         }
@@ -857,7 +864,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
               const s = q ? big * (0.18 + 0.3 * hash2(gx, q, gz + 468)) : big;
               const a = hash2(gz, q, gx + 469) * 6.283, off = q ? big * (0.55 + 0.5 * hash2(q, gx, gz + 470)) : 0;
               const rx = x + Math.cos(a) * off, rz = z + Math.sin(a) * off;
-              rocks.push(rx, height(rx, rz) + s * 0.08, rz, s, (h * 977 + q * 0.37) % 1);
+              rocks.push(rx, rockY(rx, rz, s), rz, s, (h * 977 + q * 0.37) % 1);
               const r = s * 0.42;
               if (s > 1.2) cell.boxes.push({ minX: rx - r, maxX: rx + r, minZ: rz - r, maxZ: rz + r });
             }
@@ -877,7 +884,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
           if (h > 0.998) tree(x, z, pickVariant(null, x, z, hash2(gz, gx, 451)), 0.9 + hash2(gx, gz, 452) * 0.5);
           else if (h > 0.9966) {
             const s = 0.7 + hash2(gx, gz, 459) * hash2(gz, gx, 460) * 3.2;
-            rocks.push(x, height(x, z) + s * 0.1, z, s, h * 977);
+            rocks.push(x, rockY(x, z, s), z, s, h * 977);
             cell.boxes.push({ minX: x - s * 0.9, maxX: x + s * 0.9, minZ: z - s * 0.9, maxZ: z + s * 0.9 });
           } else bush(x, z, 0.8 + hash2(gz, gx, 461) * 1.3);
         }

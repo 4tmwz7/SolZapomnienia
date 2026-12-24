@@ -575,6 +575,12 @@ export interface DialogueChoice {
   requiresWaterMax?: WaterLevel;
   setsFlag?: string;
   triggersEnding?: EndingId;
+  requiresFlag?: string;
+  /** Opcja znika, gdy flaga jest ustawiona. */
+  hiddenIfFlag?: string;
+  /** Nie pokazuj opcji, dopóki jest zablokowana (zamiast wyszarzenia). */
+  hideWhenLocked?: boolean;
+  lockedHint?: string;
 }
 
 export interface DialogueNode {
@@ -624,6 +630,8 @@ export interface EndingDef {
   title: string;
   subtitle: string;
   epilogue: string[];
+  /** Akapity podmieniane, gdy gracz przeżył daną scenę (`index` w `epilogue`). */
+  epilogueVariants?: Array<{ index: number; flag: string; text: string }>;
   quote: string;
 }
 

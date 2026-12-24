@@ -333,3 +333,19 @@ export function slopeAt(height: (x: number, z: number) => number, x: number, z: 
   out.pitch = -Math.atan2(front - back, halfLength * 2);
   out.roll = Math.atan2(right - left, halfWidth * 2);
 }
+
+const lean = { pitch: 0, roll: 0 };
+
+/** Stawia pojazd na stoku kołami: wysokość ze środka między osiami, przechył wzdłuż i w poprzek (Euler YXZ). */
+export function parkOnSlope(
+  root: { position: { y: number }; rotation: { order: string; x: number; y: number; z: number } },
+  height: (x: number, z: number) => number, x: number, z: number, yaw: number, halfLength: number, halfWidth: number,
+): void {
+  slopeAt(height, x, z, yaw, halfLength, halfWidth, lean);
+  const sx = Math.sin(yaw) * halfLength, cx = Math.cos(yaw) * halfLength;
+  root.position.y = (height(x + sx, z + cx) + height(x - sx, z - cx)) / 2 + 0.02;
+  root.rotation.order = 'YXZ';
+  root.rotation.x = lean.pitch;
+  root.rotation.y = yaw;
+  root.rotation.z = lean.roll;
+}

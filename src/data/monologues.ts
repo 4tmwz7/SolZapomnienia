@@ -341,8 +341,8 @@ export interface ContemplationContent {
 
 function getActLabel(waterLevel: WaterLevel, solvedCount: number): string {
   if (waterLevel === 0) return 'Akt IV · Suche Dno Doliny';
-  if (waterLevel === 1 || solvedCount >= 9) return 'Akt III · Odsłonięte Progi';
-  if (waterLevel === 2 || solvedCount >= 3) return 'Akt II · Pierwszy Odpływ';
+  if (waterLevel === 1 || solvedCount >= 10) return 'Akt III · Odsłonięte Progi';
+  if (waterLevel === 2 || solvedCount >= 5) return 'Akt II · Pierwszy Odpływ';
   return 'Akt I · Wysoka Woda (1987)';
 }
 
@@ -351,7 +351,7 @@ export function buildContemplationParagraphs(
   snap: GameSnapshot,
 ): ContemplationContent {
   const solved = new Set(snap.solvedTestimonies);
-  const solvedCount = snap.solvedTestimonies.length;
+  const solvedCount = snap.solvedTestimonies.filter((id) => !/^(mine|cap)_test_/.test(id)).length;
   const waterInfo = WATER_LABELS[snap.waterLevel];
   const actLabel = getActLabel(snap.waterLevel, solvedCount);
 
@@ -380,7 +380,7 @@ export function buildContemplationParagraphs(
     );
   } else if (snap.waterLevel === 2) {
     paragraphs.push(
-      `Po pierwszym odpływie (${waterInfo.meter}) dolina przestała udawać spokojny zalew — z mułu wyszły mury „Solnika”, peron stacji i ślady, których nikt nie zdążył zamazać. Mam już ${solvedCount} złożonych zeznań i z każdym kolejnym coraz wyraźniej słyszę, jak 1947 i 1979 splatają się w jedną historię.`,
+      `Po pierwszym odpływie (${waterInfo.meter}) dolina przestała udawać spokojny zalew — z mułu wyszły mury „Solnika”, peron stacji i ślady, których nikt nie zdążył zamazać. Mam już tyle złożonych zeznań: ${solvedCount}. Z każdym kolejnym coraz wyraźniej słyszę, jak 1947 i 1979 splatają się w jedną historię.`,
     );
   } else if (snap.waterLevel === 1) {
     paragraphs.push(
@@ -477,7 +477,7 @@ export function buildContemplationParagraphs(
     if (hasDamOrder) pieces.push('rozkaz z 02:14 na Zaporze 47');
     if (hasSanatorium) pieces.push('Sala 1979 w „Brzezinie”');
     if (hasRadarSilence) pieces.push('strefa ciszy Bazy R-47');
-    summaryBullets.push(`Tusza i kontrola: Powiązano ${pieces.join(', ')} z blokadą prawdy z 1947 i 1979 r.`);
+    summaryBullets.push(`Zapora i Instytut: Powiązano ${pieces.join(', ')} z blokadą prawdy z 1947 i 1979 r.`);
   }
 
   if (hasModel) {

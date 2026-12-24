@@ -15,7 +15,7 @@ import { flowGeometry, inlandWater, lakeGeometry } from './InlandWater';
 import { Kit, deadTree, lowPlants, merge, textPlane, type Sign } from './wildKit';
 import { BUSH_TINT, V, treeKit, underwood, type TreeItem, type TreeKind } from './landTrees';
 import { PLACE_BUILDERS, placeMarkers, type Spin } from './wildPlaces';
-import { BRIDGES, RIVER_LINE, ROAD_HALF, ROAD_LINES, STREAM_HALF, STREAM_LINES, clamp, hash2, meshHeight, nearLine, nearPond, pondLevels, wildMask, nearRoadDistance, noise, pointInPoly, wildReserved, type Line } from './wildTerrain';
+import { BRIDGES, RIVER_LINE, ROAD_HALF, ROAD_LINES, STREAM_HALF, STREAM_LINES, clamp, hash2, meshHeight, nearLine, nearPond, pondLevels, wildMask, nearRoadDistance, noise, pointInPoly, wildDeck, wildReserved, type Line } from './wildTerrain';
 
 const CELL = 200;
 const TREE_RADIUS = 3;
@@ -425,10 +425,13 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     const base = new Ribbon();
     const paintR = new Ribbon();
     const track = new Ribbon();
+    // na moście nawierzchnia leży na pokładzie i mieści się między krawężnikami, zamiast zbiegać skarpą do rzeki
     const at = (p: (typeof pts)[number], off: number, lift: number): number[] => {
-      const x = p.x + p.nx * off;
-      const z = p.z + p.nz * off;
-      return [x, getTerrainHeight(x, z) + lift, z];
+      const deck = wildDeck(p.x, p.z);
+      const o = deck === null ? off : clamp(off, -half - 0.66, half + 0.66);
+      const x = p.x + p.nx * o;
+      const z = p.z + p.nz * o;
+      return [x, (deck ?? getTerrainHeight(x, z)) + lift, z];
     };
     const band = (r: Ribbon, a: (typeof pts)[number], b: (typeof pts)[number], off: number, w: number, lift: number, hex: number): void =>
       r.quad(at(a, off - w, lift), at(a, off + w, lift), at(b, off + w, lift), at(b, off - w, lift), hex);
@@ -474,6 +477,13 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
 
   // ── mosty i koryto ──
   const fixed = new Kit(collision, shapes);
+  /** Belka przęsła idąca z niweletą: końce pionowe, więc kolejne odcinki schodzą się bez stopni. */
+  const spanBox = (w: number, h: number, d: number, x: number, y: number, z: number, hex: number, ry: number, grade: number): void => {
+    const g = new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0);
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) + pos.getX(i) * grade);
+    fixed.add(g, hex, x, y, z, ry);
+  };
   for (const b of BRIDGES) {
     const line = ROAD_LINES[b.road];
     const half = ROAD_HALF[line.kind] + 0.9;
@@ -487,13 +497,14 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
       const len = Math.hypot(c.x - a.x, c.z - a.z) + 0.2;
       const ry = -Math.atan2(c.z - a.z, c.x - a.x);
       const y = (a.y + c.y) / 2;
-      fixed.box(len, 0.7, half * 2 + 0.4, mx, y - 0.6, mz, 0x8a857a, ry);
+      const grade = (c.y - a.y) / (len - 0.2);
+      spanBox(len, 0.7, half * 2 + 0.4, mx, y - 0.6, mz, 0x8a857a, ry, grade);
       for (const s of [-1, 1]) {
         const ox = a.nx * s * half;
         const oz = a.nz * s * half;
-        fixed.box(len, 0.3, 0.45, mx + ox, y + 0.1, mz + oz, 0xb4afa2, ry);
+        spanBox(len, 0.3, 0.45, mx + ox, y + 0.1, mz + oz, 0xb4afa2, ry, grade);
         fixed.box(0.16, 1.1, 0.16, a.x + ox, a.y + 0.3, a.z + oz, 0x3f6a70);
-        fixed.box(len, 0.1, 0.12, mx + ox, y + 1.35, mz + oz, 0x3f6a70, ry);
+        spanBox(len, 0.1, 0.12, mx + ox, y + 1.35, mz + oz, 0x3f6a70, ry, grade);
         fixed.block(mx + ox, mz + oz, len / 2, 0.22, ry);
       }
       if (i % 4 === 2) {

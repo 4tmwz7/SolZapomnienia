@@ -860,7 +860,62 @@ export const MINE_NPCS: NpcDef[] = [
             text: 'Zjedzie pan ze mną na dół i przeczyta jedenaście nazwisk. Przy ludziach.',
             nextNodeId: 'borowski_end_a',
           },
+          {
+            text: 'Wezwiemy prokuratora. Z województwa, nie stąd. Zięba będzie zeznawał.',
+            nextNodeId: 'borowski_sad_a',
+            requiresFlag: 'mine_zieba_swiadek',
+            lockedHint: 'Brakuje świadka: pokaż Ziębie rozkaz z 1962 roku',
+          },
+          {
+            text: 'Tę taśmę usłyszy cała dolina. Dzisiaj, o trzeciej dwanaście.',
+            nextNodeId: 'borowski_tel_a',
+            requiresFlag: 'mine_jadwiga_prawda',
+            lockedHint: 'Najpierw powiedz Jadwidze, jak było naprawdę',
+          },
+          { text: 'Muszę to przemyśleć. Niech pan nie wychodzi.', nextNodeId: null },
         ],
+      },
+      borowski_sad_a: {
+        id: 'borowski_sad_a',
+        speaker: 'Borowski',
+        text: 'Sąd… Będzie pan miał sztygara z pylicą, strzałowego, który boi się własnego podpisu, i nieboszczyka. Wiceminister jadał u mnie sarninę. …Ale niech będzie. Wie pan, że ja ten protokół z sześćdziesiątego drugiego znam na pamięć? Nikt mnie z niego nigdy nie odpytał.',
+        choices: [
+          { text: 'To pana odpytają.', nextNodeId: 'borowski_sad_b' },
+          { text: 'Zaczekajmy jeszcze chwilę.', nextNodeId: 'borowski_final' },
+        ],
+      },
+      borowski_sad_b: {
+        id: 'borowski_sad_b',
+        speaker: 'Narrator',
+        text: 'Przesłuchanie odbywa się w stołówce, przy środkowym stole, bo w dyrekcji nikt nie miał odwagi dać sali. Zięba mówi pierwszy i nie zdejmuje hełmu. Kret kładzie na ceracie książkę strzałową i własny długopis. Doktor Lis odkłada rękawiczki. Protokolantka pyta o następnego świadka. W drzwiach stoi chudy człowiek w za dużym ubraniu i mruży oczy od jarzeniówki.',
+        choices: [{ text: '„Nazwisko i imię?”', nextNodeId: 'borowski_sad_c' }],
+      },
+      borowski_sad_c: {
+        id: 'borowski_sad_c',
+        speaker: 'Kazimierz',
+        text: 'Wrona Kazimierz. Nieobecny od czternastego kwietnia sześćdziesiątego drugiego, usprawiedliwiony. …Czy mogę usiąść? U nas na dole krzesła nie było, tylko o krześle się rozmawiało.',
+        choices: [{ text: '[Podsuń mu krzesło i podpisz protokół jako świadek.]', nextNodeId: null, setsFlag: 'case2_ending_arrest' }],
+      },
+      borowski_tel_a: {
+        id: 'borowski_tel_a',
+        speaker: 'Borowski',
+        text: 'W eter? Cenzura zdejmie to, zanim pan przewinie szpulę. …Ach. Nie przez radio. Pani Jadwiga panu pomoże, prawda? Łączyła mnie z całym światem i ani razu się nie pomyliła. Nigdy nie zapytałem, czy słucha.',
+        choices: [
+          { text: 'Słuchała.', nextNodeId: 'borowski_tel_b' },
+          { text: 'Zaczekajmy jeszcze chwilę.', nextNodeId: 'borowski_final' },
+        ],
+      },
+      borowski_tel_b: {
+        id: 'borowski_tel_b',
+        speaker: 'Narrator',
+        text: 'Centralka ma sześćdziesiąt klapek. Jadwiga wpina kable po kolei, bez pośpiechu, jakby nakrywała do stołu. Szpula Wiktora leży na talerzu magnetofonu. Zegar pokazuje trzecią jedenaście. „Niech pan usiądzie – mówi. – To trwa cztery minuty. Ja już raz słuchałam”.',
+        choices: [{ text: '[Poczekaj, aż wskazówka przeskoczy.]', nextNodeId: 'borowski_tel_c' }],
+      },
+      borowski_tel_c: {
+        id: 'borowski_tel_c',
+        speaker: 'Narrator',
+        text: 'Dzwonią wszystkie telefony w dolinie. Na posterunku, w aptece, na zaporze, u wdów, w dyrekcji. Ludzie podnoszą słuchawki, zaspani, i słyszą, jak ktoś mówi: „Zenek, połóż to, wracamy do domu”. Nikt się nie odzywa. Słychać tylko, że nikt też nie odkłada.',
+        choices: [{ text: '[Wyciągnij ostatni kabel.]', nextNodeId: null, setsFlag: 'case2_ending_press' }],
       },
       borowski_end_a: {
         id: 'borowski_end_a',

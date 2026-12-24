@@ -24,6 +24,8 @@ export interface BondScene {
   locationLabel: string;
   /** Minimalna liczba złożonych zeznań w danej kampanii (0, 3, 6 itp.), żeby scena była gotowa. */
   minTestimonies: number;
+  /** Zeznanie, bez którego scena zdradzałaby zwrot fabuły. */
+  requiresTestimony?: string;
   openingLines: string[];
   choices: [BondChoice, BondChoice, BondChoice];
 }
@@ -137,6 +139,7 @@ export const CHARACTER_BONDS: CharacterBondProfile[] = [
         title: 'Ostatnia herbata w sieni',
         locationLabel: 'Sień domu matki, godzina wiadra',
         minTestimonies: 10,
+        requiresTestimony: 'test_14',
         openingLines: [
           'Wiadro stoi pod ławką. Jest po trzeciej, a nikt nie stuka. Tomasz zaparzył herbatę w imbryku, którego używano tylko na imieniny.',
           '— Ja już wiem. Nie musisz układać zdania. Widziałem, jak je układasz od progu.',
@@ -534,6 +537,7 @@ export const CHARACTER_BONDS: CharacterBondProfile[] = [
         title: 'Kalka',
         locationLabel: 'Właz wentylacyjny nad bunkrem, świt',
         minTestimonies: 11,
+        requiresTestimony: 'test_15',
         openingLines: [
           'Siedzi na betonowym kołnierzu kopuły, w płaszczu narzuconym na fartuch. Bez rękawiczek. Obok siatka na zakupy, w niej trzy opasłe teczki pod główką kapusty.',
           '— Drugie egzemplarze. Robiłam przez kalkę od siedemdziesiątego dziewiątego. Kalka była reglamentowana, kradłam.',
@@ -669,6 +673,7 @@ export const CHARACTER_BONDS: CharacterBondProfile[] = [
         title: 'Czy to przynosi ulgę',
         locationLabel: 'Ławka przed domem Krawczyków, pierwszy śnieg',
         minTestimonies: 6,
+        requiresTestimony: 'mine_test_6',
         openingLines: [
           'Siedzi w jego waciaku. Na kolanach rozkład jazdy PKP wydany na zeszłą zimę, palec na linijce do Kołobrzegu.',
           '— Wiem już, jak było. Naciągaliście to ze mnie po kawałku i wreszcie mam całe.',
@@ -840,7 +845,7 @@ export const CHARACTER_BONDS: CharacterBondProfile[] = [
   {
     npcId: 'zieba',
     storyline: 'case2',
-    name: 'Sztygar Marian Zięba',
+    name: 'Sztygar Walenty Zięba',
     role: 'Sztygar oddziałowy Kopalni S-47',
     tagline: 'Woli nosić łatkę mordercy niż złamać słowo dane umarłemu.',
     portraitColor: '#c28a3c',
@@ -854,7 +859,7 @@ export const CHARACTER_BONDS: CharacterBondProfile[] = [
         openingLines: [
           'Zięba rozwija z gazety chleb ze smalcem i jajko na twardo. Ławka ma cztery miejsca. Trzy są puste, choć ludzie stoją.',
           '— Siada pan? Uprzedzam, że to się odbije na opinii. Trzeci dzień nikt mi soli nie pożyczył. W kopalni soli.',
-          '— Na tym haku wisiał jego znaczek. Czterysta dwanaście. Nie pozwalam zdjąć.',
+          '— Na tym haku wisiał jego znaczek. Dwieście dwanaście. Nie pozwalam zdjąć.',
           '— Na ryby chodziliśmy na starorzecze. Od czwartej do dziewiątej ani słowa. Potem on mówił: „Nie bierze”. I do domu. Najlepsze rozmowy w życiu.',
         ],
         choices: [

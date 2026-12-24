@@ -13,6 +13,10 @@ import { ARTIFACTS, ECHOES, INTERIORS, REGIONS, SLUICES } from './world';
 /** Liczba zeznań wymagana do otwarcia ostatecznej rozmowy z Monolitem Paktu. */
 export const MONOLITH_REQUIRED_TESTIMONIES = 18;
 
+/** Zeznania Historii I. Tylko one otwierają śluzy i Monolit; sprawy z kopalni i Solnogrodu mają własne liczniki. */
+export const isValleyTestimony = (id: string): boolean => !/^(mine|cap)_test_/.test(id);
+export const countValleyTestimonies = (solved: readonly string[]): number => solved.filter(isValleyTestimony).length;
+
 export type ObjectiveSnapshot = Pick<
   GameSnapshot,
   | 'activeStoryline'
@@ -172,7 +176,7 @@ export function getActInfo(s: Pick<ObjectiveSnapshot, 'activeStoryline' | 'water
   if (s.waterLevel === 1) {
     return { actNumber: 3, label: 'Akt III · Labirynty Soli i Krypta', shortLabel: 'Akt III' };
   }
-  if (s.solvedTestimonies.length < MONOLITH_REQUIRED_TESTIMONIES) {
+  if (countValleyTestimonies(s.solvedTestimonies) < MONOLITH_REQUIRED_TESTIMONIES) {
     return { actNumber: 4, label: 'Akt IV · Suche Dno i Pustynia Solna', shortLabel: 'Akt IV' };
   }
   return { actNumber: 5, label: 'Akt V · Słone Źródło i Sąd 1947', shortLabel: 'Akt V · Finał' };
@@ -388,7 +392,7 @@ export function getCurrentObjective(s: ObjectiveSnapshot, keepTestimonyId?: stri
 
     if (capSolved.size >= totalCap) {
       return build(
-        npcGoal('helena', 'Noc wyborcza na tarasie Ratusza', 'Znasz całą prawdę. Porozmawiaj z Heleną Morawską i wybierz „[NOC WYBORCZA]”.'),
+        npcGoal('helena', 'Noc wyborcza na tarasie Ratusza', 'Znasz całą prawdę. Porozmawiaj z Heleną Morawską i wybierz „[NOC WYBORCZA]”. Finał zależy od Ciebie i od tego, komu dałeś się poznać.'),
         { progress: capProgress },
       );
     }
@@ -455,7 +459,7 @@ export function getCurrentObjective(s: ObjectiveSnapshot, keepTestimonyId?: stri
 
     if (mineSolved.size >= totalMine) {
       return build(
-        npcGoal('borowski', 'Konfrontacja z Dyrektorem Borowskim', 'Masz wszystkie 7 dowodów zbrodni — wróć do Dyrekcji w Osadzie Szyb-7 i zadecyduj!'),
+        npcGoal('borowski', 'Konfrontacja z Dyrektorem Borowskim', 'Masz wszystkie 7 dowodów zbrodni. Wróć do Dyrekcji w Osadzie Szyb-7 i zdecyduj, jak dolina pozna prawdę.'),
         { progress: c2Progress },
       );
     }
@@ -496,7 +500,7 @@ export function getCurrentObjective(s: ObjectiveSnapshot, keepTestimonyId?: stri
     };
   }
 
-  const solved = new Set(s.solvedTestimonies.filter((id) => !id.startsWith('mine_test_')));
+  const solved = new Set(s.solvedTestimonies.filter(isValleyTestimony));
   const sluice = SLUICES.filter((x) => !s.activatedSluices.includes(x.id) && x.targetWaterLevel < water).sort(
     (a, b) => b.targetWaterLevel - a.targetWaterLevel,
   )[0];
@@ -543,7 +547,7 @@ export function getCurrentObjective(s: ObjectiveSnapshot, keepTestimonyId?: stri
   }
 
   // ── 4. Masz już oba tropy -> złóż zeznanie w Kodeksie ───────────────────────
-  const open = TESTIMONIES.filter((t) => !t.id.startsWith('mine_test_') && !solved.has(t.id));
+  const open = TESTIMONIES.filter((t) => isValleyTestimony(t.id) && !solved.has(t.id));
   const ready = open.find((t) => t.cluePair.every((c) => have.has(c)));
   if (ready) {
     const [a, b] = ready.cluePair.map((c) => findClue(c)!.name);

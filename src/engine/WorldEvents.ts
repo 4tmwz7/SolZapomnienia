@@ -90,7 +90,7 @@ const EVENTS = {
     id: 'event_bunker_twist',
     kicker: 'Akta Obiektu 04',
     title: 'Twoje imię',
-    text: 'Akta Obiektu 04: Tomasz Kowalski utonął w 1979 r. Osoba w domu matki to solne echo. A w 1947 r. to Twoje imię uratowała Zofia.',
+    text: 'Akta Obiektu 04: Tomasz Wójcik utonął w 1979 r. Osoba w domu matki to solne echo. A w 1947 r. to Twoje imię uratowała Zofia.',
     sound: 'twist',
     once: true,
   },

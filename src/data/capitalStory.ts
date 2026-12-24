@@ -1573,7 +1573,7 @@ const HELENA_HUB: CapitalDialogueChoice[] = [
   invite('Proszę mi opowiedzieć, jak odbudowaliście to miasto.', 'helena_b2_a', 'helena', 2, 'cap_test_2'),
   invite('Przejdziemy się aleją?', 'helena_b3_a', 'helena', 3, 'cap_test_6'),
   invite('Nie przyszedłem jako śledczy. Mogę usiąść?', 'helena_b4_a', 'helena', 4, 'cap_test_9'),
-  // Dla graczy, którzy domknęli więź z Heleną, zanim poznali Ninę: bez tego finał „Mozaika” byłby zamknięty.
+  // Dla graczy, którzy domknęli więź z Heleną, zanim poznali Ninę: bez tego w finale zabrakłoby czwartej filiżanki.
   opt('Jest coś, o czym pani nie wie. Nina żyje.', 'helena_b4_zyje', {
     tone: 'szczerosc',
     requiresFlag: 'met_nina',
@@ -1755,16 +1755,65 @@ const HELENA_BASE = graph(
     [
       opt('Nikt tu nie będzie decydował sam. Wchodzimy na antenę wszyscy.', 'final_mozaika', {
         tone: 'empatia',
-        setsFlag: 'capital_ending_mozaika',
-        triggersCapitalEnding: 'cap_end_mozaika',
+        requiresBond: { maja: 2, helena: 2, sowa: 2, kowal: 2 },
+        lockedHint: 'Za mało wspólnych rozmów z Mają, Heleną, Sową i Kowalem',
       }),
+      opt('Panie Andrzeju, proszę przeczytać listę. Teraz, z tarasu.', 'final_lista', { tone: 'szczerosc' }),
+      opt('Pani Heleno, proszę otworzyć teczkę.', 'final_wstyd', { tone: 'nacisk' }),
+      opt('Panie Andrzeju, ktoś czeka na pana od trzech lat. Ja poprowadzę.', 'final_kasztany', {
+        tone: 'empatia',
+        requiresFlag: 'met_nina',
+        hideWhenLocked: true,
+      }),
+      opt('[Potrzebuję chwili. Zejdź na plac.]', null, { tone: 'milczenie' }),
+    ],
+  ),
+  say(
+    'final_lista',
+    'Kowal',
+    'Trzydzieści jeden nazwisk. Trzydziestego drugiego nie przeczytam, Helu, tego ci nie zrobię. …Kartkę noszę w marynarce od sześciu lat. Do pralni i z powrotem, pani w okienku zawsze mi ją oddawała z paragonem. Proszę mi potrzymać kasztany. Tego się nie robi z torebką w ręce.',
+    [
+      opt('[Weź torebkę i otwórz mu drzwi na taras.]', null, {
+        setsFlag: 'capital_ending_lista',
+        triggersCapitalEnding: 'cap_end_lista',
+      }),
+      opt('Chwileczkę. Zastanówmy się jeszcze raz.', 'final_wybor'),
+    ],
+  ),
+  say(
+    'final_wstyd',
+    'Helena',
+    'Po pierwsze… Nie ma po drugie. Andrzeju, za dziewięć minut nikt w tym mieście nie poda ci ręki. Ja podam. To jedyna rzecz, jaką mogę obiecać, więc ją obiecuję. Kapelusz masz na wieszaku. Nie zapomnij, wieje.',
+    [
+      opt('[Daj znak do radia.]', null, {
+        setsFlag: 'capital_ending_wstyd',
+        triggersCapitalEnding: 'cap_end_zywy_wstyd',
+      }),
+      opt('Chwileczkę. Zastanówmy się jeszcze raz.', 'final_wybor'),
+    ],
+  ),
+  say(
+    'final_kasztany',
+    'Narrator',
+    'Kowal nie pyta, dokąd. Patrzy na Helenę, a ona po raz pierwszy nie wie, co jest w punkcie drugim. „A wybory?” – odzywa się ktoś z tyłu. „Ja już raz wybrałem – odpowiada Kowal. – Źle”. Na placu, przy budce, każe się na moment zatrzymać. Wraca z dwiema torebkami i trzyma je pod płaszczem, żeby nie wystygły.',
+    [
+      opt('[Zapuść silnik.]', null, {
+        setsFlag: 'capital_ending_kasztany',
+        triggersCapitalEnding: 'cap_end_kasztany',
+      }),
+      opt('Chwileczkę. Zastanówmy się jeszcze raz.', 'final_wybor'),
     ],
   ),
   say(
     'final_mozaika',
     'Narrator',
     'Sowa przepina kabel. Maja przykłada do mikrofonu wilgotną jeszcze szpaltę. Radecki zdejmuje czapkę. Helena odsuwa teczkę i po raz pierwszy od trzech lat staje obok Andrzeja, a nie pół kroku za nim. Na dwunastu zegarach w piwnicy wieży jest różna godzina, ale to wystarczy.',
-    [opt('[Wejdźcie na antenę.]', null)],
+    [
+      opt('[Wejdźcie na antenę.]', null, {
+        setsFlag: 'capital_ending_mozaika',
+        triggersCapitalEnding: 'cap_end_mozaika',
+      }),
+    ],
   ),
 );
 
@@ -4382,7 +4431,7 @@ export const CAPITAL_ENDINGS: Record<CapitalEndingId, CapitalEndingDef> = {
     title: 'Dwie torebki kasztanów',
     subtitle: 'Kowal wybiera ławkę zamiast fotela',
     quote: 'Ma buty na zimę?',
-    requirementsHint: 'Wymaga pełnego zaufania Sowy (4) i spotkania z Niną.',
+    requirementsHint: 'Wymaga spotkania z Niną, a więc pełnego zaufania Sowy.',
     beats: [
       [
         {
@@ -4424,7 +4473,7 @@ export const CAPITAL_ENDINGS: Record<CapitalEndingId, CapitalEndingDef> = {
     title: 'Mozaika',
     subtitle: 'Wszyscy na jednej antenie',
     quote: 'Nic do siebie nie pasuje i nic nie wystaje.',
-    requirementsHint: 'Więź: Maja 4, Helena 4, Sowa 3, Kowal 3. Helena musi wiedzieć, że Nina żyje.',
+    requirementsHint: 'Więź co najmniej 2 z Mają, Heleną, Sową i Kowalem.',
     beats: [
       [
         {

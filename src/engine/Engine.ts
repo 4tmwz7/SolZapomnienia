@@ -152,7 +152,8 @@ import { buildExteriorWorld, type BuiltExteriorWorld } from './SceneBuilder';
 import { WorldEvents, type WorldEventPayload } from './WorldEvents';
 import { AmbientLifeSystem, footprint } from './AmbientLife';
 import { WorldLife } from './WorldLife';
-import { animatePersonWalk, buildDetailedPerson, createDefaultPersonMaterials, playerPhaseStep, playerStride, setPersonShadows, type DetailedPersonRig, type PersonHatKind } from './models/People';
+import { animatePersonWalk, buildDetailedPerson, createDefaultPersonMaterials, playerPhaseStep, playerStride, setPersonShadows, type DetailedPersonRig } from './models/People';
+import { storyPersonSpec } from './models/StoryLooks';
 import { crystalCluster, drape, sculpt, sculpted, strand, type Lump } from './models/Sculpt';
 import {
   buildDetailedVehicle,
@@ -2746,6 +2747,7 @@ export class GameEngine {
     phase: number;
   }> = [];
   private epilogueEnding: EndingId | null = null;
+  private absentNpcs: ReadonlySet<string> = new Set();
 
   // --- żywy świat: mieszkańcy i pojazdy
   private readonly ambientLife: AmbientLifeSystem;
@@ -5028,6 +5030,18 @@ export class GameEngine {
     if (this.activeTarget) this.activeTarget = this.computeActiveTarget(this.activeTarget);
   }
 
+  /** Postacie, których po finale już tu nie ma (np. echo Tomasza): znikają z rozmów i ze świata. */
+  setAbsentNpcs(ids: readonly string[]): void {
+    const next = this.explorationMode ? [] : ids;
+    if (next.length === this.absentNpcs.size && next.every((id) => this.absentNpcs.has(id))) return;
+    this.absentNpcs = new Set(next);
+    for (const n of this.data.npcs) {
+      if (n.interiorId) continue;
+      const g = this.scene.getObjectByName(`story-npc-${n.id}`);
+      if (g) g.visible = !this.absentNpcs.has(n.id);
+    }
+  }
+
   /** Wchodzi do wnętrza 3D (buduje scenę z cache lub po raz pierwszy). */
   enterInterior(id: InteriorId): void {
     if (this.disposed) return;
@@ -7257,8 +7271,10 @@ export class GameEngine {
         case 'echo':
           visible = this.revealedEchoes.has(m.id) && !this.heardEchoes.has(m.id);
           break;
-        case 'poi':
         case 'npc':
+          visible = !this.absentNpcs.has(m.id);
+          break;
+        case 'poi':
           visible = true;
           break;
         case 'minigame':
@@ -7814,7 +7830,7 @@ export class GameEngine {
       }
     }
     for (const n of this.data.npcs) {
-      if (n.interiorId || (!this.explorationMode && n.accessibleAtWater < wl)) continue;
+      if (this.absentNpcs.has(n.id) || n.interiorId || (!this.explorationMode && n.accessibleAtWater < wl)) continue;
       const d = Math.hypot(n.x - px, n.z - pz);
       if (d < bd) {
         bd = d;
@@ -8002,7 +8018,7 @@ export class GameEngine {
       }
     }
     for (const n of this.data.npcs) {
-      if (n.interiorId !== def.id || (!this.explorationMode && n.accessibleAtWater < wl)) continue;
+      if (this.absentNpcs.has(n.id) || n.interiorId !== def.id || (!this.explorationMode && n.accessibleAtWater < wl)) continue;
       const d = Math.hypot(n.x - px, n.z - pz);
       if (d < bd) {
         bd = d;
@@ -8313,30 +8329,10 @@ export class GameEngine {
     } catch {
       accentColor = new THREE.Color(0xb8933f);
     }
-    const h = hashString(n.id);
-    const female = /a$/.test((n.name || '').split(' ')[0].toLowerCase()) || /pielęg|kiosk|eksped|kuch|bibliot/i.test(n.role || '');
-    const hats: PersonHatKind[] = female ? ['none', 'beret', 'kerchief', 'none'] : ['none', 'cap', 'fedora', 'none'];
-    const hat = hats[h % hats.length];
-    const mats = createDefaultPersonMaterials();
     const rig = buildDetailedPerson(
       `int-${n.id}`,
-      {
-        coat: coatColor.getHex(),
-        accent: accentColor.getHex(),
-        legs: coatColor.clone().multiplyScalar(0.58).getHex(),
-        hat,
-        hatColor: coatColor.clone().multiplyScalar(0.68).getHex(),
-        prop: 'none',
-        female,
-        long: (h & 4) !== 0,
-        hair: (h & 8) !== 0 ? 0x8f897e : 0x3f2e22,
-        mustache: !female && (h & 16) !== 0,
-        glasses: (h & 32) !== 0,
-        age: (h & 8) !== 0 ? 'older' : 'middle',
-        build: female ? 'slim' : 'average',
-        seed: h,
-      },
-      mats,
+      storyPersonSpec(n.id, coatColor.getHex(), accentColor.getHex(), hashString(n.id)),
+      createDefaultPersonMaterials(),
     );
     g.add(rig.root);
     // zwrócony w stronę środka pokoju

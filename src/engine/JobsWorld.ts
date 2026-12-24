@@ -9,6 +9,7 @@ import { PHOTO_SUBJECTS, cabinPos, carSpot, type JobsState } from '../data/jobs'
 import type { InteriorId } from '../types/game';
 import type { LiveBox } from './Collision';
 import { getTerrainHeight } from './Terrain';
+import { parkOnSlope } from './uplands';
 import { wreckPaint } from './models/ClassicCars';
 import { buildDetailedVehicle, createDefaultVehicleMaterials, createVehicleCache } from './models/Vehicles';
 
@@ -161,7 +162,9 @@ export class JobsWorld {
   private buildWreck(id: BarnFindCarId, x: number, z: number): THREE.Group {
     const car = buildDetailedVehicle(id, this.mats, { color: wreckPaint(id), wear: 1 }, this.cache);
     const g = new THREE.Group();
-    g.position.set(x, getTerrainHeight(x, z) + 0.06, z);
+    g.position.set(x, 0, z);
+    parkOnSlope(g, getTerrainHeight, x, z, 0, 1.4, 0.7);
+    g.position.y += 0.04;
     const body = car.root;
     const lost = car.frontPivots[car.frontPivots.length - 1];
     if (lost) lost.visible = false;

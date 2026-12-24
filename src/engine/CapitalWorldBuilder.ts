@@ -487,13 +487,55 @@ function rawHeight(x: number, z: number): number {
 // masyw północno-wschodni dokleja swoją górę do tego terenu
 setMassifBase(rawHeight);
 
+/** Oczko siatki terenu i kafel pamięci jej węzłów. */
+const GRID = 20;
+const TILE_NODES = 32;
+const nodeTiles = new Map<number, Float32Array>();
+
+/** Wysokość węzła siatki; liczona raz, potem z pamięci. */
+function nodeHeight(i: number, j: number): number {
+  const ti = Math.floor(i / TILE_NODES), tj = Math.floor(j / TILE_NODES);
+  const key = (ti + 512) * 1024 + tj + 512;
+  let tile = nodeTiles.get(key);
+  if (!tile) nodeTiles.set(key, (tile = new Float32Array(TILE_NODES * TILE_NODES).fill(NaN)));
+  const k = (j - tj * TILE_NODES) * TILE_NODES + i - ti * TILE_NODES;
+  const v = tile[k];
+  return Number.isNaN(v) ? (tile[k] = rawHeight(i * GRID, j * GRID)) : v;
+}
+
+/** Linie cięcia siatki poza jej oczkami: komórki przy sąsiednich strefach są przez nie dzielone. */
+let gridCuts: [number[], number[]] | null = null;
+const offGrid = (list: number[]): number[] => list.filter((v) => v % GRID !== 0);
+
+/**
+ * Wysokość widocznego gruntu: dokładnie te trójkąty, z których `terrain()` składa siatkę.
+ * Wzór ciągły rozchodził się z nimi na stokach nawet o kilka metrów i wszystko, co na nim stało, wisiało albo tonęło.
+ */
+function meshHeight(x: number, z: number): number {
+  gridCuts ??= [offGrid(CUTS.flatMap((c) => [c.x0, c.x1])), offGrid([...CUTS.flatMap((c) => [c.z0, c.z1]), FARM.z0])];
+  const i = Math.floor(x / GRID), j = Math.floor(z / GRID);
+  let ax = i * GRID, bx = ax + GRID, az = j * GRID, bz = az + GRID;
+  for (const c of gridCuts[0]) if (c > ax && c < bx) { if (x < c) bx = c; else ax = c; }
+  for (const c of gridCuts[1]) if (c > az && c < bz) { if (z < c) bz = c; else az = c; }
+  const u = (x - ax) / (bx - ax), v = (z - az) / (bz - az);
+  const whole = bx - ax === GRID && bz - az === GRID;
+  const right = whole ? nodeHeight(i + 1, j) : rawHeight(bx, az);
+  const down = whole ? nodeHeight(i, j + 1) : rawHeight(ax, bz);
+  if (u + v <= 1) {
+    const h = whole ? nodeHeight(i, j) : rawHeight(ax, az);
+    return h + (right - h) * u + (down - h) * v;
+  }
+  const h = whole ? nodeHeight(i + 1, j + 1) : rawHeight(bx, bz);
+  return h + (down - h) * (1 - u) + (right - h) * (1 - v);
+}
+
 export function getCapitalWorldHeight(x: number, z: number): number | null {
   if (Math.abs(x) > HALF || Math.abs(z) > HALF) return null;
-  if (Math.abs(x) < 1410 && Math.abs(z) < 1410) return null;
+  if (Math.abs(x) <= 1400 && Math.abs(z) <= 1400) return null;
   if (z >= -2620 && z <= -545 && Math.abs(x - 10) < 240) return null;
   if (x >= -2260 && x <= -95 && z >= -3560 && z <= -1540) return null;
   if (x >= MASSIF_RECT.x0 && x <= MASSIF_RECT.x1 && z >= MASSIF_RECT.z0 && z <= MASSIF_RECT.z1) return null;
-  const h = rawHeight(x, z);
+  const h = meshHeight(x, z);
   return wildDeck(x, z) ?? landDeck(x, z) ?? h;
 }
 
@@ -1275,7 +1317,7 @@ class ChunkBuilder {
   }
 
   private walker(x0: number, z0: number, x1: number, z1: number): void {
-    this.chunk.walkers.push({ i: this.chunk.walkers.length, x0, z0, x1, z1, y: rawHeight(x0, z0), speed: 0.8 + this.rnd() * 0.7, phase: this.rnd() });
+    this.chunk.walkers.push({ i: this.chunk.walkers.length, x0, z0, x1, z1, y: meshHeight(x0, z0), speed: 0.8 + this.rnd() * 0.7, phase: this.rnd() });
     this.rnd(); // zachowuje kolejność losowania reszty chunku (dawniej kolor płaszcza)
   }
 
@@ -1309,7 +1351,7 @@ class ChunkBuilder {
       done[v] = 1;
       const x = xs[i];
       const z = zs[j];
-      let y = rawHeight(x, z) - 0.04;
+      let y = (x % GRID || z % GRID ? rawHeight(x, z) : nodeHeight(x / GRID, z / GRID)) - 0.04;
       // pod brzegiem siatki autostrady chowamy się, żeby nie migotać
       if (rectDist(x, z, CUT_HIGHWAY) < 15) y -= 0.5;
       pos.set([x, y, z], v * 3);
@@ -1859,7 +1901,7 @@ class ChunkBuilder {
 
   /** Otwarta od +z szopa z porzuconym klasykiem pośrodku (auto stoi dokładnie w punkcie). */
   private garageFind(x: number, z: number): void {
-    const y = rawHeight(x, z);
+    const y = meshHeight(x, z);
     this.box(x, y, z, 8, 0.06, 9, 0x5c5446);
     this.box(x, y, z - 4.4, 8, 3.4, 0.3, 0x6b5138);
     for (const s of [-1, 1]) {
@@ -1880,9 +1922,9 @@ class ChunkBuilder {
       // od frontu zostaje dojście
       if (pz > z + 3 && Math.abs(px - x) < 4) continue;
       const s = 0.6 + this.rnd() * 1.1;
-      this.put('bush', px, rawHeight(px, pz), pz, s, s * (0.7 + this.rnd()), s, a % 0.4 < 0.2 ? 0xb4c884 : 0xccb876, a);
+      this.put('bush', px, meshHeight(px, pz), pz, s, s * (0.7 + this.rnd()), s, a % 0.4 < 0.2 ? 0xb4c884 : 0xccb876, a);
     }
-    for (const [dx, dz] of [[-6, -5], [5.5, -6], [-7, 2]] as const) this.tree('birch', x + dx, rawHeight(x + dx, z + dz), z + dz, 0.9);
+    for (const [dx, dz] of [[-6, -5], [5.5, -6], [-7, 2]] as const) this.tree('birch', x + dx, meshHeight(x + dx, z + dz), z + dz, 0.9);
     this.saltCluster(x - 4.6, y, z + 3.6, 0.8);
   }
 
@@ -2025,7 +2067,7 @@ class ChunkBuilder {
   // ── poza miastem ──
 
   private cabin(x: number, z: number): void {
-    const y = rawHeight(x, z);
+    const y = meshHeight(x, z);
     const cz = z - 4.5;
     this.box(x, y, cz, 7.4, 0.35, 6.2, 0x77716a);
     this.box(x, y + 0.35, cz, 7, 2.8, 5.8, 0x6b4a30);
@@ -2048,7 +2090,7 @@ class ChunkBuilder {
   }
 
   private village(name: string, x: number, z: number): void {
-    const h = (px: number, pz: number): number => rawHeight(px, pz);
+    const h = (px: number, pz: number): number => meshHeight(px, pz);
     const y = h(x, z);
     this.surf.ribbon(x - 130, z, x + 130, z, 3.2, 0x8a775a, 0.2, h);
     const walls = [0xf3ead2, 0xe6d3b0, 0xdfe5dc, 0xf0dcc8, 0xd9dde2, 0xe9e0b8];
@@ -2165,7 +2207,7 @@ class ChunkBuilder {
     const a = Math.max(this.z0, FARM.z0);
     const b = Math.min(this.z1, FARM.z1);
     if (q <= p || b <= a) return;
-    const h = (x: number, z: number): number => rawHeight(x, z);
+    const h = (x: number, z: number): number => meshHeight(x, z);
     for (let z = Math.ceil(a / 1000) * 1000; z < b; z += 1000) {
       this.surf.ribbon(p, z, q, z, 2.8, 0x93805c, 0.14, h, 0, 20);
       for (let x = p + 20; x < q; x += 60) this.put('deco', x, h(x, z + 4), z + 4, 0.14, 1.1, 0.14, 0x6b5138);
@@ -2175,8 +2217,8 @@ class ChunkBuilder {
   }
 
   private farmBase(x: number, z: number): void {
-    const y = rawHeight(x, z);
-    const h = (px: number, pz: number): number => rawHeight(px, pz);
+    const y = meshHeight(x, z);
+    const h = (px: number, pz: number): number => meshHeight(px, pz);
     // zjazd z obwodnicy prosto przez podwórze w pola
     this.surf.ribbon(x, CAPITAL_RING.maxZ + 11, x, FARM.z0 + 20, 3.4, 0x93805c, 0.22, h);
     // podwórze: żwir, a pod silosami, stodołą i maszynami beton; budynki stawia farmstead.ts
@@ -2205,7 +2247,7 @@ class ChunkBuilder {
     const inCityRing = (x: number, z: number): boolean => x > R.minX - 24 && x < R.maxX + 24 && z > R.minZ - 24 && z < R.maxZ + 24;
     const inCity = (x: number, z: number): boolean => x > C.minX && x < C.maxX && z > C.minZ && z < C.maxZ;
     // polne drogi (w kawałkach po 10 m, z pominięciem miasta i stref)
-    const h = (x: number, z: number): number => rawHeight(x, z);
+    const h = (x: number, z: number): number => meshHeight(x, z);
     const dirt = (ax: number, az: number, ex: number, ez: number): void => {
       if (ax < coastX(az) + 130 || inRect(ax, az, FARM) || inCityRing(ax, az) || !this.free((ax + ex) / 2, (az + ez) / 2, 2)) return;
       if (waterEdge(ax, az) < 3 || waterEdge(ex, ez) < 3) return;
@@ -2227,7 +2269,7 @@ class ChunkBuilder {
       const x = this.x0 + 60 + this.rnd() * 380;
       const z = this.z0 + 60 + this.rnd() * 380;
       if (!inCityRing(x, z) && !inRect(x, z, FARM) && this.free(x, z, 6)) {
-        this.saltCluster(x, rawHeight(x, z), z, 2.2 + this.rnd() * 2);
+        this.saltCluster(x, meshHeight(x, z), z, 2.2 + this.rnd() * 2);
         this.solid(x, z, 3, 3);
       }
     }
@@ -2238,7 +2280,7 @@ class ChunkBuilder {
     if (this.z1 < 2300 || this.z0 > 2600) return;
     const x0 = Math.max(this.x0, SEA_ROAD[SEA_ROAD.length - 1][0]);
     const x1 = Math.min(this.x1, SEA_ROAD[0][0]);
-    const h = (x: number, z: number): number => rawHeight(x, z);
+    const h = (x: number, z: number): number => meshHeight(x, z);
     for (let x = x0; x < x1; x += 10) {
       const e = Math.min(x + 10, x1);
       const az = seaRoadZ(x);
@@ -2255,7 +2297,7 @@ class ChunkBuilder {
     for (const sx of [1300, -3600, -8200]) {
       const z = seaRoadZ(sx) - 8;
       if (!this.here(sx, z)) continue;
-      const y = rawHeight(sx, z);
+      const y = meshHeight(sx, z);
       for (const k of [-2, 2]) this.box(sx, y, z + k, 0.16, 2.6, 0.16, 0x9a9d98);
       // tablica zwrócona na wschód — czyta ją jadący nad morze
       this.sign(['KURORT „SŁONE PIASKI”', `${Math.round((sx + 10450) / 1000)} km · plaża i molo`], sx, y + 3.2, z, 5.6, 1.5, Math.PI / 2, '#1d4a7a', '#fbf4dc');

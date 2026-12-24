@@ -237,7 +237,7 @@ const SCENES: Record<CutsceneId, SceneDef> = {
     subtitle: 'POZIOM -2,4 m',
     drone: 33,
     texts: [
-      'Trzecia korba przy szybie wyrobisk była zimna jak rzeczny otoczak, ale siedem złożonych zeznań zdjęło z niej ciężar czterdziestu lat milczenia.',
+      'Trzecia korba przy szybie wyrobisk była zimna jak rzeczny otoczak, ale piętnaście złożonych zeznań zdjęło z niej ciężar czterdziestu lat milczenia.',
       'Woda zeszła z głuchym rechotem w głąb dawnego koryta. Po raz pierwszy od listopada 1947 roku dno rzeki leży nagie pod otwartym, listopadowym niebem.',
       'W mokrym żwirze widać ślady starych kół, kadłub promu i ścieżkę wiodącą za solną fosę ku Białej Pustyni — a na środku wyschniętego nurtu czernieje kopiec Słonego Źródła.',
       'Wszystkie śluzy są już otwarte. Zostało tylko zejść na dno, stanąć przed Zofią i zdecydować, czy ta dolina ma wreszcie odzyskać swój głos.',

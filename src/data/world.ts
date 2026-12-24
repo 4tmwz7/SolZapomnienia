@@ -2471,7 +2471,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     year: '1988',
     shortDesc: 'Stempel pocztowy z datą 14 maja 1988 roku. Koperta była już raz otwierana.',
     loreText:
-      '„Kowalski — jeśli czytasz to w tej samej sieni, nie zostawiaj kubka na środku stołu. Woda nie zabiera nas wcale z powodu paktu. Ona po prostu sprawdza, czy wrócimy po własne nazwisko drugi raz.”',
+      '„Wójcik — jeśli czytasz to w tej samej sieni, nie zostawiaj kubka na środku stołu. Woda nie zabiera nas wcale z powodu paktu. Ona po prostu sprawdza, czy wrócimy po własne nazwisko drugi raz.”',
     clueTag: 'ng-list-1988',
     visualType: 'document',
   },

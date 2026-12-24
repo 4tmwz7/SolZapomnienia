@@ -79,7 +79,9 @@ import { voiceSynth, type VoiceRole } from '../systems/VoiceSynth';
 import { CONTEMPLATION_SPOTS } from '../data/monologues';
 import { computeLabyrinthLength, INTERIOR_LABYRINTHS } from '../data/labyrinths';
 import { MINE_CHAMBERS, MINE_RAIL_EDGES, MINE_RAIL_NODES } from '../data/mineData';
+import { getAftermathGreeting } from '../data/aftermath';
 import { CHARACTER_BONDS } from '../data/characterBonds';
+import { countValleyTestimonies } from '../data/objectives';
 import {
   CAPITAL_CHARACTERS,
   evaluateCapitalChoice,
@@ -323,68 +325,15 @@ const DEFAULT_HUD_DATA: HudData = {
   endings: Object.values(ENDINGS),
 };
 
-const FALLBACK_ENDINGS: Record<EndingId, EndingDef> = {
-  uwolnienie_matki: {
-    id: 'uwolnienie_matki',
-    title: 'Uwolnienie matki',
-    subtitle: 'Imię wraca, wiadro milknie',
-    epilogue: [
-      'Mówisz „Zofia” do kamienia i pierwszy raz od lat słyszysz odpowiedź własnym głosem, nie echem.',
-      'Woda cofa się o krok. W sieni kubek jest ciepły, a wiadro stoi puste.',
-    ],
-    quote: '„Herbata bez cukru. Para na szybie. Imię wraca na język.”',
-  },
-  zamiana_imion: {
-    id: 'zamiana_imion',
-    title: 'Zamiana imion',
-    subtitle: 'Ty zostajesz przy kamieniu, matka przy stole',
-    epilogue: [
-      'Oddajesz rzece swoje imię i czujesz, jak woda odsuwa język od ust.',
-      'W domu Wójcików ktoś znów siada przy oknie. Ciebie nie woła nikt — tylko stacja i drezyna.',
-    ],
-    quote: '„Weź moje imię. Ja poczekam przy kamieniu.”',
-  },
-  przerwanie_paktu: {
-    id: 'przerwanie_paktu',
-    title: 'Przerwanie paktu',
-    subtitle: 'Wszyscy stoją w wodzie i słuchają swoich imion',
-    epilogue: [
-      'Kamień pęka wzdłuż piątego wersu. Rzeka czyta umowę do końca, na głos, i oddaje każde imię.',
-      'Woda wraca do koryta. Ludzie wychodzą na progi i mówią do siebie po raz pierwszy od pokolenia.',
-    ],
-    quote: '„Podpis bez głosu przestaje obowiązywać.”',
-  },
-  wieczna_cisza: {
-    id: 'wieczna_cisza',
-    title: 'Wieczna cisza',
-    subtitle: 'Dno suche, nikt nie woła',
-    epilogue: [
-      'Cofasz rękę od kamienia. Woda zatrzymuje się i nie opadnie już ani o centymetr.',
-      'W nocy wiadro nie stuka. Ciszej jest niż kiedykolwiek. Za głośno, żeby nazwać to spokojem.',
-    ],
-    quote: '„Dużo ciszy. Za dużo, żeby oddychać.”',
-  },
-  pociag_widmo: {
-    id: 'pociag_widmo',
-    title: 'Pociąg widmo',
-    subtitle: 'Odjazd z peronu, którego nie ma w rozkładzie',
-    epilogue: [
-      'Dzwonek kolejowy w tunelu bije raz. Drezyna rusza sama, a w oknach wagonu pocztowego zapalają się lampy.',
-      'Listy z 1947 roku wreszcie docierają pod właściwe nazwiska — nawet jeśli peron dawno już przykryła woda.',
-    ],
-    quote: '„Następna stacja: Dolina. Wszyscy wysiadają z własnym imieniem.”',
-  },
-  prawda_obiektu_04: {
-    id: 'prawda_obiektu_04',
-    title: 'Prawda Obiektu 04',
-    subtitle: 'Rzeka nie zapomniała — to wy ją wyłączyliście',
-    epilogue: [
-      'Ostatnia taśma z archiwum bunkra hydrologii kręci się do zera. Głos z 1947 roku nie należy do ofiary — należy do kierownika śluzy.',
-      'Woda znikła, bo Obiekt 04 odpompował ją do głębokich komór solnych. Teraz to ty decydujesz, czy zapora znów puści pamięć na Drugi Brzeg.',
-    ],
-    quote: '„Protokół 04 wykonany. Przesłuchiwany może opuścić dolinę.”',
-  },
-};
+const FEMALE_NPCS: ReadonlySet<string> = new Set([
+  'irena', 'stanislawa', 'halina', 'zofia', 'archiwista', 'jadwiga', 'wanda', 'maja', 'helena',
+]);
+
+/** „Józef” i „Przewoźnik Józef” to ta sama osoba; liczy się wspólne słowo w nazwie. */
+function sameSpeaker(speaker: string, name: string): boolean {
+  const words = new Set(name.toLowerCase().split(/[^\p{L}]+/u).filter((w) => w.length > 2));
+  return speaker.toLowerCase().split(/[^\p{L}]+/u).some((w) => w.length > 2 && words.has(w));
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -979,7 +928,7 @@ export class HudController {
 
   showEnding(endingId: EndingId): void {
     const ending =
-      this.data.endings.find((e) => e.id === endingId) ?? FALLBACK_ENDINGS[endingId];
+      this.data.endings.find((e) => e.id === endingId);
     if (!ending) return;
 
     const wasSameEnding = this.screen === 'ending' && this.currentEnding === endingId;
@@ -1059,6 +1008,18 @@ export class HudController {
     const nodes: Record<string, DialogueNode> = { ...npc.nodes };
     const nodeId = this.resolveNodeId(nodes, preferred);
     if (!nodeId) return;
+    const after = startNodeId || this.store.exploration ? null : getAftermathGreeting(npc.id, this.latest);
+    if (after) {
+      nodes.po_finale = {
+        id: 'po_finale',
+        speaker: npc.name,
+        text: after,
+        choices: [
+          { text: 'Wróćmy jeszcze do dawnych spraw.', nextNodeId: nodeId },
+          { text: '[Pożegnaj się.]', nextNodeId: null },
+        ],
+      };
+    }
 
     const bondProfile = CHARACTER_BONDS.find((b) => b.npcId === npc.id);
     if (bondProfile && nodes[nodeId]) {
@@ -1069,7 +1030,9 @@ export class HudController {
       const nextScene = bondProfile.scenes.find((sc, idx) => {
         if (this.latest.flags[`bond_done_${sc.id}`]) return false;
         if (idx > 0 && !this.latest.flags[`bond_done_${bondProfile.scenes[idx - 1].id}`]) return false;
-        return this.store.exploration || solvedCount >= sc.minTestimonies;
+        if (this.store.exploration) return true;
+        if (sc.requiresTestimony && !this.latest.solvedTestimonies.includes(sc.requiresTestimony)) return false;
+        return solvedCount >= sc.minTestimonies;
       });
       if (nextScene) {
         const entryId = `bond_entry_${nextScene.id}`;
@@ -1119,7 +1082,7 @@ export class HudController {
       npcId: npc.id,
       npc,
       nodes,
-      nodeId,
+      nodeId: after ? 'po_finale' : nodeId,
     };
     this.store.markNpcTalked(npc.id);
     this.audio.playUiClick();
@@ -1128,7 +1091,7 @@ export class HudController {
     this.callbacks.onDialogueOpen?.(npc);
   }
 
-  /** Rozmowa z Monolitem Paktu (wspólny panel dialogowy, 4 zakończenia). */
+  /** Rozmowa z Monolitem Paktu (wspólny panel dialogowy, sześć finałów). */
   openMonolithDialogue(startNodeId: string = MONOLITH_START_NODE): void {
     if (this.screen !== 'game') return;
     const nodeId = this.resolveNodeId(MONOLITH_DIALOGUE, startNodeId);
@@ -1271,7 +1234,7 @@ export class HudController {
    */
   tryActivateSluice(sluice: SluiceDef): boolean {
     const required = this.store.exploration ? 0 : Math.max(0, sluice.requiredTestimonies);
-    if (this.latest.solvedTestimonies.length < required) {
+    if (countValleyTestimonies(this.latest.solvedTestimonies) < required) {
       this.audio.playMorseTick(0.09);
       this.showToast({
         kicker: 'ŚLUZA ZABLOKOWANA',
@@ -1570,6 +1533,11 @@ export class HudController {
 
   private npcName(id: NpcId): string {
     return this.npcById.get(id)?.name ?? id;
+  }
+
+  /** Postać o podanym imieniu z kwestii dialogowej (scena z gościem). */
+  private npcByName(name: string): NpcDef | undefined {
+    return this.data.npcs.find((n) => sameSpeaker(name, n.name));
   }
 
   private progressKey(s: GameSnapshot): string {
@@ -2234,24 +2202,25 @@ export class HudController {
       this.closeDialogue(true);
       return;
     }
-    const voiceRole: VoiceRole =
-      !ctx.npcId && /monolit/i.test(ctx.name)
-        ? 'monolith'
-        : ctx.npcId === 'irena' ||
-            ctx.npcId === 'stanislawa' ||
-            ctx.npcId === 'halina' ||
-            ctx.npcId === 'archiwista' ||
-            ctx.npcId === 'jadwiga' ||
-            ctx.npcId === 'wanda' ||
-            ctx.npcId === 'maja' ||
-            ctx.npcId === 'helena'
-          ? 'npc_female'
+    // W scenach zbiorowych i w finałach mówi czasem ktoś inny niż rozmówca z nagłówka.
+    const narration = node.speaker === 'Narrator';
+    const guest = !narration && !!node.speaker && node.speaker !== 'Zofia' && !sameSpeaker(node.speaker, ctx.name);
+    const shownName = narration ? ctx.name : node.speaker === 'Zofia' ? 'Zofia' : guest ? node.speaker : ctx.name;
+    const voiceRole: VoiceRole = narration
+      ? 'narrator'
+      : /^(irena|(aptekarka )?stanisława|halina|doktor krystyna|(jadwiga|wanda|maja|helena|nina|zofia)|dr wanda lis|dr helena)/i.test(node.speaker) ||
+          (!guest && FEMALE_NPCS.has(ctx.npcId ?? ''))
+        ? 'npc_female'
+        : !ctx.npcId && /monolit/i.test(shownName)
+          ? 'monolith'
           : 'npc_male';
     voiceSynth.speak(node.text, voiceRole);
     const choices = node.choices ?? [];
     const shown = choices.filter((c) => this.isChoiceVisible(c));
     let num = 0;
-    const initial = (ctx.name.match(/[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]/)?.[0] ?? '?').toUpperCase();
+    // Gość ma własną rolę w nagłówku (Kowal nie jest „szefową sztabu” dlatego, że mówi u Heleny).
+    const shownRole = shownName === ctx.name ? ctx.role : (this.npcByName(shownName)?.role ?? '');
+    const initial = (shownName.match(/[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]/)?.[0] ?? '?').toUpperCase();
     const regionName = ctx.npc?.interiorId
       ? this.interiorById.get(ctx.npc.interiorId)?.name
       : this.regionById.get(ctx.npc?.region ?? this.latest.currentRegion)?.name;
@@ -2263,16 +2232,16 @@ export class HudController {
         <header class="dialogue-panel__head">
           <div class="dialogue-monogram" aria-hidden="true"><span>${escapeHtml(initial)}</span></div>
           <div class="dialogue-panel__who">
-            <p class="dialogue-role">${ctx.badge ? `<span class="dialogue-choice__tag">${ctx.badge}</span> ` : ''}${escapeHtml(ctx.role)}${regionName ? ` · ${escapeHtml(regionName)}` : ''}</p>
-            <h2 class="dialogue-name">${escapeHtml(ctx.name)}</h2>
+            <p class="dialogue-role">${ctx.badge ? `<span class="dialogue-choice__tag">${ctx.badge}</span> ` : ''}${escapeHtml([shownRole, regionName].filter(Boolean).join(' · '))}</p>
+            <h2 class="dialogue-name">${escapeHtml(shownName)}</h2>
           </div>
           <button type="button" class="dialogue-close" data-action="dialogue-close" aria-label="Zakończ rozmowę">
             <kbd>Esc</kbd><span>Zakończ</span>
           </button>
         </header>
 
-        <div class="dialogue-text">
-          <span class="dialogue-text__quote" aria-hidden="true">„</span>
+        <div class="dialogue-text${narration ? ' dialogue-text--narration' : ''}">
+          ${narration ? '' : '<span class="dialogue-text__quote" aria-hidden="true">„</span>'}
           <p>${escapeHtml(node.text)}</p>
         </div>
 
@@ -2324,7 +2293,15 @@ export class HudController {
     this.audio.playUiClick();
     if (choice.setsFlag) {
       this.store.setFlag(choice.setsFlag, true);
-      if (/^(case2|capital)_ending_/.test(choice.setsFlag)) this.pendingFinale = choice.setsFlag;
+      const finale = /^(case2|capital)_ending_/.exec(choice.setsFlag);
+      if (finale) {
+        this.pendingFinale = choice.setsFlag;
+        // świat pamięta jeden, ostatni finał danej historii; `seen_` liczy wszystkie odkryte
+        this.store.setFlag(`seen_${choice.setsFlag}`, true);
+        for (const flag of Object.keys(this.store.getSnapshot().flags)) {
+          if (flag.startsWith(finale[0]) && flag !== choice.setsFlag) this.store.setFlag(flag, false);
+        }
+      }
     }
     this.callbacks.onChoiceSelected?.(choice, ctx.npcId);
 
@@ -6031,7 +6008,12 @@ export class HudController {
     const next = this.nextStoryline();
     const prefix = story?.testimonyPrefix;
     const cases = this.data.testimonies.filter((t) => (prefix ? t.id.startsWith(prefix) : !/^(mine|cap)_test_/.test(t.id)));
-    const paragraphs = (ending.epilogue ?? [])
+    const body = [...(ending.epilogue ?? [])];
+    for (const v of ending.epilogueVariants ?? []) if (s.flags[v.flag]) body[v.index] = v.text;
+    const endings = story ? (story.series === 'Wybory w Cieniu' ? 4 : 3) : this.data.endings.length;
+    const seenPrefix = story ? (story.series === 'Wybory w Cieniu' ? 'seen_capital_ending_' : 'seen_case2_ending_') : 'seen_ending_';
+    const seen = Math.max(1, Object.keys(s.flags).filter((k) => k.startsWith(seenPrefix) && s.flags[k]).length);
+    const paragraphs = body
       .map((p) => `<p>${escapeHtml(p)}</p>`)
       .join('');
 
@@ -6053,6 +6035,7 @@ export class HudController {
         <dl class="ending-sheet__stats">
           ${story ? '' : `<div><dt>Poziom wody</dt><dd>${escapeHtml(water.title)} <small>${escapeHtml(water.meter)}</small></dd></div>`}
           <div><dt>Zeznania</dt><dd>${cases.filter((t) => s.solvedTestimonies.includes(t.id)).length} / ${cases.length}</dd></div>
+          <div><dt>Poznane zakończenia</dt><dd>${seen} / ${endings}</dd></div>
           <div><dt>Artefakty i echa</dt><dd>${s.collectedArtifacts.length + s.heardEchoes.length} / ${this.data.artifacts.length + this.data.echoes.length}</dd></div>
           <div><dt>Czas wyprawy</dt><dd>${escapeHtml(formatDuration(s.playTimeSec))}</dd></div>
         </dl>

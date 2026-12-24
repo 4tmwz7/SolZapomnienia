@@ -1274,6 +1274,7 @@ export class GameStore {
     if (!isEndingId(id)) return false;
     const changed = this.state.endingReached !== id;
     if (changed) this.state.endingReached = id;
+    this.state.flags[`seen_ending_${id}`] = true;
     // Finał zapisujemy natychmiast, bez debounce.
     this.emit();
     this.saveNow();

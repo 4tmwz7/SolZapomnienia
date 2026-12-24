@@ -29,6 +29,13 @@ const TOP_Y = MOUNTAIN_SUMMIT.y;
 const SX = MOUNTAIN_SUMMIT.x;
 const SZ = MOUNTAIN_SUMMIT.z;
 const EXT = { minX: -2260, maxX: -105, minZ: -3560, maxZ: -1540 } as const;
+/** Siatka gór: kafle po ok. 200 m, gęste (48) przy drodze i potokach, rzadkie (16) gdzie indziej. */
+const CHUNKS_X = 11;
+const CHUNKS_Z = 10;
+const CHUNK_W = (EXT.maxX - EXT.minX) / CHUNKS_X;
+const CHUNK_D = (EXT.maxZ - EXT.minZ) / CHUNKS_Z;
+const FINE = 48;
+const COARSE = 16;
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Matematyka i szum
@@ -388,7 +395,52 @@ export function mountainCover(x: number, z: number, y: number): number {
 
 export function getMountainZoneHeight(x: number, z: number): number | null {
   if (x > EXT.maxX || x < EXT.minX || z < EXT.minZ || z > EXT.maxZ) return null;
-  return groundHeight(x, z);
+  return surfaceHeight(x, z);
+}
+
+let fineSet: Set<number> | null = null;
+/** Kafle z gęstą siatką: przy drodze i w żlebach. */
+function fineChunks(): Set<number> {
+  if (fineSet) return fineSet;
+  const fine = (fineSet = new Set<number>());
+  const mark = (x: number, z: number): void => {
+    for (const dx of [-14, 0, 14]) {
+      for (const dz of [-14, 0, 14]) {
+        const i = clamp(Math.floor((x + dx - EXT.minX) / CHUNK_W), 0, CHUNKS_X - 1);
+        const j = clamp(Math.floor((z + dz - EXT.minZ) / CHUNK_D), 0, CHUNKS_Z - 1);
+        fine.add(i + j * CHUNKS_X);
+      }
+    }
+  };
+  for (const p of MOUNTAIN_ROAD) mark(p.x, p.z);
+  for (const s of STREAMS) {
+    for (let r = R_STREAM0; r <= s.r1; r += 40) mark(SX + Math.cos(streamAngle(s, r)) * r, SZ + Math.sin(streamAngle(s, r)) * r);
+  }
+  return fine;
+}
+
+const NO_CROSSINGS: Crossing[] = [];
+const chunkNodes: Array<Float32Array | undefined> = [];
+/** Widoczny grunt: dokładnie trójkąty siatki gór; tylko pas drogi idzie po gładkiej niwelecie swojej wstęgi. */
+function surfaceHeight(x: number, z: number): number {
+  if (queryRoad(x, z) && road.d < ROAD_HALF + 5.5) return groundHeight(x, z);
+  const u = (x - EXT.minX) / CHUNK_W, v = (z - EXT.minZ) / CHUNK_D;
+  const ci = clamp(Math.floor(u), 0, CHUNKS_X - 1), cj = clamp(Math.floor(v), 0, CHUNKS_Z - 1), key = ci + cj * CHUNKS_X;
+  const n = fineChunks().has(key) ? FINE : COARSE, row = n + 1;
+  const nodes = (chunkNodes[key] ??= new Float32Array(row * row).fill(NaN));
+  const node = (a: number, b: number): number => {
+    const h = nodes[b * row + a];
+    return Number.isNaN(h) ? (nodes[b * row + a] = meshHeight(EXT.minX + (ci + a / n) * CHUNK_W, EXT.minZ + (cj + b / n) * CHUNK_D, NO_CROSSINGS)) : h;
+  };
+  const pu = (u - ci) * n, pv = (v - cj) * n;
+  const a = clamp(Math.floor(pu), 0, n - 1), b = clamp(Math.floor(pv), 0, n - 1);
+  const fu = pu - a, fv = pv - b, right = node(a + 1, b), down = node(a, b + 1);
+  if (fu + fv <= 1) {
+    const h = node(a, b);
+    return h + (right - h) * fu + (down - h) * fv;
+  }
+  const h = node(a + 1, b + 1);
+  return h + (down - h) * (1 - fu) + (right - h) * (1 - fv);
 }
 
 export function isInsideMountainBounds(x: number, z: number): boolean {
@@ -629,12 +681,6 @@ function findCrossings(): Crossing[] {
 //  Siatka terenu
 // ─────────────────────────────────────────────────────────────────────────────
 
-const CHUNKS_X = 11;
-const CHUNKS_Z = 10;
-const CHUNK_W = (EXT.maxX - EXT.minX) / CHUNKS_X;
-const CHUNK_D = (EXT.maxZ - EXT.minZ) / CHUNKS_Z;
-const FINE = 48;
-const COARSE = 16;
 
 /** Wysokość samej bryły: pod wstęgą drogi obniżona, pod mostkami wycięte koryto. */
 function meshHeight(x: number, z: number, crossings: Crossing[]): number {
@@ -652,20 +698,7 @@ function meshHeight(x: number, z: number, crossings: Crossing[]): number {
 }
 
 function buildTerrain(c: Ctx, crossings: Crossing[]): void {
-  const fine = new Set<number>();
-  const mark = (x: number, z: number): void => {
-    for (const dx of [-14, 0, 14]) {
-      for (const dz of [-14, 0, 14]) {
-        const i = clamp(Math.floor((x + dx - EXT.minX) / CHUNK_W), 0, CHUNKS_X - 1);
-        const j = clamp(Math.floor((z + dz - EXT.minZ) / CHUNK_D), 0, CHUNKS_Z - 1);
-        fine.add(i + j * CHUNKS_X);
-      }
-    }
-  };
-  for (const p of MOUNTAIN_ROAD) mark(p.x, p.z);
-  for (const s of STREAMS) {
-    for (let r = R_STREAM0; r <= s.r1; r += 40) mark(SX + Math.cos(streamAngle(s, r)) * r, SZ + Math.sin(streamAngle(s, r)) * r);
-  }
+  const fine = fineChunks();
 
   const forestLow = new THREE.Color(0x4c5a35);
   const forestHigh = new THREE.Color(0x555f3c);
@@ -1071,7 +1104,7 @@ function buildNature(c: Ctx): void {
       if (!f.geo && noise(x / 120, z / 120) * 1.4 + 0.45 < rnd()) continue;
       const scale = f.scale[0] + rnd() * rnd() * (f.scale[1] - f.scale[0]);
       const clear = f.solid * scale;
-      const y = groundHeight(x, z);
+      const y = surfaceHeight(x, z);
       if (y < f.minY || y >= f.maxY) continue;
       if (queryRoad(x, z) && road.d < 6.5 + clear + (f.solid ? 0.8 : 0)) continue;
       if (queryStream(x, z) && streamHit.d < 4 + clear) continue;

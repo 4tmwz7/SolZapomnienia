@@ -49,10 +49,9 @@ import {
   playerPhaseStep,
   playerStride,
   type DetailedPersonRig,
-  type PersonHatKind,
   type PersonMaterials,
-  type PersonPropKind,
 } from './models/People';
+import { storyPersonSpec } from './models/StoryLooks';
 import {
   ARCHIPELAGO_ISLANDS,
   BRIDGE_AXIS,
@@ -4598,7 +4597,10 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     for (const [bx, bz, ry] of [[252.5, -252.8, 0.5], [247.2, -256.4, -0.2], [260.4, -240.0, 0.0], [264.2, -240.2, 0.0]] as const) {
       const gy = getTerrainHeight(bx, bz);
       addBox(root, mats.woodMid, bx, gy + 0.5, bz, 1.8, 0.1, 0.48, ry);
-      addBox(root, mats.woodMid, bx, gy + 0.86, bz - 0.2, 1.8, 0.4, 0.08, ry);
+      // oparcie na dwóch żelaznych słupkach, odsunięte w tył także przy skręconej ławce
+      const px = bx - Math.sin(ry) * 0.21, pz = bz - Math.cos(ry) * 0.21;
+      addBox(root, mats.woodMid, px, gy + 0.86, pz, 1.8, 0.4, 0.08, ry);
+      for (const s of [-0.7, 0.7]) addBox(root, mats.iron, px + s * Math.cos(ry) - Math.sin(ry) * 0.05, gy + 0.75, pz - s * Math.sin(ry) - Math.cos(ry) * 0.05, 0.07, 0.56, 0.04, ry, { cast: false });
       for (const s of [-0.7, 0.7]) addBox(root, mats.iron, bx + s * Math.cos(ry), gy + 0.26, bz - s * Math.sin(ry), 0.1, 0.52, 0.44, ry, { cast: false });
     }
   }
@@ -5810,6 +5812,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       for (const bz of [7.2, 9.8]) {
         addBox(root, mats.woodMid, 260.6, py + 0.86, bz, 1.9, 0.1, 0.46);
         addBox(root, mats.woodMid, 260.6, py + 1.22, bz + 0.2, 1.9, 0.42, 0.08);
+        for (const bx of [-0.7, 0.7]) addBox(root, mats.iron, 260.6 + bx, py + 1.1, bz + 0.25, 0.07, 0.6, 0.04, 0, { cast: false });
         for (const s of [-0.7, 0.7]) addBox(root, mats.iron, 260.6 + s, py + 0.62, bz, 0.1, 0.5, 0.42, 0, { cast: false });
       }
       addHalo(root, glowTex, 0xffb86c, 261, py + 3.15, pz, 6.6, 4.4, 0.3);
@@ -6654,70 +6657,31 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
   });
   const makeAccent = (color: THREE.ColorRepresentation): THREE.Material => makeCloth(color);
 
-  /** Ubiór i rekwizyt postaci; domyślnie: kapelusz fedora i peleryna. */
-  interface FigureLook {
-    hat?: 'fedora' | 'cap' | 'beret' | 'kerchief' | 'helmet' | 'army';
-    cape?: boolean;
-    female?: boolean;
-    mustache?: boolean;
-    glasses?: boolean;
-    apron?: boolean;
-    prop?: 'oar' | 'book' | 'lamp' | 'wrench' | 'case' | 'basket';
-    hair?: number;
-    hatColor?: number;
-  }
-  /** NPC fabularni stojący na zewnątrz. */
-  const NPC_LOOKS: Record<string, FigureLook> = {
-    jozef: { hat: 'cap', cape: true, mustache: true, prop: 'oar', hair: 0x8d867a, hatColor: 0x4a3b2c },
-    stanislawa: { hat: 'beret', female: true, glasses: true, apron: true, prop: 'basket', hair: 0x8a8378, hatColor: 0x6d7a5a },
-    halina: { hat: 'beret', female: true, prop: 'book', hair: 0x5a3a22, hatColor: 0x8a4a34 },
-    leon: { hat: 'cap', mustache: true, prop: 'lamp', hair: 0xa39c8e, hatColor: 0x2c3440 },
-    zofia: { hat: 'kerchief', female: true, cape: true, hair: 0xb0a998, hatColor: 0xd8ccb0 },
-    henryk: { hat: 'helmet', glasses: true, mustache: true, prop: 'wrench', hair: 0x9a9488, hatColor: 0xc08f2c },
-    ryszard: { hat: 'army', prop: 'case', hatColor: 0x434b3c },
-  };
-
-  /**
-   * Postać: realistyczny dorosły (~7,5 głowy) ze szczegółową twarzą, płaszczem z fałdami i pełnym rigiem (People.ts).
-   */
-  function addFigure(
-    parent: THREE.Group,
-    coat: CoatMats,
-    accent: THREE.Material,
-    opts: { scale?: number; rigged?: boolean; satchel?: boolean; stoop?: number; look?: FigureLook; id?: string } = {},
-  ): FigureRig {
-    const isPlayer = !!opts.rigged && !opts.look;
-    const look: FigureLook = opts.look ?? { hat: 'fedora', cape: true };
+  /** Postać gracza: płaszcz z peleryną, fedora, torba i ręka uniesiona do latarni (People.ts). */
+  function addPlayerFigure(parent: THREE.Group, coat: CoatMats, accent: THREE.Material, scale: number): FigureRig {
     const coatHex = (coat.robe as THREE.MeshStandardMaterial).color?.getHex() ?? 0x75684f;
     const accentHex = (accent as THREE.MeshStandardMaterial).color?.getHex() ?? 0xb05a34;
-    const hatKind: PersonHatKind = look.hat ?? 'fedora';
-    const propKind: PersonPropKind = isPlayer ? 'none' : look.prop ?? 'none';
     const rig = buildDetailedPerson(
-      opts.id ?? (isPlayer ? 'player' : `npc_${coatHex}_${hatKind}_${propKind}`),
+      'player',
       {
         coat: coatHex,
         accent: accentHex,
-        legs: look.female ? 0x352a25 : 0x2a2724,
-        hat: hatKind,
-        hatColor: look.hatColor ?? (isPlayer ? 0x3a3026 : new THREE.Color(coatHex).multiplyScalar(0.65).getHex()),
-        prop: propKind,
-        female: look.female,
+        legs: 0x2a2724,
+        hat: 'fedora',
+        hatColor: 0x3a3026,
+        prop: 'none',
         long: true,
-        cape: look.cape,
-        satchel: opts.satchel !== false,
-        apron: look.apron ? 0xd8d1be : undefined,
-        hair: look.hair ?? (isPlayer ? 0x3a2a1e : 0x453528),
-        mustache: look.mustache,
-        beard: isPlayer,
-        glasses: look.glasses,
-        lanternPose: isPlayer,
-        age: look.hair !== undefined && look.hair > 0x7a746c ? 'older' : 'middle',
-        build: look.female ? 'slim' : 'average',
+        cape: true,
+        satchel: true,
+        hair: 0x3a2a1e,
+        beard: true,
+        lanternPose: true,
+        age: 'middle',
+        build: 'average',
       },
       personMats,
     );
-    rig.root.scale.setScalar(opts.scale ?? 1);
-    rig.body.rotation.x = opts.stoop ?? 0;
+    rig.root.scale.setScalar(scale);
     setPersonShadows(rig, true, true);
     parent.add(rig.root);
     return {
@@ -6741,15 +6705,15 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     root.add(g);
     g.userData.dynamic = true;
     collision.addCircle(def.x, def.z, 0.45, GROUND);
-    const look = NPC_LOOKS[def.id] ?? { hat: 'cap' };
-    const fig = addFigure(g, makeCoat(def.coatColor, { value: 0.08 }), makeAccent(def.accentColor), {
-      scale: look.female ? 0.99 : 1.04,
-      satchel: !look.prop && !look.cape,
-      stoop: 0.025,
-      look,
-      id: `story_${def.id}`,
-    });
-    npcRigs.push({ rig: fig.rig, x: def.x, z: def.z, phase: hashInt(Math.round(def.x), Math.round(def.z), 97) * 6.28 });
+    g.name = `story-npc-${def.id}`;
+    const seed = hashInt(Math.round(def.x), Math.round(def.z), 131) * 1e6;
+    const spec = storyPersonSpec(def.id, new THREE.Color(def.coatColor).getHex(), new THREE.Color(def.accentColor).getHex(), seed);
+    const npcRig = buildDetailedPerson(`story_${def.id}`, spec, personMats);
+    npcRig.root.scale.setScalar(spec.female ? 0.99 : 1.04);
+    npcRig.body.rotation.x = 0.025;
+    setPersonShadows(npcRig, true, true);
+    g.add(npcRig.root);
+    npcRigs.push({ rig: npcRig, x: def.x, z: def.z, phase: hashInt(Math.round(def.x), Math.round(def.z), 97) * 6.28 });
     // mały bursztynowy znacznik nad głową: odróżnia postać fabularną od przechodnia
     const mark = new THREE.Group();
     mark.userData.dynamic = true;
@@ -6789,7 +6753,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
   const playerVisual = new THREE.Group();
   playerGroup.add(playerVisual);
   const cloakMove = { value: 0 };
-  const rig = addFigure(playerVisual, makeCoat(0x75684f, cloakMove), makeAccent(0xb05a34), { scale: 1.04, rigged: true });
+  const rig = addPlayerFigure(playerVisual, makeCoat(0x75684f, cloakMove), makeAccent(0xb05a34), 1.04);
   // broń w lewej dłoni: widać ją w walce i chwilę po niej (oś broni wzdłuż przedramienia, -y to wylot)
   const heldWeapons = new Map<string, THREE.Group>();
   for (const id of ['lom', 'rakietnica', 'harpun']) {

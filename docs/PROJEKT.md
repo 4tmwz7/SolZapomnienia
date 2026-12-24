@@ -57,8 +57,8 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 
 ## Pomysły na dalszą pracę
 
-- w 4 km jazdy przez miasto trafiła się jedna pauza ok. 200 ms na sprzątanie pamięci (pomiar z włączonym profilerem); najwięcej śmieci robi teraz składanie domów stolicy (`Mesher` w CityArchitecture, tablice `push`),
-- pierwsza chwila po teleportacji potrafi przyciąć na 100–300 ms (wczytywanie kafli),
+- jazda i teleportacja: po planszy najgorsza klatka symulacji 20–51 ms, mediana 7–15 ms (trzy testy naraz, profiler włączony); pilnuje tego `arrival.ts`: nowy budowniczy świata ma być generatorem i pytać `sliceEnd`/`rushNow`, a nie budować wszystkiego w jednej klatce,
+- po przeniesieniu daleko świat powstaje pod planszą (`.sz-veil`), ok. 0,3–2 s; najdłużej miasteczko nad morzem przy pierwszej wizycie,
 - wsie poza miastem stoją wzdłuż prostych dróg,
 - niektóre aleje są nocą za ciemne.
 

@@ -1359,6 +1359,14 @@ body {
   pointer-events: none;
 }
 
+.dialogue-text--narration {
+  padding-left: 0;
+}
+
+.dialogue-text--narration p {
+  font-style: italic;
+}
+
 .dialogue-text p {
   max-width: 68ch;
   margin: 0;

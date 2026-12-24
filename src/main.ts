@@ -24,7 +24,8 @@ import {
   TESTIMONY_MONOLOGUES,
   UNDERGROUND_MONOLOGUES,
 } from './data/monologues';
-import { MONOLITH_REQUIRED_TESTIMONIES } from './data/objectives';
+import { getAbsentNpcs } from './data/aftermath';
+import { countValleyTestimonies, MONOLITH_REQUIRED_TESTIMONIES } from './data/objectives';
 import { GUIDE_NPCS, pickAmbientBark, type AmbientRole } from './data/ambientDialogues';
 import {
   CPN_SPOT,
@@ -165,6 +166,7 @@ function bootstrap(): void {
       salvagedSpots: save.progression.salvagedSpots,
     });
     engine.syncProgression(save.progression);
+    engine.setAbsentNpcs(getAbsentNpcs(save));
   };
 
   const tryUnlockAchievement = (id: string): void => {
@@ -651,13 +653,13 @@ function bootstrap(): void {
       }
 
       case 'monolith': {
-        const solvedCount = gameStore.getSaveData().solvedTestimonies.length;
+        const solvedCount = countValleyTestimonies(gameStore.getSaveData().solvedTestimonies);
         if (!gameStore.exploration && solvedCount < MONOLITH_REQUIRED_TESTIMONIES) {
           audioEngine.playMorseTick(0.12);
           const msg = `Monolit milczy. Masz ${solvedCount} z ${MONOLITH_REQUIRED_TESTIMONIES} zeznań — zbadaj Zatopiony Kościół, Pustynię Solną i głębokie podziemia, zanim staniesz przed sądem 1947 roku.`;
           hud?.showToast({
             kicker: 'MONOLIT PAKTU · ZA WCZEŚNIE',
-            title: `Brakuje jeszcze ${MONOLITH_REQUIRED_TESTIMONIES - solvedCount} zeznań`,
+            title: `Zeznania: ${solvedCount} z ${MONOLITH_REQUIRED_TESTIMONIES}`,
             text: msg,
             variant: 'warning',
           });
@@ -1505,6 +1507,7 @@ function bootstrap(): void {
       },
       onRespawn: handleRespawn,
       onEnding: () => {
+        syncEngineFromStore();
         engine.setInputEnabled(false);
         audioEngine.playWaterRecede();
       },

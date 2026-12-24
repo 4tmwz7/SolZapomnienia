@@ -41,7 +41,7 @@ export const NPCS: NpcDef[] = [
       jozef_start: {
         id: 'jozef_start',
         speaker: 'Józef',
-        text: 'Kowalski wsiada. Reszta niech stoi na grobli, bo dno miękkie.',
+        text: 'Wójcik wsiada. Reszta niech stoi na grobli, bo dno miękkie.',
         choices: [
           { text: 'Dokąd dziś płyniesz?', nextNodeId: 'jozef_route' },
           { text: 'Pamiętasz Wójcikową?', nextNodeId: 'jozef_mother' },
@@ -75,6 +75,23 @@ export const NPCS: NpcDef[] = [
         choices: [
           { text: 'Moja matka oddała swoje imię.', nextNodeId: 'jozef_water', setsFlag: 'jozef_knows_mother' },
           { text: 'A ty swoje oddałeś?', nextNodeId: 'jozef_self' },
+          { text: 'W czterdziestym siódmym rzeka wypuściła jedno dziecko. Wiozłeś je?', nextNodeId: 'jozef_kosz', requiresTestimony: 'test_15', hideWhenLocked: true },
+        ],
+      },
+      jozef_kosz: {
+        id: 'jozef_kosz',
+        speaker: 'Józef',
+        text: 'Kosz na bieliznę, sztuk jeden. Bez nazwiska. Złapałem go bosakiem pod wierzbą, już koło Nowego Brzegu. Myślałem, że ktoś zgubił pranie. A pranie otworzyło oczy.',
+        choices: [
+          { text: 'I co zrobiłeś?', nextNodeId: 'jozef_kosz_powrot' },
+        ],
+      },
+      jozef_kosz_powrot: {
+        id: 'jozef_kosz_powrot',
+        speaker: 'Józef',
+        text: 'Zawiozłem pod prąd. Stała po pas w wodzie i trzymała sam sznur, już bez niczego na końcu. Nie krzyknęła. Zajrzała do kosza i powiedziała: „Przemókł, trzeba przebrać”. …Czterdzieści lat mówię na ciebie Wójcik i czekam, aż zapytasz.',
+        choices: [
+          { text: 'Dziękuję, że zawróciłeś.', nextNodeId: 'jozef_start', setsFlag: 'jozef_kosz' },
         ],
       },
       jozef_self: {
@@ -150,6 +167,7 @@ export const NPCS: NpcDef[] = [
         speaker: 'Józef',
         text: 'Łódź stoi na piachu. Niech stoi. Jak zechce popłynąć sama, to i tak nikt jej nie zatrzyma.',
         choices: [
+          { text: 'Pogadajmy jeszcze chwilę.', nextNodeId: 'jozef_start' },
           { text: 'Zejdę z grobli.', nextNodeId: null },
         ],
       },
@@ -1407,7 +1425,41 @@ export const NPCS: NpcDef[] = [
         choices: [
           { text: 'Kto podpisał odbiór zapory?', nextNodeId: 'henryk_odbior' },
           { text: 'Co słychać w turbinach?', nextNodeId: 'henryk_turbiny' },
+          { text: 'Mam dziennik awaryjnego zrzutu. Godzina 02:14.', nextNodeId: 'henryk_dziennik', requiresClue: 'art_dziennik_zrzutu_zapora47' },
           { text: 'Muszę iść dalej w górę doliny.', nextNodeId: null },
+        ],
+      },
+      henryk_dziennik: {
+        id: 'henryk_dziennik',
+        speaker: 'Henryk',
+        text: 'Proszę nie czytać tego na głos. …To ja odebrałem ten telefon. Miałem dwadzieścia dziewięć lat i czyste mankiety. Powiedziałem „przyjąłem”, bo tak się mówi. Od tamtej pory, kiedy ktoś mnie o coś prosi, odpowiadam „zobaczymy”.',
+        choices: [
+          { text: 'Kto dzwonił?', nextNodeId: 'henryk_telefon' },
+          { text: 'Dyspozytor prosił o syreny.', nextNodeId: 'henryk_syreny' },
+        ],
+      },
+      henryk_telefon: {
+        id: 'henryk_telefon',
+        speaker: 'Henryk',
+        text: 'Nie przedstawił się. Słyszałem za nim zegar i to, że ktoś je jabłko. Przez czterdzieści lat nie wziąłem jabłka do ust. A przecież to nie jabłko wydało rozkaz.',
+        choices: [
+          { text: 'Dyspozytor prosił o syreny.', nextNodeId: 'henryk_syreny' },
+        ],
+      },
+      henryk_syreny: {
+        id: 'henryk_syreny',
+        speaker: 'Henryk',
+        text: 'Prosił mnie. Trzy razy. Dźwignia syreny była bliżej niż telefon, na wyciągnięcie ręki, z czerwoną gałką. Wie pan, ile jest warta moja dokładność? Dwa razy przeliczyłem rzędne przelewu i ani razu nie policzyłem lamp na grobli.',
+        choices: [
+          { text: 'Ta dźwignia jeszcze tam jest.', nextNodeId: 'henryk_dzwignia' },
+        ],
+      },
+      henryk_dzwignia: {
+        id: 'henryk_dzwignia',
+        speaker: 'Henryk',
+        text: 'Jest. Co rano przecieram ją szmatką i nie dotykam skórą. …Dzisiaj dotknę. Niech będzie spóźniona. Jak pan usłyszy, to proszę się nie bać, nic się nie dzieje. Właśnie o to chodzi, że już nic się nie dzieje.',
+        choices: [
+          { text: 'Będę nasłuchiwał.', nextNodeId: null, setsFlag: 'henryk_syrena' },
         ],
       },
       henryk_odbior: {
@@ -1456,7 +1508,41 @@ export const NPCS: NpcDef[] = [
         choices: [
           { text: 'Co dokładnie nadaje spod wody?', nextNodeId: 'ryszard_sygnal' },
           { text: 'Dlaczego nie opuściliście bazy R-47?', nextNodeId: 'ryszard_rozkaz' },
+          { text: 'Mam rozkaz, którego nie spaliliście. Kazano panu zagłuszać.', nextNodeId: 'ryszard_zagluszanie', requiresClue: 'art_rozkaz_tajny_r47' },
           { text: 'Zostawiam cię przy radiostacji.', nextNodeId: null },
+        ],
+      },
+      ryszard_zagluszanie: {
+        id: 'ryszard_zagluszanie',
+        speaker: 'Ryszard',
+        text: 'Kazano. Trzy krótkie, trzy długie, trzy krótkie, a ja na to szum. Dobry szum, równy, dostałem za niego pochwałę przed frontem kompanii. Wie obywatel, co jest najgorsze? Po tygodniu zaczęli nadawać w przerwach między moim szumem. Żeby mi nie przeszkadzać.',
+        choices: [
+          { text: 'Może pan teraz odpowiedzieć.', nextNodeId: 'ryszard_odpowiedz' },
+        ],
+      },
+      ryszard_odpowiedz: {
+        id: 'ryszard_odpowiedz',
+        speaker: 'Ryszard',
+        text: 'Po czterdziestu latach? …Co się nadaje po czterdziestu latach? „Odbiór” brzmi głupio.',
+        choices: [
+          { text: 'Proszę nadać: „Jestem”.', nextNodeId: 'ryszard_jestem' },
+          { text: 'Proszę nadać: „Przepraszam”.', nextNodeId: 'ryszard_przepraszam' },
+        ],
+      },
+      ryszard_jestem: {
+        id: 'ryszard_jestem',
+        speaker: 'Ryszard',
+        text: 'Nadałem. …Cisza. Nie, czeka obywatel. Odbierają. Wolno, bo palce pewnie zgrabiałe. Pytają… Obywatelu, oni pytają, czy ja nie zmarzłem.',
+        choices: [
+          { text: '[Zostaw go przy kluczu.]', nextNodeId: null, setsFlag: 'ryszard_odpowiedzial' },
+        ],
+      },
+      ryszard_przepraszam: {
+        id: 'ryszard_przepraszam',
+        speaker: 'Ryszard',
+        text: 'Długie słowo. Dwa razy mi ręka stanęła przy „r”. …Jest odpowiedź. Krótka. „Powtórz, był szum”. No, dowcipni byli zawsze. Powtarzam.',
+        choices: [
+          { text: '[Zostaw go przy kluczu.]', nextNodeId: null, setsFlag: 'ryszard_odpowiedzial' },
         ],
       },
       ryszard_sygnal: {
@@ -1813,16 +1899,16 @@ export const MONOLITH_DIALOGUE: Record<string, DialogueNode> = {
   monolith_dziecko: {
     id: 'monolith_dziecko',
     speaker: 'Zofia',
-    text: 'Podałam swoje, a ciebie wypuściłam w koszu na bieliznę, z prądem, do ludzi z Nowego Brzegu. Rzeka cię oddała. Jedyne, co kiedykolwiek oddała. Potem zbudowali w Obiekcie 04 drugą wieś i drugiego Tomasza, żeby sprawdzić, czy da się żyć bez tych, których brakuje. Nie da się. Dlatego ktoś co roku wpisywał mnie z powrotem.',
+    text: 'Podałam swoje, a ciebie wypuściłam w koszu na bieliznę, z prądem, do ludzi z Nowego Brzegu. Rzeka cię oddała. Jedyne, co kiedykolwiek oddała. Potem ci z Obiektu 04 postawili drugą wieś, a kiedy utonął Tomasz, wpuścili do sieni drugiego Tomasza, żeby sprawdzić, czy da się żyć bez tych, których brakuje. Nie da się. Dlatego ktoś co roku wpisywał mnie z powrotem.',
     choices: [
       { text: 'Józef?', nextNodeId: 'monolith_jozef' },
-      { text: 'Tomasz?', nextNodeId: 'monolith_tomasz' },
+      { text: 'Tomasz? Przecież on nie żyje.', nextNodeId: 'monolith_tomasz' },
     ],
   },
   monolith_jozef: {
     id: 'monolith_jozef',
     speaker: 'Zofia',
-    text: 'Józef wiosłuje i milczy, to jego sposób na płacz. Wpisywał mnie Tomasz. Lewą ręką, żeby nikt nie poznał. Co roku w listopadzie, między krową a kopami siana.',
+    text: 'Józef wiosłuje i milczy, to jego sposób na płacz. Wpisywał mnie ten z sieni. Lewą ręką, bo odbicie zawsze pisze lewą. Co roku w listopadzie, między krową a kopami siana. Nikt mu nie kazał.',
     choices: [
       { text: '[Połóż dłoń na kamieniu.]', nextNodeId: 'monolith_kamien' },
     ],
@@ -1830,7 +1916,7 @@ export const MONOLITH_DIALOGUE: Record<string, DialogueNode> = {
   monolith_tomasz: {
     id: 'monolith_tomasz',
     speaker: 'Zofia',
-    text: 'Tomasz. Lewą ręką, żeby nikt nie poznał. Co roku w listopadzie, między krową a kopami siana. Nigdy nie był dobry w pisaniu. W upieraniu się był najlepszy we wsi.',
+    text: 'Nie żyje. A ten z sieni i tak co listopad brał pióro, lewą ręką, bo odbicie zawsze pisze lewą, i wpisywał mnie między krowę a kopy siana. Tego mu w bunkrze nie nagrali. Upierać się nauczył się sam. Mój Tomasz też był w tym najlepszy we wsi.',
     choices: [
       { text: '[Połóż dłoń na kamieniu.]', nextNodeId: 'monolith_kamien' },
     ],
@@ -1848,7 +1934,66 @@ export const MONOLITH_DIALOGUE: Record<string, DialogueNode> = {
     speaker: 'Zofia',
     text: '…To prawda. Wstydzili się. Umawialiśmy się szeptem. Czytaj więc, synku. Wszystkich. I nie śpiesz się przy tych, których nie znasz, bo ich nikt od dawna nie wołał.',
     choices: [
-      { text: '[Czytaj imiona.]', nextNodeId: 'monolith_imiona' },
+      { text: '[Czytaj imiona. Wszystkie.]', nextNodeId: 'monolith_imiona' },
+      { text: '[Zawahaj się.]', nextNodeId: 'monolith_waham' },
+    ],
+  },
+  monolith_waham: {
+    id: 'monolith_waham',
+    speaker: 'Narrator',
+    text: 'Masz po kieszeniach pół doliny: metrykę, akta, bilet z peronu, własne imię. Każdą z tych rzeczy można położyć na kamieniu i każda coś kosztuje. Zofia nie pogania. Dmucha na herbatę.',
+    choices: [
+      { text: '[Wróć do listy. Czytaj wszystkie imiona.]', nextNodeId: 'monolith_imiona' },
+      { text: 'A gdybym przeczytał tylko twoje?', nextNodeId: 'monolith_tylko' },
+      { text: '[Połóż na kamieniu własne imię.] Weź moje zamiast jej.', nextNodeId: 'monolith_zamiana', requiresTestimony: 'test_15' },
+      { text: '[Połóż dziennik zapory.] Najpierw przeczytam rozkaz z 02:14.', nextNodeId: 'monolith_rozkaz', requiresTestimony: 'test_17' },
+      { text: '[Połóż bilet z peronu.] Czterdziestka siódemka wciąż czeka.', nextNodeId: 'monolith_pociag', requiresTestimony: 'test_11' },
+      { text: '[Cofnij rękę.]', nextNodeId: 'monolith_cofnij' },
+    ],
+  },
+  monolith_tylko: {
+    id: 'monolith_tylko',
+    speaker: 'Zofia',
+    text: 'Tylko mnie? …Byłoby mi ciepło, nie powiem. Ale ja z nimi stałam w tej zakrystii, synku. Nowakowa trzymała mi szal. Jak wyjdę sama, to oni zostaną na dnie i będą wiedzieli, że ktoś wybierał.',
+    choices: [
+      { text: 'Wiem. I tak wybieram ciebie.', nextNodeId: null, triggersEnding: 'uwolnienie_matki' },
+      { text: '[Wróć do listy. Czytaj wszystkie imiona.]', nextNodeId: 'monolith_imiona' },
+    ],
+  },
+  monolith_zamiana: {
+    id: 'monolith_zamiana',
+    speaker: 'Zofia',
+    text: 'Nie po to cię kładłam do kosza. …Wiesz, co rzeka robi z imieniem? To nie boli. Po prostu ktoś pyta, kto idzie, a ty otwierasz usta i jest w nich tylko woda. Ja umiem tak żyć, mam wprawę. Ty nie masz.',
+    choices: [
+      { text: 'Nauczę się. Usiądź przy stole, mamo.', nextNodeId: null, triggersEnding: 'zamiana_imion' },
+      { text: '[Schowaj swoje imię. Czytaj wszystkie.]', nextNodeId: 'monolith_imiona' },
+    ],
+  },
+  monolith_rozkaz: {
+    id: 'monolith_rozkaz',
+    speaker: 'Zofia',
+    text: 'Czterdzieści lat myślałam, że to rzeka jest chciwa. A to był ktoś z zegarkiem. …Czytaj, jeśli chcesz, głośno, żeby usłyszeli w bunkrze. Tylko zrozum: jak powiesz, że umowy z rzeką nigdy nie było, to nie ma też komu nas oddać. Nie wrócimy. Będziemy policzeni i tyle.',
+    choices: [
+      { text: 'Wolę was policzonych niż wymyślonych.', nextNodeId: null, triggersEnding: 'prawda_obiektu_04' },
+      { text: '[Odłóż rozkaz. Najpierw imiona.]', nextNodeId: 'monolith_imiona' },
+    ],
+  },
+  monolith_pociag: {
+    id: 'monolith_pociag',
+    speaker: 'Zofia',
+    text: 'Bolesław wreszcie go wpuścił? Zawsze chciałam zobaczyć, dokąd on jedzie. …Tylko to jest pociąg w jedną stronę, synku. Nikogo nie oddaje. Zabiera wszystkich, którzy mają bilet. A ty masz.',
+    choices: [
+      { text: 'Więc pojedźmy razem.', nextNodeId: null, triggersEnding: 'pociag_widmo' },
+      { text: 'Niech się raczej zatrzyma i niech wysiądą. Czytam.', nextNodeId: 'monolith_imiona' },
+    ],
+  },
+  monolith_cofnij: {
+    id: 'monolith_cofnij',
+    speaker: 'Narrator',
+    text: 'Odrywasz dłoń. Na kamieniu zostaje po niej ślad, jaśniejszy niż reszta, i od razu zaczyna się rozpływać. Zofia nic nie mówi. Poprawia Ci kołnierz, jakbyś wychodził do szkoły.',
+    choices: [
+      { text: '[Odejdź od kamienia.]', nextNodeId: null, triggersEnding: 'wieczna_cisza' },
+      { text: '[Połóż dłoń z powrotem.]', nextNodeId: 'monolith_glos' },
     ],
   },
   monolith_imiona: {
@@ -1862,7 +2007,7 @@ export const MONOLITH_DIALOGUE: Record<string, DialogueNode> = {
   monolith_zofia: {
     id: 'monolith_zofia',
     speaker: 'Zofia',
-    text: 'Jestem. …Boże, jak to dobrze powiedzieć. Jestem. Słuchaj, w sieni na haku wisi twój sweter. Za mały, ale nie wyrzucaj. I powiedz Tomaszowi, że może już pisać prawą.',
+    text: 'Jestem. …Boże, jak to dobrze powiedzieć. Jestem. Słuchaj, w sieni na haku wisi twój sweter. Za mały, ale nie wyrzucaj. I powiedz temu w sieni, że może już spać. Tomasz by się nie obraził.',
     choices: [
       { text: 'Zostań jeszcze chwilę.', nextNodeId: 'monolith_chwila' },
     ],
@@ -2277,11 +2422,13 @@ export const ENDINGS: Record<EndingId, EndingDef> = {
   uwolnienie_matki: {
     id: 'uwolnienie_matki',
     title: 'Uwolnienie matki',
-    subtitle: 'Imię wraca, wiadro milknie',
+    subtitle: 'Jedno imię wraca, reszta czeka',
     epilogue: [
-      'Mówisz „Zofia” do kamienia i pierwszy raz od lat słyszysz odpowiedź własnym głosem, nie echem. Woda cofa się o krok, jakby ktoś zamknął za nią drzwi.',
-      'W sieni kubek jest ciepły. Wiadro stoi puste pod ławką. Tomasz nie wstaje po trzeciej, tylko patrzy na podłogę i widzi własne ślady, nie cudze.',
-      'Wieś zostaje zalana, ale nikt nie musi już płacić imieniem za dach nad głową. W kronice piąty wers jest pełny. Marek czyta go na głos, równo, w kratkę.',
+      'Mówisz „Zofia Wójcik” i odkładasz listę. Kamień oddaje jedno imię, tak jak kasa oddaje resztę: dokładnie i bez uśmiechu. Woda cofa się o krok i staje.',
+      'W sieni pali się światło. Matka zdejmuje mokry płaszcz, wiesza go na haku obok Twojego swetra i pyta, czy jadłeś. Wiadro odwraca dnem do góry i stawia na nim doniczkę.',
+      'O trzeciej nad ranem budzi Cię stukanie. To nie ona. Ona siedzi przy oknie i też słucha. Czterdzieści sześć innych wiader w czterdziestu sześciu innych sieniach.',
+      'Marek czyta piąty wers na głos, równo, w kratkę. Szósty zaczyna się rozmazywać jeszcze przed świętami. Nikt o nic nie pyta. Nowakowa oddaje szal, wyprany i złożony, i mówi tylko: „Dobrze, że chociaż jedna”.',
+      'Herbata jest bez cukru, taka jak trzeba. Pijesz ją przy tym samym stole jeszcze wiele lat i ani razu nie udaje Ci się usiąść tyłem do okna.',
     ],
     quote: '„Herbata bez cukru. Para na szybie. Imię wraca na język.”',
   },
@@ -2290,9 +2437,11 @@ export const ENDINGS: Record<EndingId, EndingDef> = {
     title: 'Zamiana imion',
     subtitle: 'Ty zostajesz przy kamieniu, matka przy stole',
     epilogue: [
-      'Oddajesz rzece swoje imię i czujesz, jak woda odsuwa język od ust. Matka wstaje z dna z kubkiem w dłoni, zaskoczona jak dziecko po dzwonku.',
-      'W domu Wójcików ktoś znów siada przy oknie i wystukuje rytm paznokciem. Tomasz woła ją po imieniu. Odpowiada. Ciebie nie woła nikt — tylko stacja i drezyna.',
-      'Stary Przypław żyje dalej, ty chodzisz po grobli bez imienia, które słyszy rzeka. Józef nazywa cię tylko nazwiskiem. Wystarcza, żeby wsiąść do łodzi.',
+      'Oddajesz imię i przez chwilę nic się nie dzieje. Potem próbujesz się przedstawić i zamiast słowa wychodzi para. Rzeka chowa kwit do kieszeni. Rachunek się zgadza, pierwszy raz od czterdziestego siódmego.',
+      'W domu Wójcików ktoś znów siada przy oknie i wystukuje paznokciem rytm ściennego zegara. Zofia gotuje na dwoje. Nie pamięta dlaczego, więc drugą porcję stawia na parapecie, dla kota, którego nie ma.',
+      'Józef jako jedyny wie, jak Cię wołać, bo nazwisk rzeka nie czyta. „Wójcik wsiada” – mówi co rano, wozi Cię na drugi brzeg i z powrotem i nigdy nie bierze za to pieniędzy.',
+      'W Instytucie Twoja delegacja leży w teczce „zwroty”. W spisie mieszkańców na rok 1988, w rubryce „syn”, jest kreska. Obok ktoś postawił ołówkiem znak zapytania. Pismo kobiece, równe.',
+      'Czasem o trzeciej nad ranem stajesz pod jej oknem z pustym wiadrem. Zofia podnosi głowę znad kubka i patrzy w ciemność tak długo, jakby miała coś na końcu języka.',
     ],
     quote: '„Weź moje imię. Ja poczekam przy kamieniu.”',
   },
@@ -2303,20 +2452,29 @@ export const ENDINGS: Record<EndingId, EndingDef> = {
     epilogue: [
       'Kamień pękł wzdłuż piątego wersu, bez huku, jak bochenek. Woda cofnęła się do koryta przez jedną noc. Rano ludzie wyszli na progi w kaloszach i nie wiedzieli, co z nimi zrobić.',
       'Z pociągu wysiadło czterdzieści siedem osób. Bolesław odgwizdał przyjazd, wpisał opóźnienie: czterdzieści lat i osiem minut, po czym usiadł na ławce i długo wycierał okulary. Peronu nikt nie sprzątał z soli aż do niedzieli.',
-      'W Obiekcie 04 zgasły lampy nad makietą. Drugi Tomasz odłożył widelec, podziękował i już go nie było. Ten pierwszy przyszedł na groblę o trzeciej w nocy, z przyzwyczajenia. Wiadro stało puste. Stał nad nim chwilę, a potem poszedł spać.',
-      'Halina kazała dzieciom napisać wypracowanie „Co będzie jutro”. Pierwszy raz nikt nie wiedział. Marek otworzył nową księgę i zapisał pierwszy wers prawą ręką Tomasza, bo Tomasz się uparł: „Zofia Wójcik, żona, matka. Była”.',
+      'W Obiekcie 04 zgasły lampy nad makietą. Echo w sieni wstało o trzeciej, z przyzwyczajenia. Wiadro stało puste. Postało nad nim chwilę, wytarło ręce i powiedziało „dobranoc” głosem, którego nikt go nie uczył. Rano na ławce leżał tylko ręcznik. Suchy.',
+      'Halina kazała dzieciom napisać wypracowanie „Co będzie jutro”. Pierwszy raz nikt nie wiedział. Marek otworzył nową księgę i zapisał: „Zofia Wójcik, żona, matka. Była”. Drugi wers zostawił Tobie. „Tomasz Wójcik, brat. Też był”. Pisałeś lewą ręką, żeby pismo się zgadzało.',
       'Sweter jest na Ciebie za mały o jakieś trzydzieści pięć lat. Wisi teraz na oparciu krzesła. Rubrykę „syn” w spisie mieszkańców wypełniłeś sam, a w miejscu na uwagi napisałeś: obecny.',
+    ],
+    epilogueVariants: [
+      {
+        index: 2,
+        flag: 'bond_done_bond_tomasz_3',
+        text: 'W Obiekcie 04 zgasły lampy nad makietą. W domu Wójcików drzwi na podwórze stoją otwarte na oścież i naleciało zimna, tak jak zapowiedział. Na ławce leży kalendarz z kiosku „Ruchu”. Kartka z czternastym listopada wreszcie dała się zerwać. Pod spodem jest zwykły czwartek.',
+      },
     ],
     quote: '„Podpis bez głosu nie obowiązuje.”',
   },
   wieczna_cisza: {
     id: 'wieczna_cisza',
     title: 'Wieczna cisza',
-    subtitle: 'Dno suche, nikt nie woła',
+    subtitle: 'Omyłka pisarska',
     epilogue: [
-      'Cofasz rękę od kamienia. Woda zatrzymuje się na poziomie spodni i nie opadnie już ani o centymetr, bo nikt jej o to nie poprosił.',
-      'Stary Przypław zostaje taki, jaki był: domy w sieni z solą, szkoła, która pisze przyszłość, i dno rzeki czekające na decyzję, która nie zapadła.',
-      'W nocy wiadro nie stuka. Ciszej jest niż kiedykolwiek. Za głośno, żeby nazwać to spokojem.',
+      'Woda wróciła do koryta tej samej nocy, bez pośpiechu, jak ktoś, kto wyszedł tylko na korytarz. Stanęła w połowie progów i dalej nie idzie. Czeka. Umie.',
+      'Raport dla Instytutu napisałeś w jeden wieczór: „Rozbieżność w spisie wyjaśniona. Omyłka pisarska”. Przyjęto go bez uwag. Dostałeś premię i dwa dni urlopu.',
+      'Halina wciąż uczy dzieci przyszłości, a one wciąż palą zeszyty w piecu. Bolesław trzyma dłoń na zwrotnicy. Władysław wpisuje do raportu stan osobowy: zgodny.',
+      'W listopadzie 1988 roku na Twoje biurko trafia nowy spis. Zofia Wójcik, między krową a kopami siana. Lewą ręką, równo, z uporem. Przykładasz gumkę do papieru i trzymasz ją tak aż do końca dnia pracy.',
+      'W nocy wiadro nie stuka. Jest ciszej niż kiedykolwiek. Za cicho, żeby nazwać to spokojem.',
     ],
     quote: '„Dużo ciszy. Za dużo, żeby oddychać.”',
   },
@@ -2325,61 +2483,37 @@ export const ENDINGS: Record<EndingId, EndingDef> = {
     title: 'Odjazd Pociągu nr 47',
     subtitle: 'Ostatni skład z Przypławia-Północ',
     epilogue: [
-      'W tunelu kolejowym zapalają się żółte reflektory, choć sieć trakcyjna wisi zerwana od dekad. Drzwi wagonu pocztowego odsuwają się cicho, bez chrzęstu soli.',
-      'Matka siada przy oknie z ciepłym kubkiem w dłoni. Obok niej na ławkach mieszczą się wszystkie nazwiska wykreślone z ewidencji w 1947 roku.',
-      'Bolesław podaje zieloną lampę, semafor opada. Wyjeżdżacie poza dolinę w wieczny listopad — tam, gdzie rozlewisko nie sięga ani jednego imienia.',
+      'Skład wjeżdża na suchy peron o trzeciej osiem. Drzwi wagonu odsuwają się cicho, bez chrzęstu soli. Konduktor dziurkuje Twój bilet i mówi: „Nareszcie komplet”.',
+      'Matka siada przy oknie z kubkiem w dłoni. Obok niej mieszczą się wszystkie nazwiska wykreślone z ewidencji w czterdziestym siódmym, z tobołkami, z kotem w koszyku, z pierzyną, której wtedy nie pozwolono zabrać. Ktoś częstuje śliwkami.',
+      'W ostatnim przedziale jest człowiek w swetrze założonym na lewą stronę. Przesuwa się, żeby zrobić Ci miejsce, i mówi Twoje imię, zwyczajnie, jakby nie minęło osiem lat. Tym razem to nie nagranie.',
+      'Bolesław podnosi zieloną lampę, semafor opada. W rozkładzie wpisuje: odjazd planowy. Potem stoi na peronie sam i patrzy, aż dwa czerwone światła zrobią się jednym.',
+      'Rano dolina jest sucha i nikt nie pamięta, po co postawiono tu tyle domów. Józef znajduje na grobli delegację z Instytutu Hydrologii. Wszystko da się przeczytać, tylko rubryka „data powrotu” jest pusta.',
     ],
     quote: '„Odjazd o trzeciej osiem. Peron pozostaje pusty.”',
   },
   prawda_obiektu_04: {
     id: 'prawda_obiektu_04',
-    title: 'Prawda Obiektu 04: Przebudzenie',
-    subtitle: 'Oryginał, echo i dziecko bez urny',
+    title: 'Prawda Obiektu 04',
+    subtitle: 'Rzeka nigdy nie umiała pisać',
     epilogue: [
-      'Dotykasz kamienia zeznaniem z Obiektu 04 i z Krypty w dłoni. Archiwum składa się z kryptą: makieta przestaje być wsią, echo Tomasza milknie w sieni, a pusty kubek matki stygnie po raz ostatni.',
-      'Krypta oddaje jedno imię — nie Zofii, twoje. Rzeka wypuściła je w 1947 roku i od tamtej pory nosiłeś je bez urny, bez kartki, bez pieczątki. Kamień przyjmuje je jak własny podpis.',
-      'Woda cofa się z Lustrzanego Miasta i z kopii naraz. Dwie doliny łączy jedna droga przez zawalony most „Krakus”. Przebudzenie nie jest ucieczką z paktu. Jest odzyskaniem adresu, który pakt ukradł.',
+      'Czytasz tak, jak się czyta protokół: godzina, numer zasuwy, nazwisko tego, kto przyjął rozkaz. Przy słowach „syreny nie włączać” kamień robi się zimny i zwyczajny. Rzeka nie ma nic do dodania.',
+      'Po tygodniu przyjeżdżają ludzie z województwa, w za cienkich butach. Mierzą, fotografują, pieczętują bunkier. Doktor Krystyna oddaje im klucze do szaf od pierwszej do czwartej i pyta o piątą. Piąta jest. Za czwartą. W środku leży lista miejscowości z datami zalania. Połowa dat jeszcze nie nadeszła.',
+      'W Lustrzanym Mieście staje tablica. Czterdzieści siedem nazwisk, a niżej jedno dopisane: Tomasz Wójcik, 1979. Na uroczystości orkiestra gra za szybko, bo pada. Inżynier Henryk stoi z tyłu i liczy coś w zeszycie, aż ktoś delikatnie zabiera mu ołówek.',
+      'Echo w sieni milknie w połowie zdania. Kubek z niebieskim paskiem pęka sam, w suchej szafce. Nikt już nie przychodzi po trzeciej, bo nie ma umowy, na mocy której mógłby.',
+      'Wiesz wszystko: kto, kiedy, którym telefonem. W dowodzie każesz poprawić miejsce urodzenia. Urzędniczka pyta, który to właściwie Przypław, bo na mapie są teraz dwa. „Ten pod wodą” – mówisz i podajesz jej pióro, żeby nie musiała szukać.',
+    ],
+    epilogueVariants: [
+      {
+        index: 2,
+        flag: 'henryk_syrena',
+        text: 'W Lustrzanym Mieście staje tablica. Czterdzieści siedem nazwisk, a niżej jedno dopisane: Tomasz Wójcik, 1979. Zamiast orkiestry gra syrena z zapory, przez pełną minutę. Obsługuje ją inżynier Henryk, w białych mankietach. Kiedy milknie, słychać, jak ktoś w tłumie gryzie jabłko. Henryk się uśmiecha.',
+      },
     ],
     quote: '„Nie jesteś synem paktu. Jesteś dzieckiem, które rzeka wypuściła.”',
   },
 };
 
-export const WAGON_ENDING_START_NODE = 'wagon_ending_start';
-
-export const WAGON_ENDING_DIALOGUE: Record<string, DialogueNode> = {
-  wagon_ending_start: {
-    id: 'wagon_ending_start',
-    speaker: 'Konduktor Pociągu nr 47',
-    text: 'Bilet z 1947 roku zachował stempel. W wagonie pocztowym jest miejsce dla Zofii i dla wszystkich, których nie ma w księdze.',
-    choices: [
-      {
-        text: 'Potrzymajcie dla nich miejsca. Przeczytam ich imiona przy kamieniu.',
-        nextNodeId: null,
-      },
-      {
-        text: 'Jeszcze nie teraz. Zostaję w Przypławiu.',
-        nextNodeId: null,
-      },
-    ],
-  },
-};
-
-/* ------------------------------------------------------------------ */
-/* Intro i podpowiedź celu                                             */
-/* ------------------------------------------------------------------ */
-
-export const INTRO_TEXT: {
-  title: string;
-  subtitle: string;
-  premise: string;
-} = {
-  title: 'Sól Zapomnienia',
-  subtitle: 'Kronika Zalanych',
-  premise:
-    '1987 rok. Wracasz do Starego Przypławia sprawdzić spis mieszkańców, bo nazwisko twojej matki — od lat martwej — wciąż wraca co roku. Odpowiedź z 1947 roku znają: dom matki, zakrystia, Kino „Bałtyk” w Nowym Brzegu, ZK „Solnik”, zatopiona stacja z wagonem szkolnym, solne wyrobiska, Cmentarzysko Barek i Latarnia Rzeczna. Słuchaj sonaru, wchodź do wnętrz 3D, zbieraj artefakty i składaj Kodeks Zalanych. Śluzy otwierają się przy 2, 5 i 7 zeznaniach. Woda opada tylko wtedy, gdy pamiętasz.',
-};
-
 export const NG_PLUS_BANNER = {
   title: 'Archiwum 1988 — Kolejna Pętla',
-  text: 'Józef patrzy na Ciebie dłużej niż zwykle. „Kowalski już tu był. Łódź pamięta ten sam ciężar.”',
+  text: 'Józef patrzy na Ciebie dłużej niż zwykle. „Wójcik już tu był. Łódź pamięta ten sam ciężar.”',
 } as const;

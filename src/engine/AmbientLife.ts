@@ -30,6 +30,7 @@
  */
 
 import * as THREE from 'three';
+import { parkOnSlope } from './uplands';
 import { AMBIENT_BARKS, GUIDE_NPCS, type AmbientRole, type GuideNpcDef } from '../data/ambientDialogues';
 import { WATER_HEIGHTS } from '../types/game';
 import { getTerrainHeight, TERRAIN_CORRIDORS } from './Terrain';
@@ -1310,9 +1311,8 @@ export class AmbientLifeSystem {
   private addParked(built: BuiltVehicle, x: number, z: number, yaw: number): void {
     const root = built.root;
     const fp = footprint(root);
-    root.position.set(x, getTerrainHeight(x, z) + 0.02, z);
-    root.rotation.order = 'YXZ';
-    root.rotation.y = yaw;
+    root.position.set(x, 0, z);
+    parkOnSlope(root, getTerrainHeight, x, z, yaw, fp.hz * 0.62, fp.hx * 0.8);
     root.updateMatrix();
     root.traverse((o) => {
       o.matrixAutoUpdate = false;
@@ -1375,6 +1375,8 @@ export class AmbientLifeSystem {
     const unitScale = new THREE.Vector3(1, 1, 1);
     const bollardMatrices: THREE.Matrix4[] = [];
     const markMatrices: THREE.Matrix4[] = [];
+    // rynek Nowego Brzegu: szosa przechodzi przez bruk, ale nikt nie maluje linii między straganami
+    const onMarket = (x: number, z: number): boolean => Math.hypot(x - 250, z + 254) < 19;
 
     for (const c of TERRAIN_CORRIDORS) {
       if (c.kind !== 'road') continue;
@@ -1408,7 +1410,7 @@ export class AmbientLifeSystem {
         const z2 = out.z;
         const y2 = getTerrainHeight(x2, z2);
         const len = Math.hypot(x2 - x1, z2 - z1);
-        if (len < 0.6) continue;
+        if (len < 0.6 || onMarket(x1, z1) || onMarket(x2, z2)) continue;
         euler.set(-Math.atan2(y2 - y1, len), Math.atan2(x2 - x1, z2 - z1), 0, 'YXZ');
         quat.setFromEuler(euler);
         tmpMat.compose(new THREE.Vector3((x1 + x2) / 2, (y1 + y2) / 2 + 0.075, (z1 + z2) / 2), quat, new THREE.Vector3(0.16, 0.035, len));
@@ -1428,7 +1430,7 @@ export class AmbientLifeSystem {
           const dx = bx - ax;
           const dz = bz - az;
           const len = Math.hypot(dx, dz);
-          if (len < 0.4) continue;
+          if (len < 0.4 || onMarket(ax, az) || onMarket(bx, bz)) continue;
           const ya = getTerrainHeight(ax, az);
           const yb = getTerrainHeight(bx, bz);
           euler.set(-Math.atan2(yb - ya, len), Math.atan2(dx, dz), 0, 'YXZ');
@@ -2194,8 +2196,8 @@ export class AmbientLifeSystem {
         v.root.rotation.z = Math.sin(elapsed * 0.95 + bob) * 0.045;
         v.root.rotation.x = Math.sin(elapsed * 0.7 + bob * 1.7) * 0.025;
       } else {
-        const ground = getTerrainHeight(v.x, v.z);
-        v.root.position.set(v.x, ground + 0.02, v.z);
+        v.root.position.set(v.x, 0, v.z);
+        parkOnSlope(v.root, getTerrainHeight, v.x, v.z, v.heading, v.hz * 0.62, v.hx * 0.8);
         if (!v.isFar) {
           const spin = (v.curSpeed * dt) / Math.max(0.1, v.wheelRadius);
           for (let k = 0; k < v.wheels.length; k++) v.wheels[k].rotation.x += spin * ((v.wheels[k].userData.spin as number | undefined) ?? 1);
