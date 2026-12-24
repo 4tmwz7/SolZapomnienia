@@ -57,7 +57,7 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 
 ## Pomysły na dalszą pracę
 
-- w 4 km jazdy przez miasto trafiła się jedna pauza ok. 200 ms na sprzątanie pamięci (pomiar z włączonym profilerem); warto szukać, co tworzy najwięcej krótkotrwałych obiektów,
+- w 4 km jazdy przez miasto trafiła się jedna pauza ok. 200 ms na sprzątanie pamięci (pomiar z włączonym profilerem); najwięcej śmieci robi teraz składanie domów stolicy (`Mesher` w CityArchitecture, tablice `push`),
 - pierwsza chwila po teleportacji potrafi przyciąć na 100–300 ms (wczytywanie kafli),
 - wsie poza miastem stoją wzdłuż prostych dróg,
 - niektóre aleje są nocą za ciemne.

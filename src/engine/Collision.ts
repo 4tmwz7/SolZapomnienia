@@ -243,6 +243,7 @@ export class CollisionWorld {
     }
     for (let k = 0; k < this.live.length; k++) {
       const c = this.live[k];
+      if (x + rr <= c.minX || x - rr >= c.maxX || z + rr <= c.minZ || z - rr >= c.maxZ) continue;
       if (pushFromBox(x, z, rr, (c.minX + c.maxX) / 2, (c.minZ + c.maxZ) / 2, c.ux ?? 1, c.uz ?? 0, c.hx ?? (c.maxX - c.minX) / 2, c.hz ?? (c.maxZ - c.minZ) / 2, this.tmp)) return true;
     }
     return false;
