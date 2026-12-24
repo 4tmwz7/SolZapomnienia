@@ -124,6 +124,7 @@ import {
 } from '../data/narrative';
 import type { Objective } from '../data/objectives';
 import { STORY_TITLES, isStoryFinished, resolveStoryEnding, type StoryEnding } from '../data/storyEndings';
+import { storyRecap } from '../data/recap';
 import { drawProvince } from './ProvinceMap';
 import { navRoute } from '../engine/NavRoute';
 import { SEA_MAP } from '../engine/SeaBuilder';
@@ -5229,6 +5230,15 @@ export class HudController {
           .join('')}</ul>
         <p class="page-footnote">Przejście przenosi na miejsce tej historii. Ekwipunek, auta, pieniądze i postępy zostają.</p>`;
 
+    const recap = storyRecap(activeStory, s, isStoryFinished(activeStory, s));
+    const recapHtml = this.store.exploration
+      ? ''
+      : `<h4 class="section-label">Notatnik śledztwa</h4>
+        <div class="recap">
+          ${recap.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join('')}
+          <p class="recap__open">${escapeHtml(recap.closing)}</p>
+        </div>`;
+
     const unlockedAch = s.progression.unlockedAchievements ?? [];
     const achCount = ACHIEVEMENTS.filter((a) => unlockedAch.includes(a.id)).length;
     const achievementsHtml =
@@ -5252,6 +5262,7 @@ export class HudController {
     const left = `
       <section class="journal__page journal__page--left">
         ${this.pageHead('Kronika ekspedycji', 'Pomiary terenowe')}
+        ${recapHtml}
         ${storiesHtml}
         <div class="stats">${statsHtml}</div>
         <div class="time-card">

@@ -33,6 +33,15 @@ Zanim coś zbudujesz od nowa, sprawdź te moduły; dają od razu fakturę, koliz
 - `nearestStreet` przy remisie na skrzyżowaniu może wskazać dowolny z dwóch odcinków.
 - Pomiar klatek ze sztucznym zegarem: zegar musi iść także w trakcie klatki, inaczej budżety na `performance.now()` nie działają i wychodzą fałszywe skoki.
 - Kamera z pochyleniem dokładnie 0 gubi grunt w programowym rasteryzatorze testów. To błąd testu, nie gry.
+- **Wysokość gruntu = widoczna siatka.** `getTerrainHeight` w każdej strefie (dolina, województwo, Góra Solna, autostrada) ma zwracać dokładnie trójkąty siatki, a nie wzór, z którego powstała. Inaczej postacie, trawa i auta wiszą albo toną.
+- **`InteriorBuilder.cyl`** ustawia bryłę według dolnej krawędzi, także po obrocie. Walec leżący dostaje `y - h / 2`.
+- **`WorldLifeSites.buildCell`:** odrzucony stragan albo ławka zabiera ze sobą szyld, sprzedawcę i siedzących.
+- **Opaska łuku** (`archBand`) musi być kilka centymetrów węższa niż otwór w murze (`ogive`), bo wspólna płaszczyzna migocze.
+- **Mgła góry** (`thinFog`) jest osłabiona dopiero od pewnej wysokości; u podnóża musi być taka jak na polach obok.
+
+### Fabuła
+- **Sceny filmowe:** teksty w `CutscenePlayer.ts`, trasa kamery i pora w `Engine.ts` (`CINEMATIC_PATHS`, `startCinematicCutscene`), wyzwalacze w `main.ts` (subskrypcja zeznań, `openStory`). Scena czeka na czarnym ekranie, aż okolica się zbuduje. Widoczność z wysokości liczy `applyAltitudeView` z miejsca kamery.
+- **Notatnik śledztwa:** `src/data/recap.ts`. Nowe zeznanie wymaga jednego zdania i jednego pytania; zdanie może zależeć od flagi wyboru.
 
 ## Wydajność
 

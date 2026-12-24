@@ -1661,3 +1661,25 @@ body.scope-off .scope > :not(.scope__toggle) {
 body.scope-off .scope__toggle-off {
   display: inline;
 }
+
+/* Notatnik śledztwa: streszczenie historii w głosie hydrologa */
+.recap {
+  max-width: var(--measure);
+  margin: 0 0 18px;
+}
+
+.recap p {
+  margin: 0 0 10px;
+  font-family: var(--body);
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.recap .recap__open {
+  margin: 14px 0 0;
+  padding-top: 10px;
+  border-top: 1px dotted rgba(43, 38, 32, 0.35);
+  font-style: italic;
+  color: var(--ink-soft);
+}

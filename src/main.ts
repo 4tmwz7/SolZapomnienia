@@ -1,4 +1,6 @@
 import { WILD_CACHES } from './data/wildlands';
+import { storyRecap } from './data/recap';
+import { STORY_TITLES, isStoryFinished } from './data/storyEndings';
 import { MASSIF_CACHES } from './data/massif';
 import './styles/main.css';
 import './styles/humanCraftOverhaul.css';
@@ -1394,6 +1396,17 @@ function bootstrap(): void {
         guide?.reset();
         tutorial?.resume();
         updateEngineInputGate();
+        // powrót po przerwie: na czym stanęło śledztwo
+        if (save.solvedTestimonies.length > 0) {
+          const story = save.activeStoryline ?? 'main';
+          hud?.showToast({
+            kicker: 'Notatnik śledztwa · całość w Kronice [J]',
+            title: STORY_TITLES[story],
+            text: storyRecap(story, save, isStoryFinished(story, save)).closing,
+            variant: 'testimony',
+            duration: 9000,
+          });
+        }
       },
       onOpenHelp: () => help.open(),
       onReturnToMenu: () => {

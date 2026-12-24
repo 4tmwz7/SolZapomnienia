@@ -51,7 +51,7 @@ function* render(l: Layer, tx: number, tz: number): Generator<void, Tile> {
       if (h < lo) lo = h;
       if (h > hi) hi = h;
     }
-    if (j % 3 === 2) yield;
+    yield;
   }
 
   const make = (size: number): [HTMLCanvasElement, CanvasRenderingContext2D, ImageData] => {
@@ -84,7 +84,7 @@ function* render(l: Layer, tx: number, tz: number): Generator<void, Tile> {
       cimg.data[q + 2] = c[2];
       cimg.data[q + 3] = 255;
     }
-    if (j % 6 === 5) yield;
+    yield; // wiersz działek pól kosztuje kilka milisekund
   }
   cctx.putImageData(cimg, 0, 0);
 

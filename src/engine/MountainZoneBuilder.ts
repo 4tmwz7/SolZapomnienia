@@ -419,18 +419,28 @@ function fineChunks(): Set<number> {
   return fine;
 }
 
-const NO_CROSSINGS: Crossing[] = [];
+let crossingList: Crossing[] | null = null;
+/** Mostki (liczone raz, przy pierwszym pytaniu o wysokość). */
+const crossingsOf = (): Crossing[] => (crossingList ??= findCrossings());
 const chunkNodes: Array<Float32Array | undefined> = [];
-/** Widoczny grunt: dokładnie trójkąty siatki gór; tylko pas drogi idzie po gładkiej niwelecie swojej wstęgi. */
+/** Szerokość przejścia z wstęgi drogi (leży wyżej) na siatkę gruntu obok niej. */
+const ROAD_EDGE = 1;
+/** Widoczny grunt: dokładnie trójkąty siatki gór; tylko jezdnia idzie po gładkiej niwelecie swojej wstęgi. */
 function surfaceHeight(x: number, z: number): number {
-  if (queryRoad(x, z) && road.d < ROAD_HALF + 5.5) return groundHeight(x, z);
+  const off = queryRoad(x, z) ? road.d - ROAD_HALF - 0.2 : Infinity;
+  if (off >= ROAD_EDGE) return gridHeight(x, z);
+  const lane = groundHeight(x, z);
+  return off <= 0 ? lane : lane + (gridHeight(x, z) - lane) * (off / ROAD_EDGE);
+}
+
+function gridHeight(x: number, z: number): number {
   const u = (x - EXT.minX) / CHUNK_W, v = (z - EXT.minZ) / CHUNK_D;
   const ci = clamp(Math.floor(u), 0, CHUNKS_X - 1), cj = clamp(Math.floor(v), 0, CHUNKS_Z - 1), key = ci + cj * CHUNKS_X;
   const n = fineChunks().has(key) ? FINE : COARSE, row = n + 1;
   const nodes = (chunkNodes[key] ??= new Float32Array(row * row).fill(NaN));
   const node = (a: number, b: number): number => {
     const h = nodes[b * row + a];
-    return Number.isNaN(h) ? (nodes[b * row + a] = meshHeight(EXT.minX + (ci + a / n) * CHUNK_W, EXT.minZ + (cj + b / n) * CHUNK_D, NO_CROSSINGS)) : h;
+    return Number.isNaN(h) ? (nodes[b * row + a] = meshHeight(EXT.minX + (ci + a / n) * CHUNK_W, EXT.minZ + (cj + b / n) * CHUNK_D, crossingsOf())) : h;
   };
   const pu = (u - ci) * n, pv = (v - cj) * n;
   const a = clamp(Math.floor(pu), 0, n - 1), b = clamp(Math.floor(pv), 0, n - 1);
@@ -879,12 +889,12 @@ function buildRoad(c: Ctx, crossings: Crossing[]): void {
     const z = p.z + nz * 4.2;
     queryRoad(x, z);
     if (road.d < 3.9 || onBridge(p.x, p.z)) continue;
-    posts.push(matrixAt(x, groundHeight(x, z) + 0.35, z));
+    posts.push(matrixAt(x, surfaceHeight(x, z) + 0.35, z));
     if (p.s >= nextCairn) {
       nextCairn += 250;
       const cx = p.x - nx * 5;
       const cz = p.z - nz * 5;
-      const cy = groundHeight(cx, cz);
+      const cy = surfaceHeight(cx, cz);
       c.batch.add(c.mats.stone, new THREE.DodecahedronGeometry(0.55, 0), cx, cy + 0.3, cz);
       c.batch.add(c.mats.stone, new THREE.DodecahedronGeometry(0.34, 0), cx, cy + 0.95, cz);
       c.batch.box(c.mats.cloth, cx, cy + 1.34, cz, 0.3, 0.14, 0.08, Math.atan2(nx, nz));
@@ -1477,7 +1487,7 @@ export function buildMountainZone(collision: CollisionWorld): { group: THREE.Gro
   const group = new THREE.Group();
   group.name = 'mountain-zone';
   const c: Ctx = { group, batch: new Batch(), mats: makeMaterials(), collision };
-  const crossings = findCrossings();
+  const crossings = crossingsOf();
 
   buildTerrain(c, crossings);
   buildRoad(c, crossings);
