@@ -23,7 +23,7 @@ import { mottleGround } from './weathering';
 import { MASSIF_LAKES, MASSIF_RECT, type MassifLake } from '../data/massif';
 import {
   clamp, farHeight, getMassifHeight, hash2, inMassif, lakeAt, lerp, lineHit, massifHeight, MASSIF_TARNS, noise, PADS, polyDist,
-  queryRoadLine, queryStream, queryTrailLine, ROAD_LINES, smooth, streamHit, STREAMS, tarnLevel, TILE_M, TILES_X, TILES_Z,
+  queryRoadLine, queryStream, queryTrailLine, ROAD_LINES, smooth, snowCover, streamHit, STREAMS, tarnLevel, TILE_M, TILES_X, TILES_Z,
   TRAIL_LINES, warmTile, type Line,
 } from './massifTerrain';
 
@@ -68,8 +68,7 @@ function groundColor(x: number, h: number, z: number, slope: number, north: numb
   // piargi: łagodniejsze półki pod ścianami
   col.lerp(C.scree, smooth((noise(x / 34, z / 90) + noise(x / 12, z / 40) * 0.4 + 0.2) / 0.4) * smooth((slope - 0.48) / 0.2) * smooth((1.0 - slope) / 0.2) * smooth((h - 1020) / 160));
   // płaty śniegu w żlebach od ok. 1500 m
-  const patch = noise(x / 38 + 11, z / 70) + noise(x / 11, z / 17) * 0.35 + north * 0.22;
-  col.lerp(C.snow, smooth((patch - 0.5) / 0.12) * smooth((h - 1490) / 110) * smooth((1.35 - slope) / 0.4));
+  col.lerp(C.snow, snowCover(x, z, h, slope, north));
   if (lakeAt(x, z, 16)) col.lerp(noise(x / 4, z / 4) > 0.1 ? C.scree : C.gravel, 0.55 + 0.35 * noise(x / 7 + 2, z / 7));
   if (queryStream(x, z, 8)) col.lerp(C.bed, 1 - smooth((streamHit.d - 2.5) / 4));
   col.multiplyScalar(0.9 + 0.1 * noise(x / 9, z / 9) + 0.07 * noise(x / 3.3 + 7, z / 3.3));

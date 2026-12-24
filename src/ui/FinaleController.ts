@@ -3,6 +3,7 @@
  * z całego województwa i karta końcowa. Stan siedzi we flagach `final_*`.
  */
 import { DUTY, FINALE_CALL, FINALE_ENDS, FINALE_START, MAST, allStoriesFinished, finaleEnd, mastDialogue, type FinaleEnd } from '../data/finale';
+import { getTerrainHeight } from '../engine/Terrain';
 import type { FlightPath, JobSpot } from '../engine/Engine';
 import type { GameSnapshot } from '../types/game';
 import type { CutsceneId } from './CutscenePlayer';
@@ -21,13 +22,17 @@ export interface FinaleCallbacks {
   showEnding(): void;
 }
 
-/** Ujęcia finału: maszt, wieś, stolica, dolina. Każde trwa ćwierć sceny. */
+/** Ujęcia finału: maszt, potańcówka w Lipowcu, rynek stolicy, dolina. Wysokości liczone od ziemi. */
 const SHOTS: readonly FlightPath[] = [
-  { hour: 22, weather: 'stillness', pos: [[6900, 60, -12090], [6930, 74, -12110], [6950, 96, -12125]], look: [[6994, 60, -12200], [6994, 110, -12200], [6994, 190, -12200]] },
-  { hour: 22.1, weather: 'stillness', pos: [[2560, 46, -10440], [2590, 34, -10455], [2618, 26, -10470]], look: [[2620, 16, -10520], [2630, 14, -10520], [2640, 14, -10515]] },
-  { hour: 22.3, weather: 'stillness', pos: [[6458, 34, -2436], [6520, 58, -2370], [6590, 96, -2290]], look: [[6480, 24, -2560], [6500, 24, -2560], [6500, 20, -2560]] },
-  { hour: 22.6, weather: 'stillness', pos: [[48, 14, -300], [-10, 24, -250], [-90, 48, -190]], look: [[10, 8, -360], [-10, 8, -340], [-30, 6, -330]] },
+  { hour: 22, weather: 'stillness', pos: [[7024, 5, -12170], [7004, 14, -12150], [6960, 40, -12126]], look: [[7027, 3, -12204], [7016, 12, -12204], [6998, 60, -12202]] },
+  { hour: 22.1, weather: 'stillness', pos: [[2600, 15, -10478], [2606, 9, -10486], [2614, 5, -10491]], look: [[2633, 4, -10503], [2633, 3, -10503], [2634, 2.4, -10503]] },
+  { hour: 22.3, weather: 'stillness', pos: [[6458, 34, -2436], [6520, 58, -2370], [6590, 96, -2290]], look: [[6480, 20, -2560], [6500, 20, -2560], [6500, 14, -2560]] },
+  { hour: 22.6, weather: 'stillness', pos: [[48, 14, -300], [-10, 24, -250], [-90, 48, -190]], look: [[10, 5, -360], [-10, 5, -340], [-30, 4, -330]] },
 ];
+const onGround = (s: FlightPath): FlightPath => {
+  const up = (pts: FlightPath['pos']): FlightPath['pos'] => pts.map(([x, y, z]) => [x, y + getTerrainHeight(x, z), z]) as unknown as FlightPath['pos'];
+  return { ...s, pos: up(s.pos), look: up(s.look) };
+};
 const DELAY = 9;
 
 export class FinaleController {
@@ -93,7 +98,7 @@ export class FinaleController {
 
   begin(duration: number): void {
     this.shot = 0;
-    this.cb.fly(SHOTS[0], duration / SHOTS.length);
+    this.cb.fly(onGround(SHOTS[0]), duration / SHOTS.length);
   }
 
   /** Czas w bieżącym ujęciu; na granicy ustawia następne. */
@@ -101,7 +106,7 @@ export class FinaleController {
     const len = duration / SHOTS.length, now = Math.min(SHOTS.length - 1, Math.floor(elapsed / len));
     if (now !== this.shot) {
       this.shot = now;
-      this.cb.fly(SHOTS[now], len);
+      this.cb.fly(onGround(SHOTS[now]), len);
     }
     return elapsed - now * len;
   }

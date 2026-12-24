@@ -565,6 +565,37 @@ const PINS: ReadonlyArray<readonly [number, number, number]> = [
   [10750, -11250, 1461], [12600, -11900, 1541],
 ];
 
+/**
+ * Zjazd z drogi, która już leży: póki obie nitki biegną obok siebie, nowa ma dokładnie wysokość starej,
+ * a potem w `EASE` metrów przechodzi na własną niweletę. Bez tego w widłach zostawał garb.
+ */
+const EASE = 60;
+function join(xz: ReadonlyArray<number>, s: ReadonlyArray<number>, y: number[], end: number, earlier: Line[]): void {
+  const dir = end === 0 ? 1 : -1;
+  let own = -1, off = 0;
+  for (let i = end; i >= 0 && i < s.length; i += dir) {
+    const x = xz[i * 2], z = xz[i * 2 + 1];
+    let best = Infinity, h = 0;
+    for (const o of earlier) {
+      for (let k = 1; k < o.n; k++) {
+        const ax = o.xyz[k * 3 - 3], az = o.xyz[k * 3 - 2], dx = o.xyz[k * 3] - ax, dz = o.xyz[k * 3 + 1] - az;
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+        const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+        if (d < best) { best = d; h = o.xyz[k * 3 - 1] + (o.xyz[k * 3 + 2] - o.xyz[k * 3 - 1]) * t; }
+      }
+    }
+    if (own < 0) {
+      if (best > 26) {
+        if (i === end) return;
+        own = s[i];
+      } else { off = h - y[i]; y[i] = h; continue; }
+    }
+    const u = Math.abs(s[i] - own) / EASE;
+    if (u >= 1) return;
+    y[i] += off * (1 - smooth(u));
+  }
+}
+
 function buildLine(id: string, pts: ReadonlyArray<readonly [number, number]>, max: number, core: number, passes: number, earlier: Line[]): Line {
   const { xz, s } = resample(pts, passes);
   const n = s.length;
@@ -600,6 +631,7 @@ function buildLine(id: string, pts: ReadonlyArray<readonly [number, number]>, ma
   // dojazd z Zarzecza: równa niweleta od skraju masywu do początku drogi nad jezioro
   if (id === 'zarzecka') for (let i = 0; i < n; i++) y[i] = lerp(y[0], y[n - 1], s[i] / s[n - 1]);
   grade(y, s, max, fix);
+  if (core > 3) for (const end of [0, n - 1]) join(xz, s, y, end, earlier);
   const xyz = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) xyz.set([xz[i * 2], xz[i * 2 + 1], y[i]], i * 3);
   return { id, xyz, s: Float32Array.from(s), n, core };
@@ -673,6 +705,13 @@ export function queryRoadLine(x: number, z: number): boolean {
 export function queryTrailLine(x: number, z: number): boolean {
   prepare();
   return queryLines(trailCells, TRAIL_LINES, x, z, TRAIL_HALF, 18);
+}
+
+/** Ile śniegu leży na zboczu (0–1): ta sama łata maluje teren i zmienia przyczepność kół. */
+export function snowCover(x: number, z: number, h: number, slope: number, north: number): number {
+  if (h < 1490) return 0;
+  const patch = noise(x / 38 + 11, z / 70) + noise(x / 11, z / 17) * 0.35 + north * 0.22;
+  return smooth((patch - 0.5) / 0.12) * smooth((h - 1490) / 110) * smooth((1.35 - slope) / 0.4);
 }
 
 /** Wysokość z drogami, szlakami i polanami. */

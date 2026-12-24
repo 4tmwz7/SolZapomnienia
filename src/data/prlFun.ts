@@ -18,7 +18,20 @@ export interface PrlState {
   flipper: number;
   /** wypłacone progi flippera */
   flipperPaid: number;
+  /** trudność kapsli i flippera: indeks w FUN_LEVELS */
+  level: number;
 }
+
+/**
+ * Trudność kapsli i flippera. `shake` to drżenie ręki rywali, `pay` mnoży nagrody za etapy,
+ * `points` punkty flippera; na trudnym gracz pstryka ostatni; na łatwym kulka stracona zaraz po starcie wraca (`save` sekund).
+ */
+export interface FunLevel { name: string; shake: number; pay: number; gravity: number; balls: number; save: number; points: number }
+export const FUN_LEVELS: readonly FunLevel[] = [
+  { name: 'Łatwy', shake: 2.8, pay: 0.6, gravity: 430, balls: 5, save: 7, points: 0.5 },
+  { name: 'Zwykły', shake: 1.5, pay: 1, gravity: 640, balls: 3, save: 0, points: 1 },
+  { name: 'Trudny', shake: 1.2, pay: 2, gravity: 800, balls: 3, save: 0, points: 2 },
+];
 
 export const GUM_PRICE = 40;
 export const GUM_PRIZE = 5000;
@@ -128,7 +141,7 @@ export function bottleSpots(): readonly BottleSpot[] {
 }
 
 export function createDefaultPrl(): PrlState {
-  return { gum: {}, gumPrize: false, bottles: [], sold: 0, stages: [], flipper: 0, flipperPaid: 0 };
+  return { gum: {}, gumPrize: false, bottles: [], sold: 0, stages: [], flipper: 0, flipperPaid: 0, level: 1 };
 }
 
 export const clonePrl = (p: PrlState): PrlState => ({ ...p, gum: { ...p.gum }, bottles: [...p.bottles], stages: [...p.stages] });
@@ -150,6 +163,7 @@ export function normalizePrl(raw: unknown): PrlState {
   if (Array.isArray(r.stages)) out.stages = [...new Set(r.stages.filter((s): s is string => typeof s === 'string'))].slice(0, 12);
   out.flipper = count(r.flipper);
   out.flipperPaid = count(r.flipperPaid, FLIPPER_GOALS.length);
+  out.level = r.level === 0 || r.level === 2 ? r.level : 1;
   return out;
 }
 

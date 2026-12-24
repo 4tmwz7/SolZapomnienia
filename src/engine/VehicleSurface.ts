@@ -9,7 +9,7 @@ import { PROMENADE, townStreetEdge } from './SeasidePlan';
 import { pierDeck, SEA_ZONE_X, seaDepth, seaRoadDistance } from './SeaBuilder';
 import { sampleTerrain } from './Terrain';
 import { roadEdge } from './landTerrain';
-import { inMassif, lineHit, queryRoadLine, ROAD_HALF } from './massifTerrain';
+import { inMassif, lineHit, massifHeight, queryRoadLine, ROAD_HALF, snowCover } from './massifTerrain';
 import { nearRoadDistance } from './wildTerrain';
 import { ROAD_X } from '../data/airport';
 import type { SurfaceId } from './VehiclePhysics';
@@ -60,11 +60,15 @@ export function surfaceAt(x: number, z: number, groundY: number): SurfaceId {
   }
   if (isInsideMountainBounds(x, z)) {
     if (onMountainRoad(x, z)) return 'gravel';
-    return groundY > 760 ? 'snow' : groundY > 320 ? 'rock' : 'grass';
+    return groundY > 320 ? 'rock' : 'grass';
   }
   if (inMassif(x, z)) {
     if (queryRoadLine(x, z) && lineHit.d <= ROAD_HALF + 0.6) return 'asphalt';
-    return groundY > 1250 ? 'snow' : groundY > 850 ? 'rock' : 'grass';
+    if (groundY > 1490) {
+      const gx = (massifHeight(x + 3, z) - groundY) / 3, gz = (massifHeight(x, z + 3) - groundY) / 3, slope = Math.hypot(gx, gz);
+      if (snowCover(x, z, groundY, slope, gz / Math.hypot(slope, 1)) > 0.4) return 'snow';
+    }
+    return groundY > 1450 ? 'rock' : 'grass';
   }
   if (inCity(x, z)) {
     const s = nearestStreet(x, z, 30);

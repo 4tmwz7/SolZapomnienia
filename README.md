@@ -57,6 +57,8 @@ Wcześniej trzeba raz dodać dwa sekrety w Settings → Secrets and variables �
 
 Zmiana w `desktop/`, `android/` albo w samym workflow uruchamia próbne budowanie bez wydania.
 
+Na telefonie można grać poziomo i pionowo.
+
 Android: wersja 8.0 lub nowsza, Android System WebView 105 lub nowszy.
 
 ## Co jest w grze
@@ -64,7 +66,9 @@ Android: wersja 8.0 lub nowsza, Android System WebView 105 lub nowszy.
 - **Historia I: Kronika Zalanych.** Łączysz tropy w zeznania, otwierasz śluzy, a opadająca woda odsłania kolejne części doliny.
 - **Historia II: Sprawa Szybu Siódmego.** Osada Szyb-7, Góra Solna i kopalnia S-47: 61 km chodników, 13 wielkich grot, do 350 m w głąb, górnicy przy pracy i wagoniki.
 - **Historia III: Solnogród, Wybory w Cieniu.** Polityczna intryga w stolicy województwa.
+- **Finał: Noc Obecności.** Po ukończeniu trzech historii dzwonią wszystkie telefony w województwie. Trzy taśmy, głosy ze wsi, wejście na antenę z masztu RTCN i cztery wyjścia zależne od tego, jak skończyły się historie.
 - **Tryb Eksploracji.** Wszystko odblokowane, bez zapisu.
+- **Test płynności w menu.** Przelot po najcięższych miejscach, FPS na końcu, dobranie grafiki i wynik gotowy do skopiowania.
 - **Zapis do pliku .json.** Postęp można pobrać i wczytać z menu na innym urządzeniu.
 
 Świat ma 30 × 30 km:
@@ -76,6 +80,7 @@ Android: wersja 8.0 lub nowsza, Android System WebView 105 lub nowszy.
 - masyw ze szczytem Śpiący Górnik (2000 m), jeziorami i koleją linową,
 - morze z miasteczkiem „Słone Piaski” (1,6 km deptaku, hotele, rynek, wesołe miasteczko z diabelskim młynem, port rybacki), lotnisko z własną awionetką,
 - metro, taksówka, kurier, zlecenia foto, firma rolnicza, wraki klasyków do odbudowy.
+- osiem wsi, każda z własnym układem, dwojgiem mieszkańców, ich sprawą i zabawą (targ, potańcówka, wędkowanie, kości, karne, bombki, panwie z solą, strzelnica),
 - sklepy GS na wzgórzach z tablicą zleceń i zabawami z tamtych lat: wyścig kapsli, flipper, guma z historyjką, skup butelek, saturator, kwas z beczki, autobus „ogórek” i kino objazdowe.
 
 ## Sterowanie

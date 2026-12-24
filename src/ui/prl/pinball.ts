@@ -3,10 +3,11 @@
  * Bez DOM-u; rysuje i steruje PrlFunController.
  */
 
+import { FUN_LEVELS, type FunLevel } from '../../data/prlFun';
+
 export const TABLE_W = 360;
 export const TABLE_H = 600;
 export const BALL_R = 8;
-const GRAVITY = 640;
 const STEP = 1 / 480;
 
 export interface Seg { ax: number; ay: number; bx: number; by: number; kick?: number }
@@ -40,7 +41,7 @@ export class Pinball {
   y = 560;
   vx = 0;
   vy = 0;
-  balls = 3;
+  balls: number;
   score = 0;
   combo = 1;
   lane = true;
@@ -56,11 +57,20 @@ export class Pinball {
     { x: 96, y: 520, dir: 1, angle: REST, omega: 0, up: false }, { x: 236, y: 520, dir: -1, angle: REST, omega: 0, up: false },
   ];
   /** ostatnie zdarzenie dla dźwięku, zerowane przez czytającego */
-  sound: '' | 'bump' | 'lamp' | 'bonus' | 'drain' | 'flip' = '';
+  sound: '' | 'bump' | 'lamp' | 'bonus' | 'drain' | 'flip' | 'save' = '';
   private carry = 0;
   private still = 0;
 
-  constructor(private readonly rnd: () => number = Math.random) {}
+  /** czas kulki na stole, od niego zależy jej zwrot na łatwym */
+  private alive = 0;
+
+  constructor(private readonly rnd: () => number = Math.random, readonly level: FunLevel = FUN_LEVELS[1]) {
+    this.balls = level.balls;
+  }
+
+  private add(points: number): void {
+    this.score += Math.round(points * this.combo * this.level.points);
+  }
 
   hold(side: 0 | 1, on: boolean): void {
     if (on && !this.flippers[side].up) this.sound = 'flip';
@@ -92,7 +102,8 @@ export class Pinball {
       f.angle += Math.max(-17 * dt, Math.min(17 * dt, goal - f.angle));
       f.omega = (f.angle - was) / dt;
     }
-    this.vy += GRAVITY * dt;
+    this.vy += this.level.gravity * dt;
+    if (!this.lane) this.alive += dt;
     const v = Math.hypot(this.vx, this.vy);
     if (v > 1150) { this.vx *= 1150 / v; this.vy *= 1150 / v; }
     this.x += this.vx * dt;
@@ -114,17 +125,17 @@ export class Pinball {
       this.vx += nx * (out - vn);
       this.vy += ny * (out - vn);
       b.hit = 1;
-      this.score += b.pts * this.combo;
+      this.add(b.pts);
       this.sound = 'bump';
     }
     for (const l of this.lamps) {
       if (l.on || Math.hypot(this.x - l.x, this.y - l.y) > 17) continue;
       l.on = true;
-      this.score += 50 * this.combo;
+      this.add(50);
       this.sound = 'lamp';
       if (this.lamps.every((q) => q.on)) {
         for (const q of this.lamps) q.on = false;
-        this.score += 1000 * this.combo;
+        this.add(1000);
         this.combo = Math.min(5, this.combo + 1);
         this.sound = 'bonus';
       }
@@ -141,8 +152,10 @@ export class Pinball {
   }
 
   private drain(): void {
-    this.balls--;
-    this.sound = 'drain';
+    const saved = this.alive < this.level.save;
+    this.alive = 0;
+    if (!saved) this.balls--;
+    this.sound = saved ? 'save' : 'drain';
     if (this.balls <= 0) { this.over = true; return; }
     this.x = 332; this.y = 560; this.vx = 0; this.vy = 0;
     this.lane = true;
@@ -167,7 +180,7 @@ export class Pinball {
     const out = -vn * 0.42 + kick;
     this.vx += n.nx * (out - vn);
     this.vy += n.ny * (out - vn);
-    if (kick) { this.score += 20 * this.combo; this.sound = 'bump'; }
+    if (kick) { this.add(20); this.sound = 'bump'; }
   }
 
   private flip(f: Flipper): void {

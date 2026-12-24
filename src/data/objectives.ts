@@ -380,7 +380,7 @@ export function getCurrentObjective(s: ObjectiveSnapshot, keepTestimonyId?: stri
     const voices = `Głosy ze wsi: ${voiceCount(s.flags)}/8.`;
     if (next) return build({ ...npcGoal(next.npc, next.label, `${next.where} ${voices}`), id: `final:${next.id}` }, { progress, actLabel: label });
     return build(
-      { id: 'final:maszt', title: 'Wejdź na antenę', detail: `Maszt RTCN na północ od Solnogrodu, dyżurna emisji czeka przy wejściu. ${voices}`, key: 'E', label: 'Maszt RTCN', x: MAST.x, z: MAST.z },
+      { id: 'final:maszt', title: 'Wejdź na antenę', detail: `Maszt RTCN na północ od Solnogrodu. Dyżurna emisji stoi przed drzwiami budynku nadajnika. ${voices}`, key: 'E', label: 'Maszt RTCN', x: MAST.x, z: MAST.z },
       { progress, actLabel: label },
     );
   }

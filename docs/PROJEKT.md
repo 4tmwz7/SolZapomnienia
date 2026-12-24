@@ -63,11 +63,17 @@ Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −
 - **Zapis w pliku .json:** `src/systems/saveFile.ts` (format, sprawdzanie, pobieranie, autozapis), przyciski w menu, Kronice i Opcjach, spięcie w `main.ts` (`saveToFile`, `loadSaveText`). Postęp trzymany poza `SaveData` w osobnym kluczu localStorage dopisz do `EXTRA_KEYS`. Przy wczytywaniu najpierw `resetWorldForNewRun`, potem import, bo reset nadpisuje pozycję gracza.
 - **Oddane rzeczy:** `src/data/foundThings.ts`: krótkie sceny, w których gracz oddaje znaleziony dowód właścicielowi (jedna na postać, flaga `gift_<npc>`). Dokłada je `openDialogue`, zdanie trafia do Notatnika. Wybór z `hideWhenLocked` jest ukryty, dopóki brakuje któregokolwiek warunku, także dowodu.
 
+- **Noc Obecności (finał):** treść w `src/data/finale.ts`, przebieg w `ui/FinaleController.ts`. Stan to flagi `final_*`: `final_start`, `final_tasma_<rzeka|kopalnia|miasto>`, `final_end_<imiona|mikrofon|cisza|centrala>`, `final_emisja` (przerywnik już był). Taśmy dopina do rozmów `addFinaleTape`, epilog składa `resolveFinale` z zakończeń trzech historii i głosów ze wsi. Nowe zakończenie którejkolwiek historii wymaga wpisu w tabelach `RIVER`/`MINE`/`CITY` i `E_*`. Przerywnik zmienia ujęcia w trakcie: `CutscenePlayer` zatrzymuje zegar, gdy `hold` zwraca prawdę.
+
+### Wsie
+
+- **Układ i mieszkańcy:** `data/villages.ts` (ulice, domy, drzewa, rozmowy, stany `wies_<id>_sprawa|gotowe|glos`), bryły placów w `engine/villageSpots.ts`. Zabawy bez DOM-u w `ui/prl/villageGames.ts` (klasa `VillageGame`), okno i podpowiedzi [E] w `ui/VillageController.ts` (prefiks `wies:`).
+
 ### Sklepy GS i klasyki PRL
 
 - **Cztery sklepy na wzgórzach** (Szosa Nadmorska, Brzozówka, Zdrojowa, Masztowa): miejsca i układ podwórka w `data/hillShops.ts` (bez importów, `hillAt` przelicza punkt podwórka na świat), bryły w `engine/hillShops.ts`. Plac wyrównuje `onHillPad` w CapitalWorldBuilder, nakładany na sam koniec: pas pod drogę nadpisuje zwykłe tarasy z `sites()`. Sklep stawiaj tylko tam, gdzie sama droga jest równa na ok. 60 m, albo na jej końcu (`end`).
-- **Zabawy:** panel `ui/PrlFunController.ts`, zasady bez DOM-u w `ui/prl/capsRace.ts` i `ui/prl/pinball.ts`, trasy kapsli w `data/capsStages.ts` (ta sama trasa jest narysowana kredą na podwórku), kreskówka w `engine/filmReel.ts` (ekran w świecie i seans), historyjki w `data/prlFun.ts` i `ui/prl/strips.ts`. Stan: `SaveData.prl`.
-- **Podpowiedzi [E]** ze zleceń i z zabaw składa `main.ts` w jedną listę dla `setJobSpots`. Prefiks `job:` obsługuje JobsController, `prl:` PrlFunController.
+- **Zabawy:** panel `ui/PrlFunController.ts`, zasady bez DOM-u w `ui/prl/capsRace.ts` i `ui/prl/pinball.ts`, trasy kapsli w `data/capsStages.ts` (ta sama trasa jest narysowana kredą na podwórku), kreskówka w `engine/filmReel.ts` (ekran w świecie i seans), historyjki w `data/prlFun.ts` i `ui/prl/strips.ts`. Stan: `SaveData.prl`. Trudność kapsli i flippera (`FUN_LEVELS`) jest wspólna; przeciętny gracz z automatu wygrywa kapsle w 79 / 61 / 19 % wyścigów.
+- **Podpowiedzi [E]** ze zleceń i z zabaw składa `main.ts` w jedną listę dla `setJobSpots`. Prefiks `job:` obsługuje JobsController, `prl:` PrlFunController, `wies:` VillageController, `final:` FinaleController.
 - **Butelki na skup** (`bottleSpots`) stoją przy stacjach, sklepach i chatkach. Przesunięcie takiego punktu przesuwa też butelkę, więc sprawdź, czy nie wpadła w ścianę.
 
 ### Walka
@@ -84,12 +90,15 @@ Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −
 ## Telefon i paczki
 
 - `src/mobile/` działa, gdy urządzenie ma tylko dotyk albo adres ma `?mobile=1` (`IS_MOBILE`). `TouchUi.ts` to cały HUD telefonu, `mobile.css` układ i wygląd okien; nic z tego nie rusza wersji komputerowej.
+- **Pion:** układ to jeden blok `@media (orientation: portrait)` na końcu `mobile.css`; kąt widzenia poszerza `widenForPortrait` w `Engine.ts`. Obrót blokuje menu telefonu, w aplikacji przez `MainActivity.Bridge.setOrientation`.
 - Przyciski dotykowe wysyłają zwykłe klawisze (`tapKey`), a gałka i pedały piszą do `engine.touch`.
 - Teksty o klawiszach podmienia `touchText.ts`. Nowy napis w stylu „wciśnij [E]” zadziała sam; sterowanie opisane słowami („W/S gaz”) trzeba tam dopisać.
 - `desktop/` i `android/` pakują gotowe `dist/`, więc najpierw `npm run build`.
 
 ## Wydajność
 
+- **Test płynności:** `ui/BenchmarkController.ts`. Sceny w `SCENES`, profile od najlżejszego w `LADDER`. Numer wersji w wyniku bierze z `src/version.ts`; zmień go przy każdym wydaniu (numer paczek bierze się z tagu).
+- **Latarnie w mieście** nie są światłami (ich liczba musi być stała): `pool()` w `CapitalWorldBuilder.ts` kładzie na jezdni plamę światła.
 - **Drobnica z daleka:** paczki brył mają `piece` (największa bryła w metrach). Poza 700 m znikają, gdy ta bryła ma niecałe dwa piksele; przeciwnicy znikają po 260 własnych wysokościach. Widok z Góry Solnej: 740 → 316 wywołań rysowania.
 - **Daleki plan doliny:** `terrainFar` w `SceneBuilder.ts` skleja kafle najdalszego poziomu po 4 × 4. Las na stokach musi mieć tę samą mgłę co grunt, a kopuła nieba leżeć za przeciwległymi stokami, inaczej drzewa stoją ciemne na bieli.
 - **Granice stref:** trawę po obu stronach styku maluje jeden wzór `meadowGlsl` (`mottleGround` w strefach, `borderMeadow` w terenie województwa).
@@ -106,11 +115,12 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 
 - po przebudowie kopalni: FPS na zwykłym komputerze (wszystkie chodniki automat przeszedł pieszo w obie strony, sprawdził też dojście na dno każdej groty i jazdę wagonikiem na odcinkach),
 - sklepy na wzgórzach i zabawy PRL: gra ręką człowieka i dotykiem na telefonie (automat wygrał wyścig kapsli klawiaturą, rozegrał flippera, zebrał gumę i butelki; trasy wszystkich czterech przewozów przejechał bez ruchu ulicznego z zapasem ok. 20 % czasu),
-- garby 0,4–0,8 m na górskich skrzyżowaniach (dojazd do jeziora, przełęcz, warzelnia) i w Solnym Dole,
+- garby 0,4–0,5 m: serpentyna (−242, −2709), warzelnia (13381, −10905 i 13784, −10733), Solny Dół (−8121, −5680),
+- test płynności, gra w pionie i zabawy we wsiach na prawdziwym telefonie; finał przechodził automat, nie człowiek,
 - po dodaniu wyżyn i wzgórz: jazda autem po Puszczy Solnej i polach (automat dojechał ze wsi do Szybu-7, centrum, warsztatu, na lotnisko, do kurortu i Obiektu 04), wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
 - w miasteczku nad morzem: FPS na zwykłym komputerze, jazda wszystkimi ulicami po kolei (jezdnie sprawdził test kolizji: zawadzają tylko auta przy krawężnikach),
 - po nocy 23/24 grudnia: przejście fabuł ręcznie, krok po kroku (automat 24 grudnia przeszedł wszystkie trzy według karty CEL, z teleportacją między celami), walka w trybie fabularnym ręcznie (automat pokonał łomem sześciu zwykłych wrogów i obu bossów, zginął i obudził się w osadzie), FPS na zwykłym komputerze (testy szły na programowym rasteryzatorze),
-- jazda w śniegu, obracana minimapa (wszystkie 10 pojazdów automat rozpędził, zahamował i skręcił nimi na pasie lotniska),
+- obracana minimapa (wszystkie 10 pojazdów automat rozpędził, zahamował i skręcił nimi na pasie lotniska),
 - wersja na Androida na prawdziwym telefonie: płynność, zużycie pamięci (gra zajmuje ok. 550 MB), dźwięk, wycięcia w ekranie,
 - `.exe` na Windowsie z prawdziwą kartą graficzną (GitHub Actions sprawdza tylko start do ekranu tytułowego),
 - wcześniej: pościg wrogów, śmierć w trybie fabularnym, pad, dźwięki, HDR, kolej linowa, wejście szlakiem na szczyt 2000 m.
@@ -119,8 +129,7 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 
 - jazda i teleportacja: po planszy najgorsza klatka symulacji 20–51 ms, mediana 7–15 ms (trzy testy naraz, profiler włączony); pilnuje tego `arrival.ts`: nowy budowniczy świata ma być generatorem i pytać `sliceEnd`/`rushNow`, a nie budować wszystkiego w jednej klatce,
 - po przeniesieniu daleko świat powstaje pod planszą (`.sz-veil`), ok. 0,3–2 s; najdłużej miasteczko nad morzem przy pierwszej wizycie,
-- wsie poza miastem stoją wzdłuż prostych dróg,
-- niektóre aleje są nocą za ciemne.
+- domy we wsiach mają stały zestaw zapalonych okien; w finale mogłyby zapalać się po kolei.
 
 ## Dokumenty robocze
 

@@ -18,7 +18,7 @@ export const FINALE_START = 'final_start';
 /** Tyle głosów ze wsi otwiera wyjście „Oddaj mikrofon”. */
 export const VOICES_NEEDED = 5;
 /** Wejście do budynku nadajnika pod masztem RTCN, na północ od Solnogrodu. */
-export const MAST = { x: 6972, z: -12160 } as const;
+export const MAST = { x: 7029, z: -12199.6 } as const;
 
 export const allStoriesFinished = (s: Snap): boolean => s.endingReached !== null && isCase2Finished(s.flags) && isCapitalFinished(s.flags);
 export const finaleEnd = (flags: Flags): FinaleEnd | null => FINALE_ENDS.find((e) => flags[`final_end_${e}`]) ?? null;

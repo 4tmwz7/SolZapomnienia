@@ -673,18 +673,25 @@ export interface CityRenderer {
 
 const SHOPFRONT = new Set<string>(['kamienica', 'secesja', 'mansarda', 'waska', 'naroznik', 'bramaPrzelotowa', 'pawilon', 'domTowarowy', 'pasaz', 'palacUrzedowy', 'rotunda', 'kino', 'kiosk', 'schodkowiec', 'okraglak', 'dworzec']);
 
-function makePoolMaterial(): THREE.MeshBasicMaterial {
+export function makePoolMaterial(): THREE.MeshBasicMaterial {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d')!;
   const r = g.createRadialGradient(32, 32, 2, 32, 32, 32);
   r.addColorStop(0, 'rgba(255,255,255,1)');
-  r.addColorStop(0.55, 'rgba(255,255,255,0.45)');
+  r.addColorStop(0.3, 'rgba(255,255,255,0.72)');
+  r.addColorStop(0.6, 'rgba(255,255,255,0.26)');
+  r.addColorStop(0.82, 'rgba(255,255,255,0.06)');
   r.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = r;
   g.fillRect(0, 0, 64, 64);
   const map = new THREE.CanvasTexture(c);
-  return new THREE.MeshBasicMaterial({ map, color: 0xffb468, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+  const mat = new THREE.MeshBasicMaterial({ map, color: 0xffb468, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+  // mgła ma gasić plamę, a nie dodawać do niej swój kolor
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', 'vec3 lampLight = gl_FragColor.rgb;\n#include <fog_fragment>\n#ifdef USE_FOG\n  gl_FragColor.rgb = lampLight;\n  gl_FragColor.a *= 1.0 - fogFactor;\n#endif');
+  };
+  return mat;
 }
 
 /** Plamy światła przed parterami z witrynami jednego kwartału. */

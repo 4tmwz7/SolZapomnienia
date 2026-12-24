@@ -32,7 +32,7 @@ import { coastX, seaProfile, seaRoadDistance, seaRoadProfile, seaRoadZ, SEA_ROAD
 import { cityLook, createCrowd, CROWD_WALK, type Crowd } from './models/CrowdKit';
 import { airportHeight, airportReserved, inAirport, AIRPORT_NAME } from '../data/airport';
 import { buildAirport } from './AirportBuilder';
-import { buildCityArchitecture, cityKeepPoints, cityNight, planBlock } from './CityArchitecture';
+import { buildCityArchitecture, cityKeepPoints, cityNight, planBlock, makePoolMaterial } from './CityArchitecture';
 import { WILD_LAKES } from '../data/wildlands';
 import { setMassifBase } from './massifTerrain';
 import { MASSIF_RECT } from '../data/massif';
@@ -586,7 +586,7 @@ let lampMap: Map<string, Array<[number, number]>> | null = null;
 function streetLamps(): Map<string, Array<[number, number]>> {
   if (lampMap) return lampMap;
   lampMap = new Map();
-  const step = { aleja: 42, ulica: 46, uliczka: 34, bulwar: 30 } as const;
+  const step = { aleja: 34, ulica: 46, uliczka: 34, bulwar: 30 } as const;
   for (const s of CITY_STREETS) {
     let run = 10;
     let side = 1;
@@ -1093,10 +1093,15 @@ function makeAssets() {
     signCache.clear();
   };
 
+  const lampPool = makePoolMaterial();
+  materials.push(lampPool);
+  textures.push(lampPool.map!);
+
   return {
     kinds, prefabs, sign, dispose, ground, surface, marking, water,
     bulb,
     lampPoints: points(0xffa640, 3.2, 0.8),
+    lampPool,
     glintPoints: points(0xfff6d8, 1.4, 0.9),
     beaconPoints: points(0xff3020, 9, 0.9),
   };
@@ -1237,6 +1242,8 @@ class ChunkBuilder {
   private readonly marks = new Surface();
   private readonly wet = new Surface();
   private readonly lamps: number[] = [];
+  private readonly pools: number[] = [];
+  private readonly poolUv: number[] = [];
   private readonly glints: number[] = [];
   private readonly trees: TreeItem[] = [];
   private readonly rnd: () => number;
@@ -1338,7 +1345,25 @@ class ChunkBuilder {
     this.solid(x, z, 0.55 * s, 0.55 * s);
   }
 
-  private lamp(x: number, z: number, y = cityY(x, z), park = false): void {
+  /**
+   * Plama światła pod latarnią: siatka 2 × 2 dopasowana do spadku ulicy, z miękkim brzegiem z tekstury.
+   * Zastępuje prawdziwe światła, których liczba musi być stała.
+   */
+  private pool(x: number, z: number, r: number, y?: number): void {
+    const at = (i: number, j: number): void => {
+      const px = x + (i - 1) * r, pz = z + (j - 1) * r;
+      this.pools.push(px, (y ?? cityY(px, pz)) + 0.14, pz);
+      this.poolUv.push(i / 2, j / 2);
+    };
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+      at(i, j); at(i, j + 1); at(i + 1, j);
+      at(i + 1, j); at(i, j + 1); at(i + 1, j + 1);
+    }
+  }
+
+  private lamp(x: number, z: number, y?: number, park = false, glow = park ? 5.5 : 10, gx = x, gz = z): void {
+    this.pool(gx, gz, glow, y);
+    y ??= cityY(x, z);
     const h = park ? 3.6 : 7.5;
     this.box(x, y, z, 0.18, h, 0.18, 0x3c4042);
     this.put('bulb', x, y + h, z, park ? 0.36 : 0.7, 0.22, park ? 0.36 : 0.45, park ? 0xfff0c8 : 0xffb04a);
@@ -1544,8 +1569,12 @@ class ChunkBuilder {
     for (const [x, z] of streetLamps().get(`${Math.floor(this.x0 / CHUNK_SIZE)}:${Math.floor(this.z0 / CHUNK_SIZE)}`) ?? []) {
       const n = nearestStreet(x, z, 20);
       if ((n && n.dist < n.street.width / 2 + 0.3) || this.occupied(x, z, 0.2) || inRect(x, z, PLAZA, 1) || riverDistance(x, z) < CITY_RIVER.width / 2 + 1) continue;
-      this.lamp(x, z);
+      // przy alei światło sięga środka jezdni, inaczej szesnaście metrów asfaltu ginie w nocy
+      const wide = n?.street.kind === 'aleja', k = n ? (wide ? 5 : 2) / Math.max(1, n.dist) : 0;
+      this.lamp(x, z, undefined, false, wide ? 21 : 13, n ? x + (n.x - x) * k : x, n ? z + (n.z - z) * k : z);
     }
+    // przed nadajnikiem RTCN ktoś czeka całą noc
+    for (const [x, z] of [[7021.5, -12197], [7032.5, -12197]] as const) if (this.here(x, z)) this.lamp(x, z, surfaceHeight(x, z), true, 7);
     // tablice kierunkowe
     for (const [x, z, text] of [[1760, -1580, '← AUTOSTRADA A-47'], [1760, -2390, '← A-47 · OSADA SZYB-7'], [6500, 2268, 'OBWODNICA SOLNOGRODU'], [6600, -7130, 'OBWODNICA SOLNOGRODU'], [11220, -2500, 'CENTRUM · ŚRÓDMIEŚCIE']] as const) {
       if (!this.here(x, z)) continue;
@@ -2498,6 +2527,18 @@ class ChunkBuilder {
       chunk.own.push(mesh.geometry);
       chunk.group.add(mesh);
     }
+    if (this.pools.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(this.pools, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(this.poolUv, 2));
+      g.computeBoundingSphere();
+      const mesh = new THREE.Mesh(g, this.a.lampPool);
+      mesh.matrixAutoUpdate = false;
+      mesh.renderOrder = 2;
+      chunk.own.push(g);
+      chunk.group.add(mesh);
+      chunk.details.push(mesh);
+    }
     for (const [list, mat] of [[this.lamps, this.a.lampPoints], [this.glints, this.a.glintPoints]] as const) {
       if (!list.length) continue;
       const g = new THREE.BufferGeometry();
@@ -2753,6 +2794,8 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
     const lit = THREE.MathUtils.smoothstep(cityNight(), 0.3, 0.6);
     assets.lampPoints.opacity = 0.8 * lit;
     assets.lampPoints.visible = lit > 0.01;
+    assets.lampPool.opacity = 0.3 * lit;
+    assets.lampPool.visible = lit > 0.01;
     assets.bulb.color.setScalar(0.38 + 0.62 * lit);
     assets.glintPoints.opacity = 0.2 + 0.8 * Math.pow(Math.max(0, Math.sin(t * 2.1)), 6);
   };

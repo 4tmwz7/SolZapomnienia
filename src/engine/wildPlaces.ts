@@ -841,6 +841,14 @@ function maszt(ctx: PlaceCtx): void {
   const k = ctx.kit;
   const { x, z } = ctx.p;
   k.house(x + 26, z - 8, 24, 6, 12, 0xc9c4b4, ROOF_SLATE, 0, 0.5);
+  // wejście dyżurnej: daszek, czerwona lampka anteny i ławka, na której się czeka
+  const door = k.h(x + 26, z - 1);
+  k.box(4.6, 0.16, 1.9, x + 26, door + 2.75, z - 1.1, CONCRETE);
+  for (const o of [-2, 2]) k.cyl(0.06, 0.06, 2.8, x + 26 + o, door, z - 0.35, DARK, 8);
+  k.glow(0.9, 0.24, 0.12, x + 26, door + 3.1, z - 1.9, 0xff3a24);
+  k.glow(0.5, 0.1, 0.5, x + 26, door + 2.66, z - 1.1, 0xffe0a4);
+  k.box(1.8, 0.1, 0.45, x + 20.6, door + 0.46, z - 1.4, 0x7a5532);
+  for (const o of [-0.7, 0.7]) k.box(0.1, 0.46, 0.4, x + 20.6 + o, door, z - 1.4, DARK);
   k.house(x + 26, z + 20, 10, 3.4, 8, 0xc9c4b4, ROOF_SLATE, 0, 0.4);
   for (let i = 0; i < 3; i++) {
     const dy = k.h(x + 14 + i * 9, z - 8);

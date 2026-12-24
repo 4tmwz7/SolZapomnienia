@@ -5,7 +5,7 @@
 import { CAPS_STAGES } from '../data/capsStages';
 import { HILL_LAYOUT, HILL_SHOPS, hillAt } from '../data/hillShops';
 import {
-  BOTTLE_PRICE, CRATE_BONUS, CRATE_SIZE, FLIPPER_GOALS, FLIPPER_PRICE, GUM_PRICE, GUM_PRIZE, GUM_STRIPS, STAGE_PRIZE, STAGE_REPEAT,
+  BOTTLE_PRICE, CRATE_BONUS, CRATE_SIZE, FLIPPER_GOALS, FLIPPER_PRICE, FUN_LEVELS, GUM_PRICE, GUM_PRIZE, GUM_STRIPS, STAGE_PRIZE, STAGE_REPEAT,
   bottleSpots, drawStrip, spareStrips, type GumStrip, type PrlState,
 } from '../data/prlFun';
 import type { JobSpot } from '../engine/Engine';
@@ -45,6 +45,7 @@ const STYLES = `
 .sz-fun button:focus-visible{outline:3px solid #d9781f;outline-offset:2px}
 .sz-fun button:disabled{background:#b5ab93;color:#5f5847;border-color:#a2977d;cursor:default}
 .sz-fun .fun-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.sz-fun button[aria-pressed="false"]{background:#f3ecd8;color:#2a2320;border-color:#8f6f3e}
 .sz-fun canvas{display:block;width:100%;height:auto;border:2px solid #2a2320;border-radius:4px;touch-action:none}
 .sz-fun .fun-msg{min-height:1.5em;font-weight:700;color:#8a2a1c}
 .sz-fun .fun-stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
@@ -219,6 +220,12 @@ export class PrlFunController {
     this.overlay.querySelector<HTMLButtonElement>('[data-focus]')?.focus();
   }
 
+  /** Wspólny wybór trudności dla kapsli i flippera. */
+  private levelRow(): string {
+    const now = this.cb.getState().level;
+    return `<div class="fun-row" role="group" aria-label="Trudność">${FUN_LEVELS.map((l, i) => `<button type="button" data-fun="level" data-val="${i}" aria-pressed="${i === now}">${l.name}</button>`).join('')}</div>`;
+  }
+
   private viewCaps(): [string, string, string] {
     if (this.race) {
       return [`Wyścig Pokoju · ${this.race.stage.title}`, `<div class="fun-track"><canvas width="1080" height="720" aria-label="Trasa narysowana kredą"></canvas></div>
@@ -226,13 +233,13 @@ export class PrlFunController {
         <p>Wskaż kierunek, przytrzymaj, żeby zebrać siłę, i puść. Z klawiatury: strzałki i spacja. Kto wypadnie za kredę, wraca.</p>
         <div class="fun-row"><button type="button" data-fun="caps-menu">Wróć do etapów</button></div>`, ''];
     }
-    const won = this.cb.getState().stages;
+    const won = this.cb.getState().stages, pay = FUN_LEVELS[this.cb.getState().level].pay;
     const cards = CAPS_STAGES.map((s, i) => {
       const locked = i > 0 && !won.includes(CAPS_STAGES[i - 1].id), done = won.includes(s.id);
-      return `<article><b>${s.title}</b><span>${s.note}</span><span>${done ? `Wygrany. Powtórka: ${zl(STAGE_REPEAT)}` : `Nagroda: ${zl(STAGE_PRIZE * (i + 1))}`}</span>
+      return `<article><b>${s.title}</b><span>${s.note}</span><span>${done ? `Wygrany. Powtórka: ${zl(STAGE_REPEAT * pay)}` : `Nagroda: ${zl(STAGE_PRIZE * (i + 1) * pay)}`}</span>
         <button type="button" data-fun="caps-start" data-val="${i}"${locked ? ' disabled' : ''}${!locked && !done ? ' data-focus' : ''}>${locked ? 'Najpierw poprzedni etap' : 'Startuj'}</button></article>`;
     }).join('');
-    return ['Wyścig Pokoju', `<p>Kapsel z biało-czerwoną flagą pod szkiełkiem, trasa kredą, trzech rywali. Pierwszy na mecie bierze pulę.</p><div class="fun-stages">${cards}</div><p class="fun-msg" role="status">${this.message}</p>`, ''];
+    return ['Wyścig Pokoju', `<p>Kapsel z biało-czerwoną flagą pod szkiełkiem, trasa kredą, trzech rywali. Pierwszy na mecie bierze pulę. Im trudniej, tym pewniejsza ręka rywali i większa pula, a na trudnym pstrykasz ostatni.</p>${this.levelRow()}<div class="fun-stages">${cards}</div><p class="fun-msg" role="status">${this.message}</p>`, ''];
   }
 
   private viewPinball(): [string, string, string] {
@@ -241,6 +248,7 @@ export class PrlFunController {
       <p class="fun-msg" data-msg role="status">${this.message}</p>
       <p>Rekord: <b data-best>${st.flipper}</b> · ${next ? `przy ${next.score} pkt nagroda ${zl(next.zloty)}` : 'wszystkie nagrody odebrane'}</p>
       <p>Łapki: ← → albo A i D (na ekranie lewa i prawa połowa stołu). Spacja: przytrzymaj i puść, żeby wystrzelić kulkę.</p>
+      ${this.ball && !this.ball.over ? '' : `${this.levelRow()}<p>${['Pięć kulek, lżejszy stół, szybko stracona kulka wraca. Punkty ×0,5.', 'Trzy kulki, stół jak w Ustce.', 'Trzy kulki, stromy stół. Punkty ×2.'][st.level]}</p>`}
       <div class="fun-row"><button type="button" data-fun="ball-start">Wrzuć monetę · ${zl(FLIPPER_PRICE)}</button></div>`, 'is-narrow'];
   }
 
@@ -288,9 +296,14 @@ export class PrlFunController {
     const st = this.cb.getState();
     switch (btn.dataset.fun) {
       case 'close': return this.close();
+      case 'level':
+        st.level = Number(val);
+        this.cb.setState(st);
+        this.cb.sound('click');
+        break;
       case 'caps-menu': this.race = null; break;
       case 'caps-start':
-        this.race = new CapsRace(CAPS_STAGES[Number(val)]);
+        this.race = new CapsRace(CAPS_STAGES[Number(val)], Math.random, st.level === 2);
         this.hold = -1;
         this.wait = 0;
         this.lookAhead();
@@ -299,7 +312,7 @@ export class PrlFunController {
       case 'ball-start':
         if (this.ball && !this.ball.over) { this.message = 'Najpierw dokończ te kulki.'; this.say(this.message); return; }
         if (!this.cb.spendCash(FLIPPER_PRICE)) { this.message = 'Automat połyka tylko pełne dwadzieścia złotych.'; break; }
-        this.ball = new Pinball();
+        this.ball = new Pinball(Math.random, FUN_LEVELS[st.level]);
         this.message = '';
         this.cb.sound('cash');
         break;
@@ -495,7 +508,7 @@ export class PrlFunController {
       this.wait += dt;
       if (this.wait > 0.55) {
         this.wait = 0;
-        const a = r.aim(1.5);
+        const a = r.aim(FUN_LEVELS[this.cb.getState().level].shake);
         r.flick(a.angle, a.power);
         this.cb.sound('tick');
       }
@@ -509,7 +522,7 @@ export class PrlFunController {
       const place = r.caps[0].finished || r.order.length + 1, st = this.cb.getState();
       const i = CAPS_STAGES.indexOf(r.stage), fresh = !st.stages.includes(r.stage.id);
       if (place === 1) {
-        const pay = fresh ? STAGE_PRIZE * (i + 1) : STAGE_REPEAT;
+        const pay = (fresh ? STAGE_PRIZE * (i + 1) : STAGE_REPEAT) * FUN_LEVELS[st.level].pay;
         if (fresh) st.stages.push(r.stage.id);
         this.cb.setState(st);
         this.cb.addCash(pay, `Wyścig Pokoju: ${r.stage.title}`);
@@ -619,6 +632,9 @@ export class PrlFunController {
 
   // ── flipper ──
 
+  /** jak długo jeszcze widać komunikat o zwrocie kulki */
+  private note = 0;
+
   private shoot(): void {
     if (this.pull < 0) return;
     this.ball?.launch(Math.min(1, this.pull / 0.9));
@@ -633,9 +649,11 @@ export class PrlFunController {
       b.update(dt);
       if (b.sound) {
         this.cb.sound(b.sound === 'bump' ? 'hit' : b.sound === 'bonus' ? 'win' : 'tick');
+        if (b.sound === 'save') this.note = 2.5;
         b.sound = '';
       }
-      this.say(`Punkty: ${b.score} · kulki: ${b.balls}${b.combo > 1 ? ` · mnożnik ×${b.combo}` : ''}`);
+      this.note = Math.max(0, this.note - dt);
+      this.say(this.note > 0 ? 'Kulka wraca, gramy dalej.' : `Punkty: ${b.score} · kulki: ${b.balls}${b.combo > 1 ? ` · mnożnik ×${b.combo}` : ''}`);
       if (b.over) this.endBall(b);
     }
     if (this.canvas) this.drawBall(b);

@@ -17,7 +17,7 @@ export const SURFACES: Record<SurfaceId, { grip: number; roll: number; wet: numb
   gravel: { grip: 0.72, roll: 0.7, wet: 0.82, rumble: 0.45 },
   grass: { grip: 0.64, roll: 1.5, wet: 0.82, rumble: 0.6 },
   sand: { grip: 0.52, roll: 3.2, wet: 1.08, rumble: 0.35 },
-  snow: { grip: 0.45, roll: 1.3, wet: 0.95, rumble: 0.3 },
+  snow: { grip: 0.52, roll: 1.3, wet: 0.95, rumble: 0.3 },
   rock: { grip: 0.7, roll: 1.2, wet: 0.85, rumble: 0.9 },
   mud: { grip: 0.5, roll: 3.8, wet: 0.9, rumble: 0.3 },
 };

@@ -39,14 +39,16 @@ export class CapsRace {
   event: 'none' | 'out' | 'finish' | 'hit' = 'none';
   private readonly at: number[] = [0];
 
-  constructor(readonly stage: CapsStage, private readonly rnd: () => number = Math.random) {
+  /** `last`: rywale pstrykają przed graczem. */
+  constructor(readonly stage: CapsStage, private readonly rnd: () => number = Math.random, last = false) {
+    if (last) this.turn = 1;
     const p = stage.path;
     for (let i = 1; i < p.length; i++) this.at.push(this.at[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
     this.length = this.at[p.length - 1];
     const dx = (p[1][0] - p[0][0]) / this.at[1], dy = (p[1][1] - p[0][1]) / this.at[1];
     this.caps = TEAMS.map((t, i) => {
-      const side = (i % 2 ? 1 : -1) * stage.width * 0.2, back = 14 + (i < 2 ? 27 : 0);
-      const x = p[0][0] + dx * (back - 6) - dy * side, y = p[0][1] + dy * (back - 6) + dx * side;
+      const side = (i % 2 ? 1 : -1) * stage.width * 0.2, ahead = 14 + (i < 2 ? 27 : 0);
+      const x = p[0][0] + dx * (ahead - 6) - dy * side, y = p[0][1] + dy * (ahead - 6) + dx * side;
       return { ...t, x, y, vx: 0, vy: 0, sx: x, sy: y, progress: 0, finished: 0 };
     });
     for (const c of this.caps) c.progress = this.project(c.x, c.y, 0).s;
