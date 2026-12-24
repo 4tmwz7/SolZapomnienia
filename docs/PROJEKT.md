@@ -100,7 +100,7 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 - po dodaniu wyżyn i wzgórz: jazda autem po Puszczy Solnej i polach (automat dojechał ze wsi do Szybu-7, centrum, warsztatu, na lotnisko, do kurortu i Obiektu 04), wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
 - w miasteczku nad morzem: FPS na zwykłym komputerze, jazda wszystkimi ulicami po kolei (jezdnie sprawdził test kolizji: zawadzają tylko auta przy krawężnikach),
 - po nocy 23/24 grudnia: przejście fabuł ręcznie, krok po kroku (automat 24 grudnia przeszedł wszystkie trzy według karty CEL, z teleportacją między celami), walka w trybie fabularnym ręcznie (automat pokonał łomem sześciu zwykłych wrogów i obu bossów, zginął i obudził się w osadzie), FPS na zwykłym komputerze (testy szły na programowym rasteryzatorze),
-- modele jazdy innych pojazdów niż Fiat 125p i Polonez, jazda w śniegu, obracana minimapa,
+- jazda w śniegu, obracana minimapa (wszystkie 10 pojazdów automat rozpędził, zahamował i skręcił nimi na pasie lotniska),
 - wersja na Androida na prawdziwym telefonie: płynność, zużycie pamięci (gra zajmuje ok. 550 MB), dźwięk, wycięcia w ekranie,
 - `.exe` na Windowsie z prawdziwą kartą graficzną (GitHub Actions sprawdza tylko start do ekranu tytułowego),
 - wcześniej: pościg wrogów, śmierć w trybie fabularnym, pad, dźwięki, HDR, kolej linowa, wejście szlakiem na szczyt 2000 m.
