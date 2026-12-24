@@ -111,3 +111,38 @@ float mgNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
   mat.customProgramCacheKey = () => key + '|runo';
   return mat;
 }
+
+/** Naturalny głaz: ziarno, żyły, spękania i porost liczone z położenia, bez tekstury (mur z cegieł na kamieniu razi). */
+export function boulderSkin<T extends THREE.MeshStandardMaterial>(mat: T): T {
+  const base = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey.call(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    base.call(mat, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', /* glsl */ `#include <common>
+float bsHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float bsNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  vec2 e = vec2(1.0, 0.0);
+  return mix(mix(mix(bsHash(i), bsHash(i + e.xyy), f.x), mix(bsHash(i + e.yxy), bsHash(i + e.xxy), f.x), f.y),
+             mix(mix(bsHash(i + e.yyx), bsHash(i + e.xyx), f.x), mix(bsHash(i + e.yxx), bsHash(i + e.xxx), f.x), f.y), f.z);
+}
+float bsRelief = 0.0;`)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+  {
+    vec3 p = vAtPos;
+    float d = length(p - cameraPosition), near = 1.0 - smoothstep(14.0, 60.0, d);
+    float broad = bsNoise(p * 0.9 + 4.0), mid = bsNoise(p * 3.4), fine = mix(0.5, bsNoise(p * 17.0) * 0.6 + bsNoise(p * 41.0) * 0.4, near);
+    float bed = bsNoise(vec3(p.x * 0.7, (p.y + p.x * 0.3 + p.z * 0.17) * 6.0, p.z * 0.7));
+    float crack = 1.0 - smoothstep(0.0, 0.035, abs(bsNoise(p * vec3(1.7, 1.1, 1.7) + 19.0) - 0.5));
+    diffuseColor.rgb *= (0.62 + 0.5 * broad) * (0.74 + 0.5 * mid) * (0.7 + 0.6 * fine) * (0.86 + 0.28 * bed) * mix(vec3(0.92, 0.97, 1.05), vec3(1.10, 1.0, 0.86), broad);
+    diffuseColor.rgb *= 1.0 - 0.55 * crack * near;
+    // porosty: jasne, okrągłe łatki
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.43, 0.30) * (0.7 + 0.6 * fine), smoothstep(0.66, 0.76, bsNoise(p * 2.3 + 41.0)) * 0.6);
+    bsRelief = (mid * 0.05 + bed * 0.03 + fine * 0.022 - crack * 0.05) * near;
+  }`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = atBump(-vViewPosition, normal, bsRelief, faceDirection);');
+  };
+  mat.customProgramCacheKey = () => key + '|glaz';
+  return mat;
+}

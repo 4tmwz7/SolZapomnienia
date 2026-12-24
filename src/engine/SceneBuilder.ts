@@ -26,6 +26,7 @@
  */
 
 import * as THREE from 'three';
+import { boulderSkin } from './weathering';
 import type {
   ArtifactDef,
   EchoDef,
@@ -2161,7 +2162,17 @@ function makeUprooted(seed: number): THREE.BufferGeometry {
 
 function makeDeadTree(seed: number, spread: number): THREE.BufferGeometry {
   const p = newParts();
-  growBranches(p, makeRng(seed), { height: 1.9, radius: 0.19, lean: 0.16, levels: 3, children: 2, spread, lift: 0.32, gnarl: 0.5 });
+  const rnd = makeRng(seed);
+  const tips = growBranches(p, rnd, { height: 2.1, radius: 0.135, lean: 0.14, levels: 3, children: 2, spread, lift: 0.4, gnarl: 0.42 });
+  // drobne gałązki na końcach: bez nich korona wygląda jak kolce
+  for (const tip of tips) {
+    const out = new THREE.Vector3(tip.x, 0.35, tip.z).normalize();
+    for (let k = 0; k < 3; k++) {
+      const dir = out.clone().add(new THREE.Vector3((rnd() - 0.5) * 1.5, (rnd() - 0.35) * 1.1, (rnd() - 0.5) * 1.5)).normalize();
+      const from = tip.clone().addScaledVector(out, -k * 0.07), len = 0.24 + rnd() * 0.32;
+      pushTube(p, [from, from.clone().addScaledVector(dir, len * 0.55), from.clone().addScaledVector(dir, len).add(new THREE.Vector3(0, len * 0.16, 0))], [0.009, 0.006, 0.002], 3, 1, 0.3, 6);
+    }
+  }
   return partsGeometry(p);
 }
 
@@ -3020,9 +3031,10 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     { sway: 0.05, moss: 0.35 },
   );
   const rockMat = applyAtmosphere(
-    new THREE.MeshStandardMaterial({ map: tex.stone.map, bumpMap: tex.stone.orm, bumpScale: 4, roughness: 0.95 }),
+    new THREE.MeshStandardMaterial({ color: 0x8d887c, roughness: 0.95 }),
     { moss: 0.65 },
   );
+  boulderSkin(rockMat);
   const crystalMat = applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.24, metalness: 0.04, emissive: 0x131a18 }), { rim: 0.55 });
   const near = <T extends THREE.Material>(m: T): T => withLod(m, 0, LOD_NEAR);
   const willowLeaf = near(leafMat(tex.willow, 0xffffff, 0.24));

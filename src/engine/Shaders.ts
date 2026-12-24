@@ -411,6 +411,10 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
     // otoczaki w tej skali miałyby metr i udawałyby bruk na łąkach
     float broad = atNoise(vAtPos.xz * 0.043 + 5.0), patchy = atNoise(vAtPos.xz * 0.29 + 11.0) * 0.6 + atNoise(vAtPos.xz * 0.81) * 0.4;
     g2.z = 0.28 + 0.42 * patchy;
+    // zwarty bruk tylko tam, gdzie zwir rzadzi (ulice i place); na lace otoczaki wychodza latami
+    float level = smoothstep(0.86, 0.95, abs(normalize(cross(dFdx(vAtPos), dFdy(vAtPos))).y));
+    float cobbled = level * smoothstep(0.5, 0.72, vAtSplat.z / max(vAtSplat.x + vAtSplat.y + vAtSplat.z + vAtSplat.w, 1e-3));
+    g1.z = mix(0.30 + 0.34 * g1.y, g1.z, max(cobbled, level * smoothstep(0.56, 0.72, patchy)));
     vec4 w = max(vAtSplat * (0.35 + g1 * 0.9 + g2 * 0.4) - 0.2 * max(max(vAtSplat.x, vAtSplat.y), max(vAtSplat.z, vAtSplat.w)), 0.0);
     w /= max(w.x + w.y + w.z + w.w, 1e-3);
     float near = dot(w, g1);
@@ -431,14 +435,16 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
     // sciany skalne w gorach: rysunek rzutowany z boku, ulozone warstwy i rysy zamiast rozciagnietego zwiru
     vec3 px = dFdx(vAtPos);
     vec3 py = dFdy(vAtPos);
-    if (w.z > 0.2 && vAtPos.y > 9.0) {
+    if (w.z > 0.2) {
       vec3 fn = abs(normalize(cross(px, py)));
-      float k = smoothstep(0.2, 0.55, w.z) * smoothstep(9.0, 15.0, vAtPos.y) * smoothstep(0.9, 0.74, fn.y);
+      float k = smoothstep(0.2, 0.55, w.z) * mix(smoothstep(0.86, 0.72, fn.y), smoothstep(0.9, 0.74, fn.y), smoothstep(9.0, 15.0, vAtPos.y));
       if (k > 0.01) {
         float side = smoothstep(0.35, 0.65, fn.x / (fn.x + fn.z + 1e-4));
         const vec2 S1 = vec2(0.13, 0.11);
         float r1 = mix(textureGrad(uAtGround, vAtPos.xy * S1, px.xy * S1, py.xy * S1).z, textureGrad(uAtGround, vAtPos.zy * S1, px.zy * S1, py.zy * S1).z, side);
         float along = vAtPos.x * 0.83 + vAtPos.z * 0.57;
+        // niskie skarpy to glina i rumosz, nie sciana z glazow
+        r1 = mix(atNoise(vec2(along * 1.7, vAtPos.y * 2.3)) * 0.6 + atNoise(vec2(along * 5.3, vAtPos.y * 6.1)) * 0.4, r1, smoothstep(9.0, 15.0, vAtPos.y));
         float warp = atNoise(vec2(along * 0.05, vAtPos.y * 0.03)) * 5.0 + atNoise(vec2(along * 0.012 + 7.0, vAtPos.y * 0.01)) * 22.0;
         float tilt = vAtPos.y + along * 0.3 + warp;
         float band = atNoise(vec2(tilt * 0.24, along * 0.02)) - 0.5;
