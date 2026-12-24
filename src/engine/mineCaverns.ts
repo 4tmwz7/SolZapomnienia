@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { FLOODS, Kit, mat4, Signs, smooth, type Mats, type SignStyle } from './mineKit';
 import { cavernDome, cavernFloor, cavernPorts, cavernQ, floorGrid, rockNoise, WALL_TOP, type MineCavern } from './mineLevels';
-import { furnishCavern } from './mineWorks';
+import { furnishCavern, prepareCavern } from './mineWorks';
 
 /** Reflektor groty, współrzędne względem środka groty i poziomu torów. */
 export interface FloodLamp {
@@ -465,6 +465,9 @@ export function openSite(m: Mats, signs: Signs, rnd: () => number, name: string,
 export function* buildCavern(c: MineCavern, m: Mats, signs: Signs, rnd: () => number): Generator<void, BuiltCavern> {
   const { ctx, built } = openSite(m, signs, rnd, `jaskinia-${c.id}`, { x: c.x, y: c.level, z: c.z }, (u, v) => cavernFloor(c, u, v), c);
   const { group, k } = ctx;
+  floorGrid(c);
+  yield;
+  yield* prepareCavern(ctx);
   furnishCavern(ctx);
   yield;
   portals(ctx);

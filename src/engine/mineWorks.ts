@@ -1109,6 +1109,15 @@ function breach(ctx: CavernCtx): void {
   dust(ctx, 700, 0xc9f4ea, -16, 48);
 }
 
+/** Drogie faktury tafli i wodospadu, każda w osobnej klatce, zanim zacznie się wyposażanie groty. */
+export function* prepareCavern(ctx: CavernCtx): Generator<void> {
+  if (ctx.c.water === undefined) return;
+  ripple();
+  yield;
+  streaks();
+  yield;
+}
+
 export function furnishCavern(ctx: CavernCtx): void {
   ({ pit, lake, chapel, crystal: crystalHall, pillars: pillarHall, town, breach } as const)[ctx.c.kind](ctx);
 }
