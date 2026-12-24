@@ -14,7 +14,7 @@ import { RESORT_Y, SEA_Y } from './SeaBuilder';
 import { BANDSHELL, FUNFAIR, MARKET, PORT, SIDEWALK, SPA, TOWN_STREETS, townLots, type TownLot } from './SeasidePlan';
 import { patchLanes, paved, SURF } from './paving';
 import { applyAtmosphere } from './Shaders';
-import { treeKit, type TreeItem } from './landTrees';
+import { V, treeKit, underwood, type TreeItem } from './landTrees';
 
 export interface SeasideTown {
   group: THREE.Group;
@@ -49,6 +49,8 @@ class Local {
   readonly dark: Geo[] = [];
   readonly lights: Geo[] = [];
   readonly signs: Geo[] = [];
+  /** x, z, skala, los */
+  readonly shrubs: number[][] = [];
   constructor(private seed: number) {}
   rnd(): number {
     this.seed = (Math.imul(this.seed ^ 0x9e3779b9, 1664525) + 1013904223) >>> 0;
@@ -337,8 +339,9 @@ function cottage(b: Local, l: TownLot): void {
   bush(b, w / 2 + 0.2, d / 2 + 2.6, 1.1);
 }
 
+/** Krzew ozdobny: miejsce trafia na listę domu, a rysują go wspólne instancje z liści. */
 function bush(b: Local, x: number, z: number, r: number): void {
-  for (let i = 0; i < 3; i++) b.add(paint(new THREE.SphereGeometry(r * (0.7 + b.rnd() * 0.3), 10, 7).scale(1, 0.8, 1).translate(x + (b.rnd() - 0.5) * r, r * 0.5, z + (b.rnd() - 0.5) * r), b.pick([0x4a6a34, 0x55773a, 0x3f5c30])));
+  for (let i = 0; i < 2; i++) b.shrubs.push([x + (b.rnd() - 0.5) * r, z + (b.rnd() - 0.5) * r, r * (0.62 + b.rnd() * 0.3), b.rnd()]);
 }
 
 const MAKERS = { hotel, pensjonat: pension, pawilon: pavilion, kamienica: tenement, domek: cottage } as const;
@@ -397,10 +400,13 @@ function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<voi
   };
 
   // ── działki ──
+  const shrubs: number[][] = [];
   for (const l of townLots()) {
     const b = new Local(l.seed);
     MAKERS[l.kind](b, l);
     b.place(blockAt(l.x, l.z), l.x, Y, l.z, l.face < 0 ? -Math.PI / 2 : Math.PI / 2);
+    const turn = l.face < 0 ? -1 : 1;
+    for (const [sx, sz, r, h] of b.shrubs) shrubs.push([l.x + turn * sz, l.z - turn * sx, h * 6.283, r]);
     solid(l.x, l.z, l.d, l.w);
     if (l.kind === 'hotel') glowAt.push(l.x + l.face * (l.d / 2 + 2.6), Y + 2.9, l.z);
     yield;
@@ -462,8 +468,8 @@ function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<voi
     for (const list of cells.values()) {
       const im = new THREE.InstancedMesh(geo, mat, list.length);
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), k = new THREE.Vector3(), c = new THREE.Color();
-      list.forEach(([x, z, ry], i) => {
-        im.setMatrixAt(i, m.compose(v.set(x, y, z), q.setFromAxisAngle(up, ry), k.setScalar(scale ? scale(i) : 1)));
+      list.forEach(([x, z, ry, size], i) => {
+        im.setMatrixAt(i, m.compose(v.set(x, y, z), q.setFromAxisAngle(up, ry), k.setScalar(size ?? (scale ? scale(i) : 1))));
         if (colors) im.setColorAt(i, c.setHex(colors[(i * 7) % colors.length]));
       });
       im.computeBoundingSphere();
@@ -489,6 +495,7 @@ function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<voi
   instanced(lampPost(), lamps, plain);
   instanced(new THREE.CylinderGeometry(0.2, 0.13, 0.42, 8).translate(0, 4.04, 0), lamps, lampMat);
   instanced(bench(), benches, plain);
+  instanced(underwood().thicket[1], shrubs, treeKit().full[V.Apple].leafMat, Y - 0.05, [0xa6c078, 0x94b46c, 0xb8b870]);
   const lacquer = bodyPaint(applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.2 })));
   instanced(carModel(FIAT), cars, lacquer, Y + 0.06, [0xb8473a, 0x3f6a86, 0xd8c8a0, 0x5a7a52, 0xd98a3a, 0xe8e4da, 0x6a4a3a], undefined, FIAT);
   for (const [x, z] of trees) collision.addCircle(x, z, 0.3, GROUND);
