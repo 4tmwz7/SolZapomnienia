@@ -145,6 +145,16 @@ class NavRoute {
     for (const r of WILD_ROADS) if (r.kind === 'polna') track(`p_${r.id}`, r.pts, 9);
     // ulica wsi spina drogi polne, które kończą się na jej dwóch końcach
     for (const v of PROVINCE_VILLAGES) track(`wies_${v.name}`, [[v.x - 130, v.z], [v.x + 130, v.z]], 8);
+    // Jodłów: jedyny dojazd to polne drogi z siatki `wilderness()` w CapitalWorldBuilder (te same wzory),
+    // skrajem pól „Złotego Kłosa”, bo na samych polach ta siatka nie jest rysowana
+    const alongX = (k: number, z: number): [number, number] => [k * 1000 + 300 + 70 * Math.sin(z / 310 + k), z];
+    const alongZ = (k: number, x: number): [number, number] => [x, k * 1500 + 700 + 80 * Math.sin(x / 410 + k)];
+    const rim: Record<'zachod' | 'skraj' | 'poludnie', Array<[number, number]>> = { zachod: [], skraj: [], poludnie: [] };
+    for (let x = -6170; x <= -4600; x += 30) rim.zachod.push(alongZ(3, x));
+    for (let z = 5100; z <= 14320; z += 30) rim.skraj.push(alongX(-5, z));
+    for (let x = -4800; x <= 7640; x += 30) rim.poludnie.push(alongZ(9, x));
+    rim.poludnie.push([7670, 14100]);
+    for (const [id, pts] of Object.entries(rim)) track(`polna_${id}`, pts, 9);
     // szosy doliny: bez nich trasa szła prostą kreską od wsi do zapory, przez murki i drzewa
     for (const c of TERRAIN_CORRIDORS) {
       if (c.kind !== 'road') continue;

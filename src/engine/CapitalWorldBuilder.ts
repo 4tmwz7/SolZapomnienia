@@ -43,7 +43,7 @@ import { patchCityGround } from './CityGround';
 import { onRoadway } from './CityPlan';
 import { treadRect } from './footprints';
 import { cityY, configureUplands, onCityGround, slopeAt, uplandAt } from './uplands';
-import { configureLand, landDeck, landHeight, landPaint, patchFields, waterEdge } from './landTerrain';
+import { configureLand, landDeck, landHeight, landPaint, patchFields, roadEdge, waterEdge } from './landTerrain';
 import { inlandWater, lakeGeometry, quarryWater } from './InlandWater';
 import { CAR_SHAPES, bodyPaint, carDistance, carModel } from './parkedCars';
 import { buildFarmstead } from './farmstead';
@@ -2308,7 +2308,7 @@ class ChunkBuilder {
     if (this.rnd() < 0.35) {
       const x = this.x0 + 60 + this.rnd() * 380;
       const z = this.z0 + 60 + this.rnd() * 380;
-      if (!inCityRing(x, z) && !inRect(x, z, FARM) && this.free(x, z, 6)) {
+      if (!inCityRing(x, z) && !inRect(x, z, FARM) && this.free(x, z, 6) && roadEdge(x, z) > 5) {
         this.saltCluster(x, meshHeight(x, z), z, 2.2 + this.rnd() * 2);
         this.solid(x, z, 3, 3);
       }

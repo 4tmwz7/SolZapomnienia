@@ -76,7 +76,7 @@ Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −
 
 ### Drogi i nawigacja
 
-- **Osie dróg** są w kilku miejscach: ulice (`data/cityStreets.ts`), szosy (`data/wildlands.ts`, `data/massif.ts`), łączniki do A-47 (`data/linkRoads.ts`, bez importów), drogi doliny (`TERRAIN_CORRIDORS`, rodzaj `road`). `NavRoute.network()` łączy je w jeden graf; nowa droga musi tam trafić, inaczej GPS poprowadzi na przełaj. Ulice wsi też tam są, bo spinają drogi polne. Jodłów nie ma połączenia z siecią i GPS tam nie prowadzi.
+- **Osie dróg** są w kilku miejscach: ulice (`data/cityStreets.ts`), szosy (`data/wildlands.ts`, `data/massif.ts`), łączniki do A-47 (`data/linkRoads.ts`, bez importów), drogi doliny (`TERRAIN_CORRIDORS`, rodzaj `road`). `NavRoute.network()` łączy je w jeden graf; nowa droga musi tam trafić, inaczej GPS poprowadzi na przełaj. Ulice wsi też tam są, bo spinają drogi polne. Do Jodłowa prowadzą polne drogi z siatki `wilderness()`, dopisane tymi samymi wzorami (`polna_*`); na polach „Złotego Kłosa” ta siatka nie jest rysowana, więc trasa idzie ich skrajem.
 - **Zanim coś postawisz przy drodze**, sprawdź `onRoadway(x, z, zapas)` w mieście, a w dolinie odległość od osi korytarza. Punkty z `data/world.ts` też mają kolizje: tabliczki, echa i postacie potrafiły zamknąć jezdnię.
 - **Najazdy na mosty:** rzadka siatka gruntu gubi wąski nasyp, więc `landDeck` i `wildDeck` dostają wysokość gruntu i za pokładem schodzą do niej łagodnie (`DECK_RAMP`). Bez tego przy drodze do Brzozówki był próg 1,3 m, na którym auto wyskakiwało.
 - **W granicach miasta rządzi `cityY`**: domy i ulice stoją na tym wzorze, więc teren nie może być tam niczym podnoszony.
