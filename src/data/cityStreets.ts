@@ -385,34 +385,41 @@ export function pavedNear(x: number, z: number, r: number): Array<readonly [numb
 }
 
 export function nearestStreet(x: number, z: number, max = 600, skip?: string): NearStreet | null {
-  let best: NearStreet | null = null;
+  // zapytania bywają o kilkanaście metrów: komórki i odcinki poza zasięgiem odpadają przed liczeniem
+  let best: CityStreet | null = null, bd = max, bx = 0, bz = 0, bk = 0;
   const reach = Math.ceil(max / CELL);
   const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
   for (let ring = 0; ring <= reach; ring++) {
-    if (best && best.dist < (ring - 1) * CELL) break;
+    if (best && bd < (ring - 1) * CELL) break;
     for (let i = ci - ring; i <= ci + ring; i++) {
+      const ox = Math.max(i * CELL - x, x - (i + 1) * CELL, 0);
+      if (ox > bd) continue;
       for (let j = cj - ring; j <= cj + ring; j++) {
         if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== ring) continue;
+        const oz = Math.max(j * CELL - z, z - (j + 1) * CELL, 0);
+        if (ox * ox + oz * oz > bd * bd) continue;
         const list = grid.get(gkey(i, j));
         if (!list) continue;
         for (const [si, k] of list) {
           const s = streets[si];
           if (s.id === skip) continue;
           const a = s.pts[k - 1], b = s.pts[k];
+          if (Math.min(a[0], b[0]) - bd > x || Math.max(a[0], b[0]) + bd < x || Math.min(a[1], b[1]) - bd > z || Math.max(a[1], b[1]) + bd < z) continue;
           const dx = b[0] - a[0], dz = b[1] - a[1];
           const l2 = dx * dx + dz * dz || 1;
           const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
           const px = a[0] + dx * t, pz = a[1] + dz * t;
           const d = Math.hypot(x - px, z - pz);
-          if (d <= max && (!best || d < best.dist)) {
-            const l = Math.sqrt(l2);
-            best = { street: s, dist: d, x: px, z: pz, tx: dx / l, tz: dz / l };
+          if (d <= max && (!best || d < bd)) {
+            best = s; bd = d; bx = px; bz = pz; bk = k;
           }
         }
       }
     }
   }
-  return best;
+  if (!best) return null;
+  const a = best.pts[bk - 1], b = best.pts[bk], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.sqrt(dx * dx + dz * dz || 1);
+  return { street: best, dist: bd, x: bx, z: bz, tx: dx / l, tz: dz / l };
 }
 
 road('obwodnica', 'aleja', 'Obwodnica', CITY_RING, CITY_RING_WIDTH);

@@ -233,7 +233,7 @@ function buildBlock(i: number, j: number): Block {
     return inCity(x, z) && cityOpen(x, z, r) && !inPlaza(x, z, r);
   };
   const put = (list: Item[], x: number, z: number, r: number, it: Item): boolean => {
-    if (!offStreet(x, z, r) || !free(x, z, r)) return false;
+    if (!free(x, z, r) || !offStreet(x, z, r)) return false;
     taken.push([x, z, r]);
     list.push(it);
     return true;
@@ -250,7 +250,10 @@ function buildBlock(i: number, j: number): Block {
     let left = n;
     for (let k = 0; k < n * 4 && left > 0; k++) {
       const [x, z] = spot();
-      if (put(list, x, z, r, item(x, z, facing(x, z) + turn))) left--;
+      const it = item(x, z);
+      if (!put(list, x, z, r, it)) continue;
+      it.yaw = facing(x, z) + turn;
+      left--;
     }
   };
   const tree = (x: number, z: number, v: number, s: number): boolean => put(b.tree, x, z, 2, item(x, z, rnd() * 6, s, s, 0xffffff, v));
@@ -331,7 +334,12 @@ function buildBlock(i: number, j: number): Block {
           for (let k = 0; k < n * 5 && left > 0; k++) {
             const a = rnd() * 6.283, d = 16 + rnd() * 26;
             const x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d;
-            if (x >= X && x < X + BLOCK && z >= Z && z < Z + BLOCK && put(list, x, z, r, item(x, z, facing(x, z)))) left--;
+            if (x >= X && x < X + BLOCK && z >= Z && z < Z + BLOCK) {
+              const it = item(x, z);
+              if (!put(list, x, z, r, it)) continue;
+              it.yaw = facing(x, z);
+              left--;
+            }
           }
         }
       }
