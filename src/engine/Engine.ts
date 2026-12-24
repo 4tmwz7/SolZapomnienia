@@ -8635,8 +8635,8 @@ export class GameEngine {
         this.resetBoss(e);
         continue;
       }
-      // za kurtyną mgły i tak go nie widać, a to kilkadziesiąt wywołań na postać
-      e.rig.root.visible = Math.hypot(px - e.x, pz - e.z) < ATMOSPHERE.uAtRange.value + 60;
+      // za kurtyną mgły i z daleka (kilka pikseli) i tak go nie widać, a to kilkadziesiąt wywołań na postać
+      e.rig.root.visible = Math.hypot(px - e.x, pz - e.z) < Math.min(ATMOSPHERE.uAtRange.value + 60, 260 * e.traits.height);
 
       e.attackCooldownTimer = Math.max(0, e.attackCooldownTimer - dt);
       e.hitFlash = Math.max(0, e.hitFlash - dt);

@@ -826,6 +826,17 @@ function buildChunks(list: InstanceList, geo: THREE.BufferGeometry, mat: THREE.M
 
 const BAKE_CELL = 140;
 
+/** Widoczna wielkość bryły [m]: średnia geometryczna dwóch największych wymiarów (żerdź 6×0,1 m to ledwie 0,8). */
+function pieceSize(geo: THREE.BufferGeometry, scale: { x: number; y: number; z: number }): number {
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const bb = geo.boundingBox!;
+  const d = [(bb.max.x - bb.min.x) * Math.abs(scale.x), (bb.max.y - bb.min.y) * Math.abs(scale.y), (bb.max.z - bb.min.z) * Math.abs(scale.z)].sort((a, b) => b - a);
+  return Math.sqrt(d[0] * d[1]);
+}
+/** Dalej niż tyle własnych wielkości bryła ma niecałe dwa piksele; bliżej niż `PIECE_MIN` nie znika nic. */
+const PIECE_REACH = 480;
+const PIECE_MIN = 700;
+
 /** 24 wierzchołki (po 4 na ścianę, z normalną ściany) + fazy i narożniki rozpięte między nimi. */
 const BEVEL = (() => {
   const verts: Array<{ axis: number; sign: number; s: V3 }> = [];
@@ -889,6 +900,8 @@ interface Bucket {
   col: number[];
   wall: number[] | null;
   idx: number[];
+  /** największa widoczna bryła [m] */
+  piece: number;
 }
 
 interface BakeOpts {
@@ -953,9 +966,10 @@ class StaticBaker {
     const key = `${parent.id}|${mat.id}|${cast ? 1 : 0}${receive ? 1 : 0}|${cell}`;
     let b = this.buckets.get(key);
     if (!b) {
-      b = { parent, mat, cast, receive, pos: [], nor: [], uv: [], col: [], wall: info.wall ? [] : null, idx: [] };
+      b = { parent, mat, cast, receive, pos: [], nor: [], uv: [], col: [], wall: info.wall ? [] : null, idx: [], piece: 0 };
       this.buckets.set(key, b);
     }
+    b.piece = Math.max(b.piece, pieceSize(geo, scale));
     const h1 = hashInt(Math.round(e[12] * 13), Math.round(e[14] * 13), Math.round(e[13] * 17));
     const h2 = hashInt(Math.round(e[14] * 11), Math.round(e[12] * 7), 5);
     const tint = o.tint ?? _bkWhite;
@@ -1151,6 +1165,7 @@ class StaticBaker {
       m.castShadow = b.cast;
       m.receiveShadow = b.receive;
       m.userData.keep = true;
+      m.userData.piece = b.piece;
       b.parent.add(m);
     }
     this.buckets.clear();
@@ -3001,7 +3016,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
   }
   const flora: FloraBatch[] = [];
   /** Obiekty ukrywane, gdy gracz jest dalej niż `far` — i tak toną we mgle. */
-  const farChunks: Array<{ mesh: THREE.Object3D; x: number; z: number; far: number; rad: number; tall: boolean; /** LOD 1: kafel w całości bliższy niż tyle jest zbędny */ near?: number; /** drzewa: rysuj tylko instancje bliższe niż tyle */ trim?: number }> = [];
+  const farChunks: Array<{ mesh: THREE.Object3D; x: number; z: number; far: number; rad: number; tall: boolean; /** LOD 1: kafel w całości bliższy niż tyle jest zbędny */ near?: number; /** drzewa: rysuj tylko instancje bliższe niż tyle */ trim?: number; /** największa bryła w paczce [m] — ze szczytu i z samolotu drobnica znika wcześniej */ piece?: number }> = [];
   interface TreeSite {
     kind: Tree;
     m: THREE.Matrix4;
@@ -10567,7 +10582,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
         else if (o.userData.keep) {
           const s = (o as THREE.Mesh).geometry.boundingSphere!;
           bPos.copy(s.center).applyMatrix4(o.matrixWorld);
-          farChunks.push({ mesh: o, x: bPos.x, z: bPos.z, far: Infinity, rad: s.radius, tall: s.center.y + s.radius * 0.6 > 34 });
+          farChunks.push({ mesh: o, x: bPos.x, z: bPos.z, far: Infinity, rad: s.radius, tall: s.center.y + s.radius * 0.6 > 34, piece: o.userData.piece as number | undefined });
         } else for (const c of o.children) visit(c);
       };
       visit(root);
@@ -10678,10 +10693,13 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     }
 
     for (const b of flora) {
+      let top = 0;
+      for (const m of b.list.matrices) top = Math.max(top, m.getMaxScaleOnAxis());
+      const piece = pieceSize(b.geo, bScale.setScalar(top));
       for (const im of buildChunks(b.list, b.geo, b.mat, b.cast, b.tree ? TREE_CELL : INST_CELL)) {
         root.add(im);
         im.computeBoundingSphere();
-        farChunks.push({ mesh: im, x: im.boundingSphere!.center.x, z: im.boundingSphere!.center.z, far: b.far > 0 ? b.far : Infinity, rad: im.boundingSphere!.radius, tall: im.boundingSphere!.center.y > 26, trim: b.tree ? LOD_NEAR * 1.06 + 45 : undefined });
+        farChunks.push({ mesh: im, x: im.boundingSphere!.center.x, z: im.boundingSphere!.center.z, far: b.far > 0 ? b.far : Infinity, rad: im.boundingSphere!.radius, tall: im.boundingSphere!.center.y > 26, trim: b.tree ? LOD_NEAR * 1.06 + 45 : undefined, piece });
       }
     }
 
@@ -11005,6 +11023,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       for (const c of farChunks) {
         const d = Math.hypot(c.x - p.playerX, c.z - p.playerZ);
         c.mesh.visible = c.near === undefined ? d - c.rad < Math.min(c.far, c.tall ? reach * 1.5 : reach) : d - c.rad < c.far && d + c.rad > c.near;
+        if (c.piece !== undefined && d - c.rad > Math.max(PIECE_MIN, c.piece * PIECE_REACH)) c.mesh.visible = false;
         // 45 m zapasu: przejście LOD liczy się od kamery, a ta stoi za graczem i zdąży się ruszyć do następnego przeliczenia
         if (c.trim !== undefined && c.mesh.visible) {
           if (d + c.rad < c.trim) (c.mesh as THREE.InstancedMesh).count = (c.mesh as THREE.InstancedMesh).instanceMatrix.count;
