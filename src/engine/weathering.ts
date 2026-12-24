@@ -120,6 +120,46 @@ float mgNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
   return mat;
 }
 
+/** Żywopłoty (nasycona zieleń w kolorze wierzchołka): drobne liście i cień między nimi zamiast gładkiego plastiku. */
+export function leafySkin<T extends THREE.MeshStandardMaterial>(mat: T): T {
+  const base = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey.call(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    base.call(mat, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', /* glsl */ `#include <common>
+float lfRelief = 0.0;
+float lfHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+/** x: jasność liścia, y: bliskość środka */
+vec2 lfLeaf(vec2 p) {
+  vec2 c = floor(p), f = p - c; float best = 9.0, id = 0.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 g = vec2(float(i), float(j)); float h = lfHash(c + g), a = h * 6.283;
+    vec2 d = g + 0.5 + (vec2(h, lfHash(c + g + 7.0)) - 0.5) * 0.8 - f;
+    d = vec2(d.x * cos(a) - d.y * sin(a), (d.x * sin(a) + d.y * cos(a)) * 1.9);
+    float l = dot(d, d) + h * 0.12; if (l < best) { best = l; id = h; }
+  }
+  return vec2(id, 1.0 - smoothstep(0.05, 0.62, best));
+}`)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+  {
+    float leafy = smoothstep(1.25, 1.55, vColor.g / max(vColor.r, 0.004)) * smoothstep(1.7, 2.4, vColor.g / max(vColor.b, 0.004));
+    float d = length(vAtPos - cameraPosition), near = 1.0 - smoothstep(16.0, 48.0, d);
+    if (leafy > 0.01 && near > 0.0) {
+      vec3 n = abs(inverseTransformDirection(normalize(vNormal), viewMatrix));
+      vec2 q = n.y > max(n.x, n.z) ? vAtPos.xz : n.x > n.z ? vAtPos.zy : vAtPos.xy;
+      vec2 a = lfLeaf(q * 21.0);
+      float k = (0.5 + 0.5 * a.y) * (0.86 + 0.44 * a.x);
+      diffuseColor.rgb *= mix(vec3(1.0), k * mix(vec3(0.86, 0.96, 0.9), vec3(1.34, 1.16, 0.72), a.x), leafy * near);
+      lfRelief = a.y * 0.02 * leafy * near;
+    }
+  }`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  if (lfRelief > 0.0) normal = atBump(-vViewPosition, normal, lfRelief, faceDirection);');
+  };
+  mat.customProgramCacheKey = () => key + '|listowie';
+  return mat;
+}
+
 /** Naturalny głaz: ziarno, żyły, spękania i porost liczone z położenia, bez tekstury (mur z cegieł na kamieniu razi). */
 export function boulderSkin<T extends THREE.MeshStandardMaterial>(mat: T): T {
   const base = mat.onBeforeCompile;

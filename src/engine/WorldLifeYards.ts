@@ -4,6 +4,7 @@
  * ścieżki i drobiazgi do 350 m. Wszystko instancjonowane, układ kwartału jest deterministyczny i liczony raz.
  */
 import * as THREE from 'three';
+import { leafySkin } from './weathering';
 import { cullInstances, instancesChanged } from './InstanceCulling';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CITY_PLAZA } from './CapitalWorldBuilder';
@@ -495,6 +496,7 @@ export class CityYards {
   constructor(fleet: readonly BakedVehicle[]) {
     this.group.name = 'city-yards';
     const solid = applyAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), { rim: 0.05 });
+    const leafy = leafySkin(applyAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 })));
     const flat = applyAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
     const make = (geo: THREE.BufferGeometry, mat: THREE.Material, cap: number): THREE.InstancedMesh => {
       const m = new THREE.InstancedMesh(geo, mat, cap);
@@ -506,7 +508,7 @@ export class CityYards {
       cullInstances(m);
       return m;
     };
-    for (const k of KINDS) this.meshes.set(k, make(GEO[k](), k === 'path' ? flat : solid, CAP[k]));
+    for (const k of KINDS) this.meshes.set(k, make(GEO[k](), k === 'path' ? flat : k === 'hedge' || k === 'bed' ? leafy : solid, CAP[k]));
     // własne kopie geometrii aut (oryginały należą do ruchu ulicznego)
     for (const v of PARKED) this.cars.push({ near: make(fleet[v].body.clone(), solid, 80), far: make(fleet[v].low.clone(), solid, 260) });
     this.trees = new Trees(this.group);

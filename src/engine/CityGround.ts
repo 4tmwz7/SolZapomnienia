@@ -86,6 +86,8 @@ float cgJoint(vec2 p, vec2 s, float w) {
   float px = max(fwidth(p.x), fwidth(p.y));
   return (1.0 - smoothstep(w, w + px, min(d.x, d.y))) * (1.0 - smoothstep(s.x * 0.12, s.x * 0.5, px));
 }
+float cgHard = 0.0;
+vec3 cgCol = vec3(0.0);
 vec3 cityGround(vec3 base, vec2 p) {
   vec2 warp = vec2(cgNoise(p / 23.0), cgNoise(p / 23.0 + 17.0)) - 0.5;
   vec2 uv = (p + warp * 26.0 - vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)})) / ${SIZE.toFixed(1)};
@@ -125,7 +127,12 @@ vec3 cityGround(vec3 base, vec2 p) {
   yard = mix(yard, vec3(0.022, 0.02, 0.022), smoothstep(0.7, 0.82, cgNoise(p / 3.4 + 9.0)) * 0.8);
   yard = mix(yard, vec3(0.11, 0.16, 0.04) * (0.7 + 0.6 * fine), smoothstep(0.68, 0.8, cgNoise(p / 4.7 + 71.0)) * smoothstep(0.35, 0.7, fine + mid * 0.4));
 
-  vec3 c = (grass * m.r + cobble * m.g + slab * m.b + yard * m.a) / sum;
+  // trawnik kończy się poszarpaną krawędzią, a nie zieloną mgiełką na płytach
+  float hard = m.g + m.b + m.a, paved = smoothstep(0.42, 0.56, hard / sum + (mid - 0.5) * 0.3 + (fine - 0.5) * 0.12);
+  vec3 c = mix(grass, (cobble * m.g + slab * m.b + yard * m.a) / max(hard, 0.001), paved);
+  // łatki łąk i ściółki działają po tej funkcji i barwiły płyty na zielono: twardy grunt wraca na końcu
+  cgHard = paved * smoothstep(0.0, 0.7, sum);
+  cgCol = c;
   return mix(base, c, smoothstep(0.0, 0.7, sum));
 }
 `;
@@ -140,8 +147,9 @@ export function patchCityGround<T extends THREE.Material>(mat: T): T {
     shader.vertexShader = 'varying vec2 vCityXZ;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCityXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = cityGround(diffuseColor.rgb, vCityXZ);');
+      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = cityGround(diffuseColor.rgb, vCityXZ);')
+      .replace('#include <roughnessmap_fragment>', '  diffuseColor.rgb = mix(diffuseColor.rgb, cgCol, cgHard);\n#include <roughnessmap_fragment>');
   };
-  mat.customProgramCacheKey = () => key + '|city-ground';
+  mat.customProgramCacheKey = () => key + '|city-ground3';
   return mat;
 }

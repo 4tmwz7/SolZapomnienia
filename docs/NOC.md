@@ -23,3 +23,14 @@ okna z zasłonami i witryny (CityArchitecture), pakowanie siatek (packGeometry.t
 - Shader gruntu: żwir w skali 29 m udawał bruk, zastąpiony szumem; mokry grunt błyszczy tylko w zagłębieniach.
 - `atmosAmount`: w dolinie mgła słabnie z wysokością (stoki były białe pod ciemnymi drzewami).
 - Zrzuty z dna doliny rób z `WODA=0`, przy wysokiej wodzie kamera jest pod lustrem.
+
+## ok. 4:10 — do przeniesienia do PROJEKT.md
+- `boulderSkin` (weathering.ts): głaz bez tekstury; `Skin.Rock` + `boulder()` (wildKit) to samo dla brył z Kit; `leafySkin`: żywopłoty i rabaty.
+- Farma `farmstead.ts`; `parkedCars.ts` (`carModel`, `bodyPaint`, `carDistance`): jeden zestaw aut na wszystkie parkingi.
+- Dno lasu: ściółka i mech w `patchFields`, podszyt w WildlandsBuilder/LandscapeBuilder (`underwood()`), `inBrook` = bez trawy w strumieniach.
+- Runo ma rodzaje 0–10 w `COVERS` + `coverPools` (8 = wrzos wg `heathAt`, 9–10 = grzyby z geometrii).
+- Panorama w granicach mapy leży na −60 m (na 7,4 m zalewała doliny rzek), wzgórza za mapą rosną od krawędzi kwadratu, nie od promienia.
+- Łatki na `#include <color_fragment>`: późniejsza łatka wykonuje się WCZEŚNIEJ. Miasto kończy kolor przy `<roughnessmap_fragment>` (`cgHard`).
+- `nearestStreet` odrzuca komórki poza zasięgiem (2× szybciej); przy remisach na skrzyżowaniu może wskazać drugi odcinek.
+- Pomiar klatek: sztuczny zegar musi iść w trakcie klatki, inaczej budżety `performance.now()` nie działają i wychodzą fałszywe skoki.
+- Kamera z pochyleniem dokładnie 0 w SwiftShaderze gubi grunt przy kamerze: błąd rasteryzatora testowego, nie gry.
