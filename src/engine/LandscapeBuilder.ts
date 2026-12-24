@@ -27,6 +27,8 @@ import { AIRPORT_Y, airportReserved, inAirport } from '../data/airport';
 import {
   PONDS, WATERS, WATER_HALF, approachZone, landDeck, landMask, nearFlow, nearKeep, plotAt, pondDist, prepareLand, roadEdge, standingCrop, waterEdge, woodAt, urbanGap } from './landTerrain';
 import { coastX, seaTownGap } from './SeaBuilder';
+import { cityLawn } from './cityLawn';
+import { cityY } from './uplands';
 import { flowGeometry, inlandWater, lakeGeometry } from './InlandWater';
 import { townPaved } from './SeasidePlan';
 import { PROVINCE_VILLAGES, provinceHills } from './CapitalWorldBuilder';
@@ -454,7 +456,9 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
   const bladeCell = (i: number, j: number): Float32Array => {
     const x0 = i * BC, z0 = j * BC;
     const list: number[] = [];
-    if (urbanSquare(x0, z0, BC) || (Math.abs(x0 + 6) < 1430 && Math.abs(z0 + 6) < 1430)) return new Float32Array(0);
+    if (Math.abs(x0 + 6) < 1430 && Math.abs(z0 + 6) < 1430) return new Float32Array(0);
+    const lawn = urbanGap(x0 + BC / 2, z0 + BC / 2) < BC && inCity(x0 + BC / 2, z0 + BC / 2) ? cityLawn(x0, z0, BC) : null;
+    if (!lawn && urbanSquare(x0, z0, BC)) return new Float32Array(0);
     const hs: number[] = [];
     for (let b = 0; b <= 4; b++) for (let a = 0; a <= 4; a++) hs.push(getTerrainHeight(x0 + a * 3, z0 + b * 3));
     const step = 0.62 / Math.sqrt(quality.dense);
@@ -466,6 +470,12 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         const x = x0 + (a + hash2(gx, gz, 522)) * step, z = z0 + (b + hash2(gx, gz, 523)) * step;
         const lush = noise(x / 11, z / 11, 524);
         if (h > 0.62 + lush * 0.7) continue;
+        if (lawn) {
+          // koszony trawnik: krótszy i równiejszy niż łąka
+          const tall = inCity(x, z) ? lawn(x, z) : 0;
+          if (tall > 0 && !trodden(x, z)) list.push(x, cityY(x, z), z, tall * (0.75 + lush * 0.5 + h * 0.2), h);
+          continue;
+        }
         const u = clamp((x - x0) / 3, 0, 3.999), v = clamp((z - z0) / 3, 0, 3.999);
         const p = u | 0, q = v | 0, fu = u - p, fv = v - q, at = q * 5 + p;
         const y = lerp(lerp(hs[at], hs[at + 1], fu), lerp(hs[at + 5], hs[at + 6], fu), fv);
@@ -987,14 +997,18 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         for (const m of c.detail) m.visible = d0 < 450;
       }
     }
+    let stale = false;
     while (freshPrints.length) {
       const [ax, az, bx, bz, r] = freshPrints.pop()!;
       const x0 = Math.min(ax, bx) - r, x1 = Math.max(ax, bx) + r, z0 = Math.min(az, bz) - r, z1 = Math.max(az, bz) + r;
       if (px < x0 - 90 || px > x1 + 90 || pz < z0 - 90 || pz > z1 + 90) continue;
       for (const [cells, size] of [[bladeCells, BC], [coverCells, GC]] as const) {
-        for (let i = Math.floor(x0 / size); i <= Math.floor(x1 / size); i++) for (let j = Math.floor(z0 / size); j <= Math.floor(z1 / size); j++) if (cells.delete(ckey(i, j))) coverX = bladeX = Infinity;
+        for (let i = Math.floor(x0 / size); i <= Math.floor(x1 / size); i++) for (let j = Math.floor(z0 / size); j <= Math.floor(z1 / size); j++) if (cells.delete(ckey(i, j))) stale = true;
       }
     }
+    // odświeżenie w zwykłym budżecie klatki: po teleporcie (wartość nieskończona) liczy się wszystko naraz
+    if (stale && bladeX < 1e6) bladeX = px + 10;
+    if (stale) coverDirty = true;
     if (coverDirty || Math.abs(px - coverX) > 7 || Math.abs(pz - coverZ) > 7) {
       const far = Math.abs(px - coverX) > 120 || Math.abs(pz - coverZ) > 120;
       coverDirty = !refreshCover(px, pz, far ? 60 : 2);

@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { applyAtmosphere } from './Shaders';
+import { bat, bird, butterfly, quadruped } from './critterModels';
 import { buildDetailedVehicle, createDefaultVehicleMaterials, createVehicleCache, disposeVehicleCache, type VehicleModelKind } from './models/Vehicles';
 
 type V3 = [number, number, number];
@@ -60,160 +61,24 @@ function rod(a: V3, b: V3, ra: number, rb: number, hex: number, part = 0, pivot:
   return tint(g, hex, part, ...pivot);
 }
 
-// ── zwierzęta ────────────────────────────────────────────────────────────────
-
-interface Beast {
-  body: number;
-  head: number;
-  leg: number;
-  hoof: number;
-  /** pół szerokości, pół wysokości, pół długości tułowia */
-  r: V3;
-  /** wysokość środka tułowia */
-  y: number;
-  legR: number;
-  headR: number;
-  neck: [number, number];
-  snout: number;
-  ear: number;
-  tail: [number, number];
-  tailHex?: number;
-  horns?: number;
-  belly?: number;
-  patches?: number;
-}
-
-function quadruped(o: Beast): THREE.BufferGeometry {
-  const [rx, ry, rz] = o.r;
-  const parts: THREE.BufferGeometry[] = [];
-  const body = ball(rx, ry, rz, 0, o.y, 0, o.body);
-  if (o.patches !== undefined) {
-    const p = body.getAttribute('position');
-    const c = body.getAttribute('color');
-    C.setHex(o.patches);
-    for (let i = 0; i < p.count; i++) {
-      const n = Math.sin(p.getX(i) * 7.1 + p.getZ(i) * 4.3) + Math.sin(p.getZ(i) * 6.7 - p.getY(i) * 8.2);
-      if (n > 0.55) c.setXYZ(i, C.r, C.g, C.b);
-    }
-  }
-  parts.push(body, ball(rx * 0.9, ry * 0.92, rz * 0.42, 0, o.y + ry * 0.06, rz * 0.62, o.body), ball(rx * 0.92, ry * 0.95, rz * 0.45, 0, o.y + ry * 0.04, -rz * 0.6, o.body));
-  if (o.belly !== undefined) parts.push(ball(rx * 0.7, ry * 0.5, rz * 0.7, 0, o.y - ry * 0.58, 0, o.belly));
-  const legY = o.y - ry * 0.35;
-  for (const [sx, sz, part] of [[1, 1, 1], [-1, 1, 2], [1, -1, 2], [-1, -1, 1]] as const) {
-    const x = sx * rx * 0.62;
-    const z = sz * rz * 0.66;
-    const pivot: V3 = [x, legY, z];
-    parts.push(rod([x, legY, z], [x, legY * 0.45, z + 0.02 * sz], o.legR * 1.5, o.legR, o.body, part, pivot));
-    parts.push(rod([x, legY * 0.45, z + 0.02 * sz], [x, 0.03, z], o.legR, o.legR * 0.8, o.leg, part, pivot));
-    parts.push(ball(o.legR * 1.1, o.legR * 0.8, o.legR * 1.3, x, o.legR * 0.7, z + o.legR * 0.3, o.hoof, part, pivot));
-  }
-  const neckBase: V3 = [0, o.y + ry * 0.35, rz * 0.8];
-  const [nz, ny] = o.neck;
-  const head: V3 = [0, neckBase[1] + ny, neckBase[2] + nz];
-  const h = o.headR;
-  parts.push(rod(neckBase, head, h * 1.25, h * 0.8, o.body, 3, neckBase));
-  parts.push(ball(h, h * 0.95, h * 1.15, head[0], head[1], head[2] + h * 0.25, o.head, 3, neckBase));
-  parts.push(ball(h * 0.6, h * 0.52, h * o.snout, 0, head[1] - h * 0.25, head[2] + h * (0.8 + o.snout * 0.6), o.head, 3, neckBase));
-  parts.push(ball(h * 0.2, h * 0.16, h * 0.14, 0, head[1] - h * 0.2, head[2] + h * (0.8 + o.snout * 1.6), 0x241c18, 3, neckBase));
-  for (const s of [-1, 1]) {
-    parts.push(ball(h * 0.16, h * 0.16, h * 0.16, s * h * 0.72, head[1] + h * 0.22, head[2] + h * 0.9, 0x171310, 3, neckBase));
-    parts.push(rod([s * h * 0.55, head[1] + h * 0.6, head[2]], [s * h * (0.95 + o.ear * 0.1), head[1] + h * (0.75 + o.ear), head[2] - h * 0.2], h * 0.3, h * 0.06, o.head, 3, neckBase, 5));
-    if (o.horns !== undefined) {
-      parts.push(rod([s * h * 0.45, head[1] + h * 0.8, head[2] + h * 0.2], [s * h * 0.8, head[1] + h * (0.8 + o.horns), head[2] + h * 0.15], h * 0.16, h * 0.08, 0xd8ccb0, 3, neckBase, 5));
-      parts.push(rod([s * h * 0.8, head[1] + h * (0.8 + o.horns), head[2] + h * 0.15], [s * h * 0.95, head[1] + h * (1.0 + o.horns * 1.5), head[2] - h * 0.5], h * 0.08, 0.005, 0x4a4038, 3, neckBase, 5));
-    }
-  }
-  const t0: V3 = [0, o.y + ry * 0.3, -rz * 0.94];
-  const t1: V3 = [0, t0[1] + o.tail[1], t0[2] - o.tail[0]];
-  parts.push(rod(t0, t1, rx * 0.13, rx * 0.07, o.body, 6, t0, 5));
-  parts.push(ball(rx * 0.14, rx * 0.18, rx * 0.2, t1[0], t1[1], t1[2], o.tailHex ?? o.body, 6, t0));
-  return join(parts);
-}
-
-interface Fowl {
-  body: number;
-  wing: number;
-  head: number;
-  beak: number;
-  feet: number;
-  /** promień tułowia */
-  r: number;
-  legH: number;
-  neck: [number, number];
-  beakLen: number;
-  span: number;
-  comb?: number;
-  tailHex?: number;
-  tailUp?: number;
-}
-
-function bird(o: Fowl): THREE.BufferGeometry {
-  const r = o.r;
-  const y = o.legH + r * 0.85;
-  const parts: THREE.BufferGeometry[] = [ball(r * 0.82, r * 0.82, r * 1.3, 0, y, 0, o.body)];
-  for (const s of [-1, 1]) {
-    const hip: V3 = [s * r * 0.35, o.legH + r * 0.35, 0];
-    parts.push(rod(hip, [s * r * 0.35, 0.01, 0], r * 0.1, r * 0.08, o.feet, s > 0 ? 1 : 2, hip, 4));
-    parts.push(rod([s * r * 0.35, 0.012, -r * 0.1], [s * r * 0.35, 0.012, r * 0.5], r * 0.09, r * 0.05, o.feet, s > 0 ? 1 : 2, hip, 4));
-    // skrzydło: płat rozłożony poziomo; na ziemi shader składa je wzdłuż boku
-    const sh: V3 = [s * r * 0.78, y + r * 0.2, r * 0.35];
-    const part = s > 0 ? 4 : 5;
-    const inner = new THREE.SphereGeometry(1, 8, 5).scale(o.span * 0.55, r * 0.14, r * 0.62).translate(sh[0] + s * o.span * 0.45, sh[1], sh[2] - r * 0.4);
-    const outer = new THREE.SphereGeometry(1, 7, 4).scale(o.span * 0.38, r * 0.08, r * 0.34).translate(sh[0] + s * o.span * 1.1, sh[1], sh[2] - r * 0.62);
-    parts.push(tint(inner, o.wing, part, ...sh), tint(outer, o.tailHex ?? o.wing, part, ...sh));
-  }
-  const base: V3 = [0, y + r * 0.35, r * 0.8];
-  const head: V3 = [0, base[1] + o.neck[1], base[2] + o.neck[0]];
-  const h = r * 0.48;
-  parts.push(rod(base, head, h * 0.95, h * 0.55, o.head, 3, base));
-  parts.push(ball(h, h, h * 1.1, head[0], head[1], head[2], o.head, 3, base));
-  parts.push(rod([0, head[1] - h * 0.1, head[2] + h * 0.8], [0, head[1] - h * 0.3, head[2] + h * 0.8 + o.beakLen], h * 0.42, 0.004, o.beak, 3, base, 5));
-  for (const s of [-1, 1]) parts.push(ball(h * 0.2, h * 0.2, h * 0.2, s * h * 0.82, head[1] + h * 0.2, head[2] + h * 0.45, 0x14100e, 3, base));
-  if (o.comb !== undefined) parts.push(ball(h * 0.2, h * 0.55, h * 0.75, 0, head[1] + h * 0.95, head[2] + h * 0.1, o.comb, 3, base));
-  const t0: V3 = [0, y + r * 0.25, -r * 1.05];
-  parts.push(rod(t0, [0, t0[1] + r * (o.tailUp ?? 0.25), t0[2] - r * 0.95], r * 0.42, r * 0.06, o.tailHex ?? o.wing, 6, t0, 5));
-  return join(parts);
-}
-
-function butterfly(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [ball(0.008, 0.008, 0.045, 0, 0, 0, 0x2a2420)];
-  for (const s of [-1, 1]) {
-    const part = s > 0 ? 4 : 5;
-    parts.push(ball(0.055, 0.003, 0.045, s * 0.055, 0, 0.018, 0xffffff, part, [0, 0, 0]));
-    parts.push(ball(0.038, 0.003, 0.032, s * 0.04, 0, -0.035, 0xf0e8d0, part, [0, 0, 0]));
-  }
-  return join(parts);
-}
-
-function bat(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [ball(0.05, 0.045, 0.09, 0, 0, 0, 0x241c1c), ball(0.035, 0.035, 0.035, 0, 0.02, 0.1, 0x2c2222)];
-  for (const s of [-1, 1]) {
-    const part = s > 0 ? 4 : 5;
-    parts.push(ball(0.13, 0.004, 0.07, s * 0.14, 0, 0, 0x1c1616, part, [0, 0, 0]));
-    parts.push(ball(0.09, 0.003, 0.045, s * 0.3, 0, -0.03, 0x1c1616, part, [0, 0, 0]));
-    parts.push(rod([s * 0.02, 0.04, 0.11], [s * 0.04, 0.09, 0.1], 0.012, 0.002, 0x2c2222));
-  }
-  return join(parts);
-}
-
 export type Species =
   | 'cow' | 'dog' | 'cat' | 'deer' | 'hare' | 'boar' | 'fox' | 'chamois'
   | 'pigeon' | 'hen' | 'goose' | 'duck' | 'stork' | 'crow' | 'raven' | 'bat' | 'butterfly';
 
 export const SPECIES: Record<Species, () => THREE.BufferGeometry> = {
-  cow: () => quadruped({ body: 0xe8e2d4, patches: 0x2a2422, head: 0x3a322e, leg: 0xd8d0c0, hoof: 0x2a2420, r: [0.4, 0.43, 0.85], y: 1.02, legR: 0.075, headR: 0.19, neck: [0.34, 0.12], snout: 0.75, ear: 0.2, tail: [0.12, -0.55], tailHex: 0x2a2422, horns: 0.3, belly: 0xd9a39a }),
-  dog: () => quadruped({ body: 0xa07440, head: 0x8a6034, leg: 0xb8905c, hoof: 0x5a4028, r: [0.14, 0.16, 0.32], y: 0.43, legR: 0.032, headR: 0.11, neck: [0.1, 0.14], snout: 0.75, ear: 0.55, tail: [0.2, 0.22], tailHex: 0xd8c8a8, belly: 0xd8c8a8 }),
-  cat: () => quadruped({ body: 0x6a625a, patches: 0x3a342e, head: 0x726a60, leg: 0xd8d4cc, hoof: 0xd8d4cc, r: [0.09, 0.1, 0.22], y: 0.25, legR: 0.022, headR: 0.078, neck: [0.06, 0.08], snout: 0.3, ear: 0.7, tail: [0.18, 0.24], belly: 0xd8d4cc }),
-  deer: () => quadruped({ body: 0x8a5c38, head: 0x8a5c38, leg: 0x6a4830, hoof: 0x2a2018, r: [0.2, 0.26, 0.55], y: 0.95, legR: 0.038, headR: 0.11, neck: [0.2, 0.42], snout: 0.85, ear: 0.9, tail: [0.08, -0.05], tailHex: 0xf0e8d8, belly: 0xc8b090 }),
-  hare: () => quadruped({ body: 0x8a7458, head: 0x8a7458, leg: 0x9a8668, hoof: 0x9a8668, r: [0.09, 0.11, 0.19], y: 0.2, legR: 0.026, headR: 0.072, neck: [0.04, 0.09], snout: 0.35, ear: 2.0, tail: [0.04, 0.02], tailHex: 0xf4f0e8, belly: 0xd8ccb4 }),
-  boar: () => quadruped({ body: 0x453830, head: 0x3a2e28, leg: 0x2e241e, hoof: 0x1a1410, r: [0.27, 0.34, 0.62], y: 0.66, legR: 0.052, headR: 0.18, neck: [0.2, -0.04], snout: 1.05, ear: 0.45, tail: [0.08, -0.18] }),
-  fox: () => quadruped({ body: 0xc4641f, head: 0xc4641f, leg: 0x2c1e18, hoof: 0x1c1410, r: [0.11, 0.13, 0.3], y: 0.35, legR: 0.026, headR: 0.09, neck: [0.1, 0.1], snout: 0.9, ear: 0.95, tail: [0.42, -0.04], tailHex: 0xf4efe4, belly: 0xece0cc }),
-  chamois: () => quadruped({ body: 0x6a5038, head: 0xd8c8a8, leg: 0x3a2c20, hoof: 0x1c1610, r: [0.17, 0.23, 0.42], y: 0.68, legR: 0.038, headR: 0.1, neck: [0.14, 0.26], snout: 0.6, ear: 0.6, tail: [0.07, 0], horns: 1.1 }),
-  pigeon: () => bird({ body: 0x7c8290, wing: 0x666c7a, head: 0x55606e, beak: 0x3a3a3c, feet: 0xb8584c, r: 0.085, legH: 0.05, neck: [0.025, 0.06], beakLen: 0.035, span: 0.14, tailHex: 0x40444c }),
-  hen: () => bird({ body: 0xb0703a, wing: 0x8a5028, head: 0xb87c44, beak: 0xe0a838, feet: 0xd8a040, r: 0.13, legH: 0.11, neck: [0.04, 0.12], beakLen: 0.045, span: 0.16, comb: 0xc0302a, tailUp: 0.9, tailHex: 0x5a3018 }),
-  goose: () => bird({ body: 0xeeeae0, wing: 0xd8d2c4, head: 0xeeeae0, beak: 0xe08828, feet: 0xe08828, r: 0.18, legH: 0.17, neck: [0.1, 0.3], beakLen: 0.09, span: 0.34 }),
-  duck: () => bird({ body: 0x7a6448, wing: 0x5a4a36, head: 0x2e5a3c, beak: 0xd8a830, feet: 0xd88030, r: 0.13, legH: 0.05, neck: [0.04, 0.09], beakLen: 0.07, span: 0.22 }),
-  stork: () => bird({ body: 0xf2eee4, wing: 0xe8e4da, head: 0xf2eee4, beak: 0xc8402a, feet: 0xc8402a, r: 0.19, legH: 0.55, neck: [0.14, 0.38], beakLen: 0.24, span: 0.6, tailHex: 0x1c1a1c }),
+  cow: () => quadruped({ body: 0xe8e2d4, patches: 0x2a2422, head: 0x3a322e, leg: 0xd8d0c0, hoof: 0x2a2420, r: [0.4, 0.43, 0.85], y: 1.02, legR: 0.075, headR: 0.185, neck: [0.34, 0.12], snout: 0.95, ear: 0.85, tail: [0.12, -0.55], tailHex: 0x2a2422, horns: 'krowa', tuck: -0.12, earDir: [1, 0.05], muzzle: 0xc9a498, udder: true, bushy: 0.09 }),
+  dog: () => quadruped({ body: 0xa07440, head: 0x8a6034, leg: 0xb8905c, hoof: 0x5a4028, r: [0.14, 0.16, 0.32], y: 0.43, legR: 0.032, headR: 0.094, neck: [0.12, 0.17], paws: true, tuck: 0.3, bushy: 0.24, muzzle: 0x5a4028, snout: 0.8, ear: 0.75, tail: [0.2, 0.22], tailHex: 0xd8c8a8, belly: 0xd8c8a8 }),
+  cat: () => quadruped({ body: 0x7a7066, head: 0x726a60, leg: 0xd8d4cc, hoof: 0xd8d4cc, r: [0.09, 0.1, 0.22], y: 0.25, legR: 0.022, headR: 0.07, neck: [0.06, 0.08], paws: true, stripes: 0x46403a, bushy: 0.24, muzzle: 0xd8d4cc, snout: 0.22, ear: 0.7, tail: [0.16, 0.26], belly: 0xd8d4cc }),
+  deer: () => quadruped({ body: 0x8a5c38, head: 0x8a5c38, leg: 0x6a4830, hoof: 0x2a2018, r: [0.2, 0.26, 0.55], y: 0.95, legR: 0.038, headR: 0.092, neck: [0.2, 0.42], tuck: 0.24, horns: 'koziol', earDir: [0.8, 0.8], muzzle: 0x3a2a20, bushy: 0.3, snout: 0.85, ear: 1.15, tail: [0.09, 0.02], tailHex: 0xf0e8d8, belly: 0xc8b090 }),
+  hare: () => quadruped({ body: 0x8a7458, head: 0x8a7458, leg: 0x9a8668, hoof: 0x9a8668, r: [0.09, 0.11, 0.19], y: 0.2, legR: 0.026, headR: 0.062, neck: [0.04, 0.09], paws: true, bushy: 0.45, earDir: [0.18, 1], snout: 0.35, ear: 2.0, tail: [0.05, 0.04], tailHex: 0xf4f0e8, belly: 0xd8ccb4 }),
+  boar: () => quadruped({ body: 0x453830, head: 0x3a2e28, leg: 0x2e241e, hoof: 0x1a1410, r: [0.27, 0.34, 0.62], y: 0.66, legR: 0.052, headR: 0.18, neck: [0.2, -0.04], snout: 1.15, ear: 0.6, tail: [0.08, -0.18], hump: 0.6, tusks: true, pitch: 0.42 }),
+  fox: () => quadruped({ body: 0xc4641f, head: 0xc4641f, leg: 0x2c1e18, hoof: 0x1c1410, r: [0.11, 0.13, 0.3], y: 0.35, legR: 0.026, headR: 0.076, neck: [0.1, 0.1], paws: true, tuck: 0.22, bushy: 0.62, muzzle: 0xf0e6d6, snout: 0.95, ear: 0.95, tail: [0.42, -0.1], tailHex: 0xf4efe4, belly: 0xece0cc }),
+  chamois: () => quadruped({ body: 0x6a5038, head: 0xd8c8a8, leg: 0x3a2c20, hoof: 0x1c1610, r: [0.17, 0.23, 0.42], y: 0.68, legR: 0.038, headR: 0.086, neck: [0.14, 0.26], snout: 0.6, ear: 0.7, tail: [0.07, 0], tuck: 0.12, bushy: 0.24, horns: 'kozica' }),
+  pigeon: () => bird({ body: 0x7c8290, wing: 0x666c7a, head: 0x55606e, beak: 0x3a3a3c, feet: 0xb8584c, r: 0.085, legH: 0.05, neck: [0.025, 0.06], beakLen: 0.035, span: 0.17, tailHex: 0x40444c, tips: 0x3c4048, collar: 0x4a7a68 }),
+  hen: () => bird({ body: 0xb0703a, wing: 0x8a5028, head: 0xb87c44, beak: 0xe0a838, feet: 0xd8a040, r: 0.13, legH: 0.11, neck: [0.04, 0.12], beakLen: 0.045, span: 0.16, comb: 0xc0302a, breast: 0xc08a50, tailUp: 0.9, tailHex: 0x5a3018 }),
+  goose: () => bird({ body: 0xeeeae0, wing: 0xd8d2c4, head: 0xeeeae0, beak: 0xe08828, feet: 0xe08828, r: 0.18, legH: 0.17, neck: [0.1, 0.3], beakLen: 0.09, span: 0.34, bill: true, tips: 0xb8b2a4 }),
+  duck: () => bird({ body: 0x7a6448, wing: 0x5a4a36, head: 0x2e5a3c, beak: 0xd8a830, feet: 0xd88030, r: 0.13, legH: 0.05, neck: [0.04, 0.09], beakLen: 0.07, span: 0.22, bill: true, collar: 0xf0ece0, breast: 0x9a8468, tips: 0x35507a }),
+  stork: () => bird({ body: 0xf2eee4, wing: 0xe8e4da, head: 0xf2eee4, beak: 0xc8402a, feet: 0xc8402a, r: 0.19, legH: 0.55, neck: [0.14, 0.38], beakLen: 0.24, span: 0.6, tailHex: 0xe8e4da, tips: 0x1c1a1c }),
   crow: () => bird({ body: 0x222228, wing: 0x18181e, head: 0x222228, beak: 0x18181a, feet: 0x2a2a2e, r: 0.1, legH: 0.07, neck: [0.03, 0.07], beakLen: 0.06, span: 0.24 }),
   raven: () => bird({ body: 0x14141a, wing: 0x0e0e12, head: 0x14141a, beak: 0x1c1c1e, feet: 0x202024, r: 0.15, legH: 0.09, neck: [0.04, 0.09], beakLen: 0.1, span: 0.42 }),
   bat,

@@ -57,6 +57,7 @@ import * as THREE from 'three';
 import { HdrOutput } from './HdrOutput';
 import { PostPipeline } from './PostPipeline';
 import { patchThreeShaders, sortOpaque } from './ShaderPatches';
+import { packGeometries } from './packGeometry';
 import { updateSceneMatrices } from './SceneMatrices';
 import { updateInstanceCulling } from './InstanceCulling';
 import {
@@ -3347,6 +3348,7 @@ export class GameEngine {
     el.addEventListener('wheel', this.handleWheel, { passive: false });
     el.addEventListener('contextmenu', this.handleContextMenu);
 
+    packGeometries(this.scene);
     this.initPostProcessing();
     this.sizeW = 0;
     if (options.settings) this.applySettings(options.settings);

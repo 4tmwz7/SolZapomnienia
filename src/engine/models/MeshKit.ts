@@ -99,6 +99,13 @@ const _vec = new THREE.Vector3();
 const _nor = new THREE.Vector3();
 const _outCol = new THREE.Color();
 
+/** Wartości 0..1 albo -1..1 na 16 bitach; dla normalnych, kolorów i wag bez widocznej różnicy. */
+function packed(src: Float32Array, signed: boolean): Uint16Array | Int16Array {
+  const out = signed ? new Int16Array(src.length) : new Uint16Array(src.length), top = signed ? 32767 : 65535, low = signed ? -1 : 0;
+  for (let i = 0; i < src.length; i++) out[i] = Math.round(Math.max(low, Math.min(1, src[i])) * top);
+  return out;
+}
+
 /**
  * Składa wiele brył proceduralnych w jedną BufferGeometry z kolorami wierzchołków
  * (opcjonalnie z atrybutami skinIndex / skinWeight dla SkinnedMesh).
@@ -125,8 +132,19 @@ export class MeshAccumulator {
     customTint?: VertexTintFn | null,
     customSkin?: SkinWeightFn | null,
   ): void {
-    const g = geometry.index ? geometry.toNonIndexed() : geometry.clone();
-    if (g !== geometry) geometry.dispose();
+    // indeks zostaje: kolor i kości liczą się raz na wierzchołek, a nie raz na narożnik trójkąta
+    let g: THREE.BufferGeometry;
+    if (geometry.index && this.warp) g = geometry.toNonIndexed();
+    else {
+      // bez clone(): ten buduje najpierw bryłę o domyślnym podziale
+      g = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'color']) {
+        const at = geometry.getAttribute(name);
+        if (at) g.setAttribute(name, at.clone());
+      }
+      g.setIndex(geometry.index);
+    }
+    geometry.dispose();
     if (x !== 0 || y !== 0 || z !== 0 || rx !== 0 || ry !== 0 || rz !== 0 || sx !== 1 || sy !== 1 || sz !== 1) {
       _euler.set(rx, ry, rz, 'YXZ');
       _quat.setFromEuler(_euler);
@@ -274,14 +292,23 @@ export class MeshAccumulator {
     }
   }
 
-  /** Buduje pojedynczą scaloną BufferGeometry (z kolorami wierzchołków i opcjonalnie wagami skinningu). */
+  /**
+   * Buduje pojedynczą scaloną BufferGeometry (z kolorami wierzchołków i opcjonalnie wagami skinningu).
+   * Postać (skinned) wychodzi z indeksem i zwartymi typami; reszta z rozwiniętymi trójkątami.
+   */
   build(skinned = false): THREE.BufferGeometry {
-    let total = 0;
-    for (const p of this.parts) total += p.geometry.getAttribute('position').count;
+    let total = 0, corners = 0;
+    for (const p of this.parts) {
+      const n = p.geometry.getAttribute('position').count;
+      total += n;
+      corners += p.geometry.index ? p.geometry.index.count : n;
+    }
+    const index = total < 65536 ? new Uint16Array(corners) : new Uint32Array(corners);
+    let corner = 0;
     const positions = new Float32Array(total * 3);
     const normals = new Float32Array(total * 3);
     const colors = new Float32Array(total * 3);
-    const skinIndices = skinned ? new Uint16Array(total * 4) : null;
+    const skinIndices = skinned ? new Uint8Array(total * 4) : null;
     const skinWeights = skinned ? new Float32Array(total * 4) : null;
     const idxTmp: [number, number, number, number] = [0, 0, 0, 0];
     const wgtTmp: [number, number, number, number] = [1, 0, 0, 0];
@@ -347,18 +374,33 @@ export class MeshAccumulator {
           skinWeights[o4 + 3] = wgtTmp[3] * inv;
         }
       }
+      const own = p.geometry.index;
+      if (own) for (let k = 0; k < own.count; k++) index[corner++] = vertex + own.getX(k);
+      else for (let k = 0; k < count; k++) index[corner++] = vertex + k;
       vertex += count;
       p.geometry.dispose();
     }
     this.parts.length = 0;
 
     const merged = new THREE.BufferGeometry();
-    merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-    merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     if (skinned && skinIndices && skinWeights) {
-      merged.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
-      merged.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+      merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      merged.setAttribute('normal', new THREE.BufferAttribute(packed(normals, true), 3, true));
+      merged.setAttribute('color', new THREE.BufferAttribute(packed(colors, false), 3, true));
+      merged.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndices, 4));
+      merged.setAttribute('skinWeight', new THREE.BufferAttribute(packed(skinWeights, false), 4, true));
+      merged.setIndex(new THREE.BufferAttribute(index, 1));
+    } else {
+      for (const [name, src] of [['position', positions], ['normal', normals], ['color', colors]] as const) {
+        const out = new Float32Array(corners * 3);
+        for (let k = 0; k < corners; k++) {
+          const i = index[k] * 3, o = k * 3;
+          out[o] = src[i];
+          out[o + 1] = src[i + 1];
+          out[o + 2] = src[i + 2];
+        }
+        merged.setAttribute(name, new THREE.BufferAttribute(out, 3));
+      }
     }
     merged.computeBoundingBox();
     merged.computeBoundingSphere();

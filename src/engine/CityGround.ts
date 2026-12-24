@@ -36,6 +36,36 @@ export function parkingLot(lx: number, lz: number): boolean {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296 < 0.38;
 }
 
+const fract = (v: number): number => v - Math.floor(v);
+/** Te same szumy co w shaderze: trawa ma rosnąć dokładnie na zielonych łatach. */
+function cgHash(x: number, y: number): number {
+  const a = fract(x * 0.1031), b = fract(y * 0.1031);
+  const d = a * (b + 33.33) + b * (a + 33.33) + a * (a + 33.33);
+  return fract((a + d + b + d) * (a + d));
+}
+function cgNoise(x: number, y: number): number {
+  const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j;
+  const f = u * u * (3 - 2 * u), g = v * v * (3 - 2 * v);
+  return (cgHash(i, j) * (1 - f) + cgHash(i + 1, j) * f) * (1 - g) + (cgHash(i, j + 1) * (1 - f) + cgHash(i + 1, j + 1) * f) * g;
+}
+
+/** Czy grunt miasta w tym punkcie jest trawą (nie brukiem, płytami, żużlem ani gołą ziemią). */
+export function cityTurf(x: number, z: number): boolean {
+  const { data } = cityMask().image as unknown as { data: Uint8Array };
+  const sx = x + (cgNoise(x / 23, z / 23) - 0.5) * 26, sz = z + (cgNoise(x / 23 + 17, z / 23 + 17) - 0.5) * 26;
+  const u = ((sx - X0) / SIZE) * N - 0.5, v = ((sz - Z0) / SIZE) * N - 0.5;
+  const i = Math.floor(u), j = Math.floor(v);
+  if (i < 1 || j < 1 || i >= N - 2 || j >= N - 2) return false;
+  let green = 0, hard = 0;
+  for (const [a, b, w] of [[i, j, (1 - u + i) * (1 - v + j)], [i + 1, j, (u - i) * (1 - v + j)], [i, j + 1, (1 - u + i) * (v - j)], [i + 1, j + 1, (u - i) * (v - j)]]) {
+    const o = (b * N + a) * 4;
+    green += w * data[o];
+    hard += w * (data[o + 1] + data[o + 2] + data[o + 3]);
+  }
+  // park nie ma wpisu w masce: tam zieleń maluje sam teren
+  return hard < 40 && (green < 128 || cgNoise(x / 11 + 5, z / 11 + 5) * 0.75 + cgNoise(x / 6, z / 6) * 0.25 < 0.67);
+}
+
 const FRAG = /* glsl */ `
 uniform sampler2D uCityMask;
 varying vec2 vCityXZ;

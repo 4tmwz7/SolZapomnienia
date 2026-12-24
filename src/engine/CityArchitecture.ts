@@ -408,7 +408,9 @@ const FRAG_COLOR = /* glsl */ `
   vec3 cityGlow = vec3(0.0);
   {
     int st = int(vFac.w + 0.5);
-    float u = vFac.x, v = vFac.y, w = vFac.z, seed = vCity.x;
+    float u = vFac.x, v = vFac.y, w = vFac.z;
+    // interpolacja gubi ostatnie bity, a skrót z sinusem robił z tego kod kreskowy na szybach
+    float seed = floor(vCity.x * 128.0 + 0.5) / 128.0;
     vec3 wall = diffuseColor.rgb;
     if (st == ${S.TEXT}) {
       float a = texture2D(uAtlas, vec2(u, v)).a;
@@ -482,6 +484,10 @@ const FRAG_COLOR = /* glsl */ `
       float streak = cN(vec2(u * 0.8 + seed, v * 0.09)) * cN(vec2(u * 0.23, v * 0.31 + seed));
       c *= 1.0 - 0.34 * smoothstep(0.25, 0.7, streak);
       c *= 0.9 + 0.2 * cN(vec2(u, v) * 0.11 + seed * 3.0);
+      // ziarno tynku i drobne odpryski z bliska
+      float grain = 1.0 - smoothstep(0.02, 0.09, fwidth(u) + fwidth(v));
+      c *= mix(1.0, 0.86 + 0.18 * cN(vec2(u, v) * 9.0 + seed) + 0.1 * cN(vec2(u, v) * 31.0), grain);
+      c *= 1.0 - 0.2 * grain * smoothstep(0.7, 0.76, cN(vec2(u, v) * 1.7 + seed * 2.0) * 0.8 + cN(vec2(u, v) * 7.0) * 0.2);
       float yg = vCity.z;
       c *= 0.72 + 0.28 * smoothstep(0.0, 2.6, yg);
       float salt = smoothstep(0.62, 0.8, cN(vec2(vCity.w * 0.9, yg * 1.7)) * 0.7 + cN(vec2(vCity.w * 4.0, yg * 5.0)) * 0.3) * (1.0 - smoothstep(0.3, 1.9, yg));
@@ -491,6 +497,29 @@ const FRAG_COLOR = /* glsl */ `
       vec3 glassC = mix(vec3(0.012, 0.022, 0.034), vec3(0.075, 0.11, 0.15), cH(id * 1.31 + seed) * 0.6 + f.y * 0.4);
       if (st == ${S.CURTAIN}) glassC = mix(glassC, wall * 0.75 + vec3(0.04, 0.07, 0.09), 0.55 + 0.3 * cN(id * 0.21 + seed));
       if (st == ${S.SHOP}) glassC = mix(glassC, vec3(0.1, 0.08, 0.05), 0.5);
+      vec2 q = (f - vec2(0.5, cy)) / max(vec2(sx, sy), 0.01);
+      float close = 1.0 - smoothstep(0.03, 0.1, max(fw.x, fw.y));
+      bool home = st == ${S.PANEL} || st == ${S.TENEMENT} || st == ${S.HOUSE} || st == ${S.GALLERY} || st == ${S.ROUND};
+      if (home && close > 0.0) {
+        // zasłony z fałdami, rolety i kwiaty na parapecie
+        float t = cH(id * 3.7 + seed + 5.0), k = cH(id * 5.3 + seed + 1.0);
+        vec3 cloth = mix(vec3(0.42, 0.4, 0.35), k < 0.4 ? vec3(0.34, 0.2, 0.12) : vec3(0.3, 0.34, 0.26), step(0.62, k));
+        if (t < 0.56) glassC = mix(glassC, cloth * (0.78 + 0.22 * sin(q.x * 34.0 + k * 9.0)), smoothstep(0.0, 0.06, abs(q.x) - 0.3 - 0.45 * k) * 0.8 * close);
+        else if (t < 0.76) glassC = mix(glassC, cloth * (0.8 + 0.2 * step(0.35, fract(q.y * 7.0))), step(0.9 - 1.5 * k, q.y) * 0.85 * close);
+        if (t > 0.42 && t < 0.9) {
+          vec2 leaf = (q - vec2(k * 1.2 - 0.6, -0.68)) * vec2(1.0, sy * fh / (sx * pw));
+          float bush = step(length(leaf), 0.24 + 0.1 * cN(leaf * 13.0 + k * 40.0));
+          glassC = mix(glassC, vec3(0.03, 0.075, 0.02) * (0.7 + 0.9 * cN(leaf * 22.0 + 7.0)), bush * close);
+        }
+      } else if (st == ${S.SHOP} && close > 0.0) {
+        // wystawa: półki z towarem
+        vec2 shelf = vec2(q.x * 7.0, q.y * 3.0), good = floor(shelf), at = fract(shelf);
+        float k = cH(good + id * 7.0 + seed);
+        vec3 ware = k < 0.25 ? vec3(0.45, 0.09, 0.05) : k < 0.5 ? vec3(0.5, 0.36, 0.1) : k < 0.72 ? vec3(0.1, 0.22, 0.28) : vec3(0.42, 0.4, 0.34);
+        float item = step(0.12, at.x) * step(at.x, 0.88) * step(at.y, 0.45 + 0.45 * cH(good * 1.9 + seed)) * step(good.y, 0.5) * step(0.16, k);
+        glassC = mix(glassC, ware * (0.6 + 0.4 * at.y), item * 0.75 * close);
+        glassC *= 1.0 - 0.5 * step(0.93, at.y) * step(good.y, 0.5) * close;
+      }
       float lit = step(1.0 - litP * mix(0.45, 1.25, uCityNight) * (0.55 + 0.9 * cH(vec2(id.y, seed))), h);
       lit = mix(lit, litP * (0.3 + 0.9 * cN(id * 0.34 + seed)), far);
       vec3 lamp = h > 0.985 ? vec3(0.25, 0.45, 0.9) : mix(vec3(0.95, 0.45, 0.13), vec3(0.95, 0.72, 0.4), cH(id * 2.3 + seed));
@@ -499,6 +528,11 @@ const FRAG_COLOR = /* glsl */ `
       vec3 frameC = st == ${S.CURTAIN} || st == ${S.DECK} ? c : mix(c, vec3(0.72, 0.7, 0.62), 0.7);
       c = mix(c, frameC, frame * (1.0 - far));
       c = mix(c, glassC, gl);
+      if (home && cover > 0.0) {
+        // parapet i jego cień
+        float side = step(abs(f.x - 0.5), sx + 0.06) * (1.0 - far), low = cy - sy - f.y;
+        c *= 1.0 + side * (0.24 * step(0.045, low) * step(low, 0.08) - 0.24 * step(0.08, low) * step(low, 0.125));
+      }
       // szprosy
       float bar = (1.0 - smoothstep(0.012, 0.012 + fw.x, abs(f.x - 0.5))) * glass * (1.0 - far);
       if (st == ${S.INDUSTRIAL}) bar = max(1.0 - step(0.08, fract(f.x * 7.0)), 1.0 - step(0.08, fract(f.y * 7.0))) * glass * (1.0 - far);

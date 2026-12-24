@@ -1,7 +1,8 @@
 /**
  * CrowdKit.ts — lekcy, instancjonowani przechodnie i plażowicze.
  *
- * Jedna geometria na płeć (ok. 900 trójkątów), dwa draw calle na tłum + cień pod stopami.
+ * Jedna geometria na płeć (ok. 1,9 tys. trójkątów), a powyżej `FAR_AT` metrów uproszczona (ok. 330);
+ * najwyżej cztery draw calle na tłum + cień pod stopami.
  * Chód, siedzenie, leżenie, pływanie i machanie liczy vertex shader: stawy (biodra, kolana,
  * barki, łokcie) obracają się według numeru części zapisanego w wierzchołku. Kolory skóry,
  * ubrania, włosów i nakrycia głowy są atrybutami instancji.
@@ -118,7 +119,8 @@ export function summerLook(rnd: () => number): CrowdLook {
 
 // ── geometria ────────────────────────────────────────────────────────────────
 // części: 0 tułów/głowa, 1 udo L, 2 goleń L, 3 udo P, 4 goleń P, 5 ramię L, 6 przedramię L, 7 ramię P, 8 przedramię P
-// strefy: 0 skóra, 1 góra, 2 dół, 3 włosy, 4 but, 5 oczy/usta, 6 kapelusz, 7 rękaw, 8 mankiet, 9 nogawka, 10 goleń, 11 spódnica
+// strefy: 0 skóra, 1 góra, 2 dół, 3 włosy, 4 but, 5 oczy/usta, 6 kapelusz, 7 rękaw, 8 mankiet, 9 nogawka, 10 goleń, 11 spódnica,
+// 12 usta, 13 białko oka, 14 ciemniejsze szczegóły góry, 15 poła kurtki, 16 wstążka kapelusza
 
 function tag(g: THREE.BufferGeometry, part: number, zone: number): THREE.BufferGeometry {
   const n = g.index ? g.toNonIndexed() : g;
@@ -145,6 +147,95 @@ function lathe(profile: ReadonlyArray<readonly [number, number]>, seg: number, f
 const ball = (r: number, sx: number, sy: number, sz: number, x: number, y: number, z: number, w = 10, h = 8): THREE.BufferGeometry =>
   new THREE.SphereGeometry(r, w, h).scale(sx, sy, sz).translate(x, y, z);
 
+const bell = (d: number, w: number): number => Math.exp(-(d / w) * (d / w));
+const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+/** Siatka z wierszy punktów; `wrap` zamyka wiersze w pierścień. */
+function sheet(rows: number[][][], wrap: boolean): THREE.BufferGeometry {
+  const n = rows[0].length, pos: number[] = [], idx: number[] = [];
+  for (const row of rows) for (const p of row) pos.push(p[0], p[1], p[2]);
+  for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < (wrap ? n : n - 1); j++) {
+    const a = i * n + j, b = i * n + ((j + 1) % n);
+    idx.push(a, b, a + n, b, b + n, a + n);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Głowa o tych samych proporcjach co u postaci z bliska, ale w kilkuset trójkątach. */
+function crowdHead(female: boolean, add: (g: THREE.BufferGeometry, part: number, zone: number) => void): void {
+  const jaw = female ? 0.9 : 1.02;
+  // [y, półszerokość, przód, tył, środek z]
+  const prof = [
+    [1.534, 0.018, 0.03, 0.02, 0.03], [1.545, 0.04 * jaw, 0.06, 0.046, 0.02], [1.565, 0.057 * jaw, 0.079, 0.068, 0.009],
+    [1.59, 0.067 * jaw, 0.084, 0.083, 0.004], [1.62, 0.0725, 0.0866, 0.092, 0], [1.66, 0.0758, 0.0888, 0.097, -0.003],
+    [1.69, 0.0762, 0.0895, 0.0975, -0.004], [1.722, 0.0697, 0.0818, 0.089, -0.004], [1.75, 0.0496, 0.058, 0.0634, -0.004], [1.768, 0.01, 0.012, 0.012, -0.004],
+  ];
+  const at = (y: number): number[] => {
+    let i = 0;
+    while (i < prof.length - 2 && prof[i + 1][0] < y) i++;
+    const t = Math.max(0, Math.min(1, (y - prof[i][0]) / (prof[i + 1][0] - prof[i][0])));
+    return prof[i].map((v, k) => lerp(v, prof[i + 1][k], t));
+  };
+  const relief = (x: number, y: number): number => {
+    const ax = Math.abs(x);
+    const up = Math.max(0, Math.min(1, (1.665 - y) / 0.05));
+    let d = (female ? 0.002 : 0.005) * bell(y - 1.667, 0.009) * bell(ax - 0.026, 0.024) - 0.008 * bell(ax - 0.032, 0.018) * bell(y - 1.646, 0.012);
+    if (y > 1.603 && y < 1.668) d += (0.004 + 0.018 * up * (female ? 0.85 : 1)) * bell(ax, 0.0115);
+    d += 0.0035 * bell(ax - 0.044, 0.018) * bell(y - 1.624, 0.014) + 0.0055 * bell(y - 1.588, 0.009) * bell(ax, 0.021);
+    return d - 0.003 * bell(y - 1.5735, 0.006) * bell(ax, 0.017) + 0.005 * bell(y - 1.555, 0.009) * bell(ax, 0.016);
+  };
+  const skin = (a: number, y: number, off = 0): number[] => {
+    const [, hw, df, db, zc] = at(y);
+    const s = Math.sin(a), c = Math.cos(a), x = s * hw;
+    return [x + s * off, y, zc + c * ((c > 0 ? df : db) + off) + (c > 0.1 ? relief(x, y) * Math.min(1, (c - 0.1) * 4) : 0)];
+  };
+  const angleOf = (x: number, y: number): number => Math.asin(x / at(y)[1]);
+  const cols = 22;
+  const turn = (j: number, n: number): number => { const u = (j / n) * 2 - 1; return Math.sign(u) * Math.pow(Math.abs(u), 1.5) * Math.PI; };
+  const rows = [1.534, 1.545, 1.557, 1.573, 1.582, 1.592, 1.603, 1.612, 1.624, 1.638, 1.65, 1.662, 1.675, 1.7, 1.722, 1.75, 1.768];
+  add(sheet(rows.map((y) => Array.from({ length: cols }, (_, j) => skin(turn(j, cols), y))), true), 0, 0);
+  for (const s of [-1, 1]) {
+    const e = skin(angleOf(s * 0.0315, 1.6465), 1.6465);
+    add(ball(0.0118, 1.05, 0.62, 0.5, e[0], 1.6465, e[2] - 0.001, 8, 6), 0, 13);
+    add(ball(0.0056, 1, 1.1, 0.6, e[0], 1.6462, e[2] + 0.0036, 7, 5), 0, 5);
+    // brew i górna powieka jako paski na skórze
+    const strip = (y0: number, y1: number, x0: number, x1: number, off: number, zone: number): void => {
+      const line = (k: number): number[][] => [0, 0.33, 0.66, 1].map((t) => { const x = lerp(x0, x1, t), y = lerp(y0, y1, k) + Math.sin(t * Math.PI) * 0.003 - t * 0.0015; return skin(angleOf(s * x, y), y, off); });
+      add(sheet([line(0), line(1)], false), 0, zone);
+    };
+    strip(1.6625, female ? 1.6655 : 1.6685, 0.013, 0.047, 0.0022, 3);
+    strip(1.6515, 1.654, 0.019, 0.044, 0.0062, 5);
+    add(ball(0.0215, 0.36, 1.15, 0.72, s * 0.0765, 1.641, -0.008, 7, 6), 0, 0);
+  }
+  const lip = (y: number, w: number, off: number): number[][] => [-1, -0.5, 0, 0.5, 1].map((t) => { const yy = y - t * t * 0.0012; return skin(angleOf(t * w, yy), yy, off); });
+  add(sheet([lip(1.58, 0.016, 0.0006), lip(1.5845, 0.021, 0.0026), lip(1.5882, 0.0235, 0.0008), lip(1.5915, 0.02, 0.0024), lip(1.5955, 0.015, 0.0006)], false), 0, 12);
+
+  // włosy: skorupa od linii włosów po czubek
+  const hairline = (a: number): number => {
+    const k = Math.abs(a);
+    if (female) return k < 0.62 ? 1.712 - k * 0.012 : k < 1.15 ? lerp(1.704, 1.545, (k - 0.62) / 0.53) : 1.535;
+    return k < 0.7 ? 1.71 + Math.cos(k * 4) * 0.004 : k < 1.35 ? lerp(1.705, 1.634, (k - 0.7) / 0.65) : k < 1.75 ? lerp(1.634, 1.612, (k - 1.35) / 0.4) : lerp(1.612, 1.566, Math.min(1, (k - 1.75) / 0.8));
+  };
+  const strands = 24, layers = [0, 0.03, 0.3, 0.55, 0.75, 0.9, 1];
+  add(sheet(layers.map((t, i) => Array.from({ length: strands }, (_, j) => {
+    const a = ((j / strands) * 2 - 1) * Math.PI, low = hairline(a), y = lerp(low, 1.766, t);
+    const body = female ? 0.011 + 0.012 * Math.min(1, Math.max(0, (Math.abs(a) - 0.7) * 1.6)) : 0.009;
+    const p = skin(a, Math.max(y, 1.6), i === 0 ? -0.002 : body + Math.sin(a * 11) * 0.0014);
+    return [p[0], y + (i ? 0.011 * t : 0), Math.abs(a) > 0.6 ? p[2] : skin(a, Math.max(y, 1.7), i === 0 ? -0.001 : body)[2]];
+  })), true), 0, 3);
+
+  // kapelusz: główka z wgnieceniem i wygięte rondo
+  const hat = lathe([[0.001, 1.79], [0.05, 1.797], [0.078, 1.803], [0.087, 1.785], [0.0925, 1.725], [0.093, 1.719]], 14, 1.2);
+  add(hat.translate(0, 0, -0.006), 0, 6);
+  const brim = lathe([[0.09, 1.722], [0.13, 1.717], [0.158, 1.727], [0.16, 1.722], [0.13, 1.711], [0.088, 1.714]], 18, 1.12);
+  add(brim.translate(0, 0, -0.004), 0, 6);
+  add(lathe([[0.0955, 1.722], [0.0945, 1.742]], 14, 1.19).translate(0, 0, -0.006), 0, 16);
+}
+
 function figure(female: boolean): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const add = (g: THREE.BufferGeometry, part: number, zone: number): void => {
@@ -153,52 +244,112 @@ function figure(female: boolean): THREE.BufferGeometry {
   const sh = female ? 0.165 : 0.195;
   const hipW = female ? 0.165 : 0.145;
   // biodra
-  add(lathe([[0.001, 0.8], [hipW * 0.8, 0.83], [hipW, 0.91], [hipW * 0.9, 0.99], [female ? 0.115 : 0.128, 1.06]], 12, 0.68), 0, 2);
+  add(lathe([[0.001, 0.8], [hipW * 0.8, 0.83], [hipW, 0.91], [hipW * 0.9, 0.99], [female ? 0.115 : 0.128, 1.06]], 14, 0.68), 0, 2);
   // tułów: talia → klatka → barki
-  add(lathe([[female ? 0.115 : 0.128, 1.06], [female ? 0.13 : 0.14, 1.16], [female ? 0.158 : 0.172, 1.28], [sh, 1.38], [sh * 0.82, 1.445], [0.06, 1.49]], 12, 0.66), 0, 1);
-  if (female) for (const s of [-1, 1]) add(ball(0.052, 1.05, 0.9, 0.75, s * 0.058, 1.285, 0.064, 8, 6), 0, 1);
-  // szyja, głowa, twarz
-  add(new THREE.CylinderGeometry(0.047, 0.055, 0.09, 8).translate(0, 1.51, 0), 0, 0);
-  add(ball(0.108, 0.92, 1.14, 0.98, 0, 1.64, 0.005, 14, 11), 0, 0);
-  add(ball(0.019, 0.8, 1.2, 1, 0, 1.632, 0.11, 6, 5), 0, 0);
+  const chest: Array<[number, number]> = [[female ? 0.115 : 0.128, 1.05], [female ? 0.127 : 0.14, 1.14], [female ? 0.15 : 0.166, 1.24], [sh * 0.94, 1.33], [sh, 1.385], [sh * 0.86, 1.432], [0.092, 1.468], [0.056, 1.492]];
+  const FLAT = 0.66;
+  add(lathe(chest, 14, FLAT), 0, 1);
+  if (female) for (const s of [-1, 1]) add(ball(0.052, 1.05, 0.95, 0.78, s * 0.06, 1.285, 0.062, 9, 7), 0, 1);
+  const front = (x: number, y: number, off: number): number[] => {
+    let i = 0;
+    while (i < chest.length - 2 && chest[i + 1][1] < y) i++;
+    const r = lerp(chest[i][0], chest[i + 1][0], Math.max(0, Math.min(1, (y - chest[i][1]) / (chest[i + 1][1] - chest[i][1]))));
+    return [x, y, Math.sqrt(Math.max(0, r * r - x * x)) * FLAT + off];
+  };
+  // poła kurtki poniżej pasa, plisa, klapy i kieszenie: tylko przy ubraniu z rękawami
+  add(lathe(female ? [[0.206, 0.85], [0.202, 0.91], [0.18, 0.98], [0.126, 1.062]] : [[0.163, 0.845], [0.166, 0.9], [0.149, 0.98], [0.133, 1.055]], 16, 0.76), 0, 15);
+  const plug = (y: number, off: number): number[][] => [-0.009, 0.009].map((x) => front(x, y, off));
+  add(sheet([1.06, 1.14, 1.24, 1.33, 1.385].map((y) => plug(y, female && y > 1.22 && y < 1.35 ? 0.006 : 0.004)), false), 0, 14);
   for (const s of [-1, 1]) {
-    add(ball(0.0125, 1.2, 0.8, 0.6, s * 0.037, 1.662, 0.1, 6, 4), 0, 5);
-    add(ball(0.022, 0.5, 1, 0.8, s * 0.1, 1.64, 0, 6, 5), 0, 0);
+    add(sheet([[0.012, 1.3], [0.05, 1.375], [0.056, 1.42], [0.05, 1.462]].map(([x, y]) => [front(s * x * 0.3, y, 0.012), front(s * (x + 0.018), y, 0.009)]), false), 0, 14);
+    add(sheet([1.262, 1.29].map((y) => [front(s * 0.062, y, female ? 0.02 : 0.005), front(s * 0.112, y, 0.006)]), false), 0, 14);
   }
-  add(ball(0.012, 2.2, 0.6, 0.6, 0, 1.592, 0.098, 6, 4), 0, 5);
-  // włosy: czasza odchylona do tyłu; kobiety dodatkowo kosmyki po bokach i na karku
-  const cap = new THREE.SphereGeometry(0.117, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.94, 1.12, 1.02).rotateX(-0.42).translate(0, 1.652, -0.004);
-  add(cap, 0, 3);
-  if (female) {
-    add(ball(0.1, 1.04, 1.12, 0.7, 0, 1.6, -0.052, 12, 8), 0, 3);
-    for (const s of [-1, 1]) add(ball(0.045, 0.7, 1.7, 1, s * 0.094, 1.61, -0.012, 8, 6), 0, 3);
-  }
-  // kapelusz z rondem
-  add(new THREE.CylinderGeometry(0.082, 0.108, 0.07, 14).translate(0, 1.775, -0.008), 0, 6);
-  add(new THREE.CylinderGeometry(0.178, 0.186, 0.016, 16).translate(0, 1.742, -0.008), 0, 6);
+  add(lathe([[0.074, 1.462], [0.075, 1.483], [0.065, 1.495], [0.057, 1.482]], 10, 0.94), 0, 14);
+  // szyja i głowa
+  add(lathe([[0.062, 1.462], [0.05, 1.5], [0.046, 1.53], [0.05, 1.572]], 10, 1).translate(0, 0, -0.008), 0, 0);
+  crowdHead(female, add);
   // nogi (pivot biodro y=0.9, kolano y=0.49)
   for (const [s, thigh, shin] of [[-1, 1, 2], [1, 3, 4]] as const) {
     const x = s * 0.082;
     add(lathe([[0.001, 0.45], [0.056, 0.47], [0.064, 0.62], [0.083, 0.82], [0.08, 0.9], [0.001, 0.95]], 9, 1).translate(x, 0, 0), thigh, 9);
-    add(lathe([[0.001, 0.05], [0.036, 0.08], [0.046, 0.2], [0.061, 0.36], [0.056, 0.49], [0.001, 0.525]], 9, 1).translate(x, 0, 0), shin, 10);
-    add(ball(0.06, 0.92, 0.68, 1.85, x, 0.045, 0.045, 10, 7), shin, 4);
+    add(lathe([[0.001, 0.05], [0.04, 0.075], [0.048, 0.2], [0.061, 0.36], [0.056, 0.49], [0.001, 0.525]], 9, 1).translate(x, 0, 0), shin, 10);
+    // but: pięta, śródstopie i nosek
+    const sole = (z: number, w: number, h: number): number[][] => Array.from({ length: 8 }, (_, j) => { const a = (j / 8) * Math.PI * 2; return [x + Math.cos(a) * w, Math.max(0.004, h * (0.5 + Math.sin(a) * 0.5)), z]; });
+    add(sheet([sole(-0.062, 0.002, 0.04), sole(-0.056, 0.03, 0.09), sole(-0.01, 0.038, 0.098), sole(0.04, 0.041, 0.074), sole(0.1, 0.046, 0.054), sole(0.142, 0.034, 0.042), sole(0.156, 0.004, 0.022)], true), shin, 4);
   }
   // ręce (pivot bark y=1.39, łokieć y=1.11)
   for (const [s, up, fore] of [[-1, 5, 6], [1, 7, 8]] as const) {
-    const x = s * (sh + 0.045);
-    add(lathe([[0.001, 1.08], [0.037, 1.1], [0.043, 1.22], [0.054, 1.36], [0.045, 1.42], [0.001, 1.445]], 8, 1).translate(x, 0, 0), up, 7);
-    add(lathe([[0.001, 0.855], [0.024, 0.87], [0.03, 0.93], [0.04, 1.04], [0.037, 1.11], [0.001, 1.135]], 8, 1).translate(x, 0, 0), fore, 8);
-    add(ball(0.036, 0.62, 1.35, 0.95, x, 0.82, 0.004, 8, 6), fore, 0);
+    const x = s * (sh + 0.025);
+    add(lathe([[0.001, 1.08], [0.037, 1.1], [0.043, 1.22], [0.054, 1.34], [0.05, 1.395], [0.03, 1.43], [0.001, 1.44]], 9, 1).translate(x, 0, 0), up, 7);
+    add(lathe([[0.001, 0.858], [0.027, 0.868], [0.031, 0.93], [0.04, 1.04], [0.037, 1.11], [0.001, 1.135]], 8, 1).translate(x, 0, 0), fore, 8);
+    // dłoń: śródręcze zwężone do palców i kciuk z przodu
+    add(ball(0.036, 0.42, 1.2, 0.95, x, 0.832, 0.002, 8, 6), fore, 0);
+    add(ball(0.03, 0.42, 1.25, 0.9, x - s * 0.006, 0.785, 0.008, 8, 5), fore, 0);
+    add(ball(0.011, 1, 2.6, 1, 0, 0, 0, 5, 4).rotateX(-0.5).translate(x - s * 0.006, 0.822, 0.036), fore, 0);
   }
   // spódnica (zwinięta, gdy strój jej nie przewiduje)
-  add(lathe([[0.215, 0.55], [0.19, 0.72], [hipW + 0.012, 0.93], [female ? 0.12 : 0.132, 1.07]], 14, 0.74), 0, 11);
+  add(lathe([[0.215, 0.55], [0.19, 0.72], [hipW + 0.012, 0.93], [female ? 0.12 : 0.132, 1.07]], 16, 0.74), 0, 11);
   const g = mergeGeometries(parts, false)!;
   for (const p of parts) p.dispose();
   g.computeBoundingSphere();
   return g;
 }
 
-let cache: { male: THREE.BufferGeometry; female: THREE.BufferGeometry; blob: THREE.BufferGeometry; material: THREE.MeshStandardMaterial; blobMat: THREE.Material } | null = null;
+/** Ta sama postać z daleka: ok. 330 trójkątów, te same stawy i strefy koloru. */
+function farFigure(female: boolean): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const add = (g: THREE.BufferGeometry, part: number, zone: number): void => {
+    parts.push(tag(g, part, zone));
+  };
+  const sh = female ? 0.165 : 0.195, hipW = female ? 0.165 : 0.145;
+  add(lathe([[0.001, 0.8], [hipW, 0.9], [female ? 0.115 : 0.128, 1.06]], 8, 0.68), 0, 2);
+  add(lathe([[female ? 0.115 : 0.128, 1.05], [sh, 1.37], [0.056, 1.49]], 8, 0.66), 0, 1);
+  add(lathe(female ? [[0.206, 0.85], [0.126, 1.062]] : [[0.163, 0.845], [0.133, 1.055]], 8, 0.76), 0, 15);
+  add(new THREE.CylinderGeometry(0.046, 0.055, 0.11, 5, 1, true).translate(0, 1.52, -0.006), 0, 0);
+  add(new THREE.SphereGeometry(1, 8, 6).scale(0.074, 0.115, 0.089).translate(0, 1.65, 0.002), 0, 0);
+  add(new THREE.SphereGeometry(1, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.086, female ? 0.14 : 0.118, 0.104).rotateX(-0.5).translate(0, 1.66, -0.01), 0, 3);
+  if (female) add(new THREE.CylinderGeometry(0.086, 0.094, 0.13, 8, 1, true, Math.PI * 0.42, Math.PI * 1.16).translate(0, 1.6, -0.004), 0, 3);
+  add(lathe([[0.001, 1.8], [0.086, 1.795], [0.093, 1.722], [0.16, 1.72]], 9, 1.15), 0, 6);
+  for (const [s, thigh, shin] of [[-1, 1, 2], [1, 3, 4]] as const) {
+    const x = s * 0.082;
+    add(lathe([[0.056, 0.47], [0.08, 0.82], [0.06, 0.93]], 6, 1).translate(x, 0, 0), thigh, 9);
+    add(lathe([[0.042, 0.07], [0.06, 0.36], [0.056, 0.5]], 6, 1).translate(x, 0, 0), shin, 10);
+    add(new THREE.BoxGeometry(0.078, 0.075, 0.2).translate(x, 0.04, 0.045), shin, 4);
+  }
+  for (const [s, up, fore] of [[-1, 5, 6], [1, 7, 8]] as const) {
+    const x = s * (sh + 0.025);
+    add(lathe([[0.037, 1.09], [0.052, 1.33], [0.046, 1.41], [0.001, 1.43]], 6, 1).translate(x, 0, 0), up, 7);
+    add(lathe([[0.027, 0.865], [0.037, 1.12]], 6, 1).translate(x, 0, 0), fore, 8);
+    add(new THREE.BoxGeometry(0.03, 0.12, 0.062).translate(x, 0.81, 0.004), fore, 0);
+  }
+  add(lathe([[0.215, 0.55], [hipW + 0.012, 0.93], [female ? 0.12 : 0.132, 1.07]], 8, 0.74), 0, 11);
+  const g = mergeGeometries(parts, false)!;
+  for (const p of parts) p.dispose();
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** Nieruchoma postać z kolorami w wierzchołkach (kolejka przy straganie); przód to +Z. */
+export function standingFigure(female: boolean, o: { skin: number; top: number; bottom: number; hair: number; hat: number; hasHat: boolean }): THREE.BufferGeometry {
+  const g = farFigure(female), info = g.getAttribute('aInfo'), pos = g.getAttribute('position'), col = new Float32Array(pos.count * 3);
+  const tint = [o.skin, o.top, o.bottom, o.hair, 0x241e1a, 0x241e1a, o.hat, o.top, o.top, o.bottom, female ? o.skin : o.bottom, o.bottom, 0, 0, 0, o.top];
+  for (let i = 0; i < pos.count; i++) {
+    const zone = info.getY(i);
+    if (zone === 6 && !o.hasHat) pos.setXYZ(i, 0, 1.6, 0);
+    if (zone === 11 && !female) pos.setXYZ(i, 0, 0.95, 0);
+    if (zone === 7 || zone === 8 || (zone === 0 && info.getX(i) > 4)) pos.setX(i, pos.getX(i) * (1 + 0.16 * (1.42 - pos.getY(i))));
+    C.setHex(tint[zone]);
+    col.set([C.r, C.g, C.b], i * 3);
+  }
+  g.deleteAttribute('aInfo');
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
+/** Od tej odległości (m) przechodnia rysuje model uproszczony. */
+const FAR_AT = 24;
+
+let cache: { male: THREE.BufferGeometry; female: THREE.BufferGeometry; farMale: THREE.BufferGeometry; farFemale: THREE.BufferGeometry; blob: THREE.BufferGeometry; material: THREE.MeshStandardMaterial; blobMat: THREE.Material } | null = null;
 const uTime = { value: 0 };
 
 const VERTEX_HEAD = /* glsl */ `
@@ -233,8 +384,11 @@ void crowdPose(inout vec3 p, inout vec3 n) {
   float t = uCrowdTime;
   float w = t * iAnim.z + ph;
 
-  if (zone == 6.0 && iStyle.z < 0.5) p = vec3(0.0, 1.6, 0.0);
+  if ((zone == 6.0 || zone == 16.0) && iStyle.z < 0.5) p = vec3(0.0, 1.6, 0.0);
   if (zone == 11.0 && abs(iStyle.y - 3.0) > 0.5) p = vec3(0.0, 0.95, 0.0);
+
+  if (zone == 14.0 && iStyle.x < 0.5) p = vec3(0.0, 1.3, 0.0);
+  if (zone == 15.0 && iStyle.x < 1.5) p = vec3(0.0, 1.0, 0.0);
 
   float isLeg = step(0.5, part) * step(part, 4.5);
   float isArm = step(4.5, part);
@@ -294,7 +448,7 @@ void crowdPose(inout vec3 p, inout vec3 n) {
   }
 
   if (isArm > 0.5) {
-    float px = side * 0.22;
+    float px = side * 0.2;
     float wave = mode == 7.0 && side > 0.0 ? 1.0 : 0.0;
     if (lower) {
       float eb = wave > 0.5 ? -0.5 : elbow;
@@ -327,7 +481,7 @@ void crowdPose(inout vec3 p, inout vec3 n) {
   }
   if (mode == 5.0) {
     // głowa uniesiona nad wodę, nogi tuż pod powierzchnią
-    if (zone == 0.0 && p.y > 1.5 || zone == 3.0 || zone == 5.0 || zone == 6.0) { p = crowdRotX(p, -0.9, 1.52, 0.0); n = crowdRotX(n, -0.9, 0.0, 0.0); }
+    if (part == 0.0 && p.y > 1.5) { p = crowdRotX(p, -0.9, 1.52, 0.0); n = crowdRotX(n, -0.9, 0.0, 0.0); }
     float roll = sin(w) * 0.18;
     p = crowdRotX(p, 1.36, 1.2, 0.0); n = crowdRotX(n, 1.36, 0.0, 0.0);
     p.y -= 1.2; p = crowdRotZ(p, roll, 0.0, 0.0); n = crowdRotZ(n, roll, 0.0, 0.0);
@@ -339,13 +493,18 @@ void crowdPose(inout vec3 p, inout vec3 n) {
   else if (zone == 2.0) c = iBot;
   else if (zone == 3.0) c = iHair;
   else if (zone == 4.0) c = iStyle.w > 0.5 ? iSkin : vec3(0.035, 0.028, 0.024);
-  else if (zone == 5.0) c = iSkin * 0.3;
+  else if (zone == 5.0) c = vec3(0.045, 0.032, 0.026);
   else if (zone == 6.0) c = iHat;
   else if (zone == 7.0) c = iStyle.x > 0.5 ? iTop : iSkin;
   else if (zone == 8.0) c = iStyle.x > 1.5 ? iTop : iSkin;
   else if (zone == 9.0) c = iStyle.y > 0.5 && iStyle.y < 2.5 ? iBot : iSkin;
   else if (zone == 10.0) c = abs(iStyle.y - 2.0) < 0.5 ? iBot : iSkin;
   else if (zone == 11.0) c = iBot;
+  else if (zone == 12.0) c = iSkin * vec3(0.86, 0.5, 0.47);
+  else if (zone == 13.0) c = vec3(0.78, 0.76, 0.72);
+  else if (zone == 14.0) c = iTop * 0.62;
+  else if (zone == 15.0) c = iTop * 0.94;
+  else if (zone == 16.0) c = iHat * 0.35;
   vCrowd = c;
 }
 `;
@@ -367,7 +526,7 @@ function assets(): NonNullable<typeof cache> {
 
   const blob = new THREE.CircleGeometry(0.34, 12).rotateX(-Math.PI / 2).translate(0, 0.03, 0);
   const blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
-  cache = { male: figure(false), female: figure(true), blob, material, blobMat };
+  cache = { male: figure(false), female: figure(true), farMale: farFigure(false), farFemale: farFigure(true), blob, material, blobMat };
   return cache;
 }
 
@@ -406,6 +565,7 @@ export function createCrowd(capacity: number): Crowd {
     };
   };
   const bodies = [make(a.male), make(a.female)];
+  const far = [make(a.farMale), make(a.farFemale)];
   const blobs = new THREE.InstancedMesh(a.blob, a.blobMat, capacity);
   blobs.matrixAutoUpdate = false;
   blobs.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
@@ -416,6 +576,7 @@ export function createCrowd(capacity: number): Crowd {
   const used = [0, 0];
   const owner = [new Int32Array(capacity), new Int32Array(capacity)];
   bodies.forEach((b, s) => cullInstances(b.mesh, {
+    far: { mesh: far[s].mesh, dist: FAR_AT },
     onSwap(p, q) {
       const o = owner[s];
       const i = o[p];
@@ -498,12 +659,12 @@ export function createCrowd(capacity: number): Crowd {
       uTime.value = t;
     },
     setBounds(x, y, z, r) {
-      for (const b of bodies) b.mesh.boundingSphere!.set(P.set(x, y, z), r);
+      for (const b of [...bodies, ...far]) b.mesh.boundingSphere!.set(P.set(x, y, z), r);
       blobs.boundingSphere!.set(P.set(x, y, z), r);
     },
     dispose() {
       // geometria bazowa i materiał są wspólne — zwalniamy tylko bufory instancji
-      for (const b of bodies) {
+      for (const b of [...bodies, ...far]) {
         b.mesh.dispose();
         b.geo.dispose();
       }

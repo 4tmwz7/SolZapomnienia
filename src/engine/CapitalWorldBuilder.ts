@@ -32,10 +32,11 @@ import { WILD_LAKES } from '../data/wildlands';
 import { setMassifBase } from './massifTerrain';
 import { MASSIF_RECT } from '../data/massif';
 import { lakeLevelOf, polyDist, wildColor, wildDeck, wildHeight, wildReserved } from './wildTerrain';
-import { CITY_RAIL, CITY_RING, CITY_RING_WIDTH, CITY_RIVER, CITY_STREETS } from '../data/cityStreets';
+import { CITY_RAIL, CITY_RING, CITY_RING_WIDTH, CITY_RIVER, CITY_STREETS, inCity } from '../data/cityStreets';
 import { CITY_AREAS, cityAreaAt, nearestStreet, pointInCityPoly, type CityStyle } from '../data/cityStreets';
 import { plotAt } from '../data/landscape';
 import { patchCityGround } from './CityGround';
+import { treadRect } from './footprints';
 import { cityY, configureUplands, onCityGround, slopeAt, uplandAt } from './uplands';
 import { configureLand, landDeck, landHeight, landPaint, patchFields, waterEdge } from './landTerrain';
 import { inlandWater, lakeGeometry, quarryWater } from './InlandWater';
@@ -1245,6 +1246,7 @@ class ChunkBuilder {
   /** Kolizja prostokąta o osiach świata. */
   private solid(x: number, z: number, w: number, d: number): void {
     this.chunk.boxes.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+    if (inCity(x, z)) treadRect(x, z, w / 2, d / 2, 0);
   }
 
   private sign(lines: string[], x: number, y: number, z: number, w: number, h: number, ry = 0, bg = '#17202a', fg = '#f1efe4'): void {
@@ -1674,6 +1676,7 @@ class ChunkBuilder {
 
   /** Płat nawierzchni ułożony na stoku. */
   private carpet(x: number, z: number, w: number, d: number, lift: number, hex: number): void {
+    treadRect(x, z, w / 2, d / 2, 0);
     onCityGround([[x - w / 2, z - d / 2], [x - w / 2, z + d / 2], [x + w / 2, z + d / 2], [x + w / 2, z - d / 2]], (p) => {
       const at = (i: number): number[] => [p[i][0], cityY(p[i][0], p[i][1]) + lift, p[i][1]];
       for (let i = 2; i < p.length; i++) this.surf.tri(at(0), at(i - 1), at(i), hex);

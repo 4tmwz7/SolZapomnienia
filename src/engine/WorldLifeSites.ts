@@ -17,7 +17,7 @@ import { mulberry32 } from './models/MeshKit';
 import { SEA_ROAD, seaTownGap } from './SeaBuilder';
 import { getTerrainHeight, TERRAIN_CORRIDORS } from './Terrain';
 import type { PropKind, Species } from './WorldLifeModels';
-import { cityOpen } from './WorldLifeYards';
+import { cityOpen } from './cityLawn';
 
 export const CELL = 250;
 

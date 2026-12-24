@@ -14,6 +14,8 @@ export const freshPrints: Print[] = [];
 
 export function tread(ax: number, az: number, bx: number, bz: number, half: number): void {
   const p: Print = [ax, az, bx, bz, half];
+  // przebudowany kafel świata zgłasza te same bryły jeszcze raz
+  if (grid.get(key(Math.floor(ax / CELL), Math.floor(az / CELL)))?.some((q) => q.every((v, i) => v === p[i]))) return;
   freshPrints.push(p);
   const pad = half + 0.5;
   for (let i = Math.floor((Math.min(ax, bx) - pad) / CELL); i <= Math.floor((Math.max(ax, bx) + pad) / CELL); i++) {

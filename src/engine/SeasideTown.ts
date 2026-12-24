@@ -11,6 +11,7 @@ import { GROUND, type CollisionWorld } from './Collision';
 import { bench, box, cyl, hull, lampPost, merged, paint, quad, rod, roof, smallCar, tris, umbrella } from './ResortBuilder';
 import { RESORT_Y, SEA_Y } from './SeaBuilder';
 import { BANDSHELL, FUNFAIR, MARKET, PORT, SIDEWALK, SPA, TOWN_STREETS, townLots, type TownLot } from './SeasidePlan';
+import { patchLanes, paved, SURF } from './paving';
 import { applyAtmosphere } from './Shaders';
 import { treeKit, type TreeItem } from './landTrees';
 
@@ -404,22 +405,24 @@ function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<voi
     yield;
   }
 
-  // ── ulice ──
+  // ── ulice i place: jedna siatka na całe miasteczko ──
+  const paving: Geo[] = [];
+  const square = (x0: number, z0: number, x1: number, z1: number, y: number, hex: number, kind: number, half = 1000): void => {
+    paving.push(paved(x0, z0, x1, z1, Y + y, hex, kind, half, (x, z) => [z - z0, x - (x0 + x1) / 2]));
+  };
   for (const s of TOWN_STREETS) {
     const ns = s.x0 === s.x1;
     const len = ns ? s.z1 - s.z0 : s.x1 - s.x0;
     const h = s.width / 2;
-    const strip = (a0: number, a1: number, u0: number, u1: number, y: number, hex: number): void => {
+    const strip = (a0: number, a1: number, u0: number, u1: number, y: number, hex: number, kind: number): void => {
       const [x0, x1, z0, z1] = ns ? [s.x0 + u0, s.x0 + u1, s.z0 + a0, s.z0 + a1] : [s.x0 + a0, s.x0 + a1, s.z0 + u0, s.z0 + u1];
-      blockAt((x0 + x1) / 2, (z0 + z1) / 2).flat.push(quad([x0, Y + y, z1], [x1, Y + y, z1], [x1, Y + y, z0], [x0, Y + y, z0], hex));
+      paving.push(paved(x0, z0, x1, z1, Y + y, hex, kind, h, (x, z) => (ns ? [z - s.z0, x - s.x0] : [x - s.x0, z - s.z0])));
     };
     const lift = ns ? 0.062 : 0.056;
-    for (let a = ns ? -h : 0; a < len; a += 20) {
-      const b = Math.min(len + (ns ? h : 0), a + 20);
-      for (const e of [-1, 1]) strip(a, b, e < 0 ? -h - SIDEWALK : h, e < 0 ? -h : h + SIDEWALK, lift - 0.02, (Math.round(a / 20) + (e > 0 ? 1 : 0)) % 2 ? 0x9d9484 : 0xa49b8a);
-      strip(a, b, -h, h, lift, 0x4d4b48);
-    }
-    for (let a = 6; a < len - 6; a += 7) strip(a, a + 3, -0.07, 0.07, lift + 0.012, 0xcfc9b8);
+    const from = ns ? -h : 0, to = len + (ns ? h : 0);
+    for (const e of [-1, 1]) strip(from, to, e < 0 ? -h - SIDEWALK : h, e < 0 ? -h : h + SIDEWALK, lift - 0.02, 0xa19888, SURF.SLABS);
+    strip(from, to, -h, h, lift, 0x4d4b48, SURF.ASPHALT);
+    for (let a = 6; a < len - 6; a += 7) strip(a, a + 3, -0.07, 0.07, lift + 0.012, 0xcfc9b8, SURF.PLAIN);
   }
 
   // ── drzewa, latarnie, ławki i auta przy ulicach ──
@@ -493,6 +496,16 @@ function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<voi
   for (const [x, z] of benches) solid(x, z, 0.6, 1.9);
   for (const [x, z] of cars) solid(x, z, 1.7, 3.3);
 
+  {
+    const sx = (SPA.x0 + SPA.x1) / 2 - 14, sz = (SPA.z0 + SPA.z1) / 2, bz = (BANDSHELL.z0 + BANDSHELL.z1) / 2;
+    square(sx - 20, sz - 30, sx + 20, sz + 30, 0.05, 0xb3a78f, SURF.CHEQUER);
+    square(-10562, bz - 23, -10518, bz + 23, 0.05, 0xb3a78f, SURF.GRAVEL);
+    square(FUNFAIR.x0, FUNFAIR.z0, FUNFAIR.x1, FUNFAIR.z1, 0.05, 0xb09a72, SURF.GRAVEL);
+    const mx = (MARKET.x0 + MARKET.x1) / 2, mz = (MARKET.z0 + MARKET.z1) / 2;
+    square(MARKET.x0, MARKET.z0, MARKET.x1, MARKET.z1, 0.05, 0x988b76, SURF.CHEQUER);
+    square(mx - 4, MARKET.z0, mx + 4, MARKET.z1, 0.062, 0xb0a289, SURF.COBBLE);
+    square(MARKET.x0, mz - 4, MARKET.x1, mz + 4, 0.066, 0xb0a289, SURF.COBBLE);
+  }
   spa(new Local(5), blockAt, solid);
   yield;
   bandshell(new Local(6), blockAt, solid);
@@ -547,6 +560,13 @@ function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<voi
       yield;
     }
   }
+
+  const pave = new THREE.Mesh(merged(paving), patchLanes(applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.92, metalness: 0 }))));
+  pave.name = 'miasteczko-nawierzchnie';
+  pave.matrixAutoUpdate = false;
+  pave.receiveShadow = true;
+  group.add(pave);
+  yield;
 
   // ── poświata latarń ──
   const c = document.createElement('canvas');
@@ -669,7 +689,6 @@ function spa(b: Local, at: At, solid: Solid): void {
       b.add(rod(Math.cos(a) * 4.3 * u, h(u), fz + Math.sin(a) * 4.3 * u, Math.cos(a) * 4.3 * v, h(v), fz + Math.sin(a) * 4.3 * v, 0.045, 0xd6e8ec));
     }
   }
-  at(cx, cz).flat.push(box(40, 0.05, 60, cx - d / 2 - 23, Y, cz, 0xb3a78f));
   for (const s of [-1, 1]) for (const k of [0, 1]) {
     const x = s * 17, z = d / 2 + 15 + k * 19;
     b.box(14, 0.35, 8, x, 0, z, 0x7f7568);
@@ -701,7 +720,6 @@ function bandshell(b: Local, at: At, solid: Solid): void {
   b.lights.push(box(12, 0.12, 0.3, 0, 1.12, 5.2, 0xffffff));
   b.sign('MUSZLA KONCERTOWA', 9, 0, 0.55, 5.52);
   const cx = -10512, cz = (BANDSHELL.z0 + BANDSHELL.z1) / 2;
-  at(cx, cz).flat.push(box(44, 0.05, 46, cx - 28, Y, cz, 0xb3a78f));
   for (let r = 0; r < 9; r++) for (const s of [-1, 1]) {
     const z = 15 + r * 3.4;
     b.box(14, 0.08, 0.45, s * 9, 0.45, z, 0x8a5a30);
@@ -716,16 +734,6 @@ function bandshell(b: Local, at: At, solid: Solid): void {
 /** Rynek: kościół z wieżą, studnia i kramy. */
 function market(b: Local, at: At, solid: Solid, collision: CollisionWorld): void {
   const cx = (MARKET.x0 + MARKET.x1) / 2, cz = (MARKET.z0 + MARKET.z1) / 2;
-  at(cx, cz).flat.push(box(MARKET.x1 - MARKET.x0, 0.03, MARKET.z1 - MARKET.z0, cx, Y, cz, 0x6f6557));
-  const paveW = MARKET.x1 - MARKET.x0, paveD = MARKET.z1 - MARKET.z0;
-  for (let i = 0; i < 34; i++) for (let k = 0; k < 46; k++) {
-    const tone = Math.abs(i - 16.5) < 1.5 || Math.abs(k - 22.5) < 1.5 ? 0xb8a88c : (i + k) % 2 ? 0x9d8f7a : 0x8f8370;
-    b.add(box(paveW / 34 - 0.08, 0.05, paveD / 46 - 0.08, -paveW / 2 + (i + 0.5) * (paveW / 34), 0, -paveD / 2 + (k + 0.5) * (paveD / 46), tone));
-  }
-  const paving = new Block();
-  b.place(paving, cx, Y, cz, 0);
-  at(cx, cz).flat.push(...paving.solid);
-
   // kościół z cegły, prezbiterium na wschód
   const c = new Local(71);
   const brick = 0xb8654c, stone = 0xcabfa6;
@@ -773,7 +781,6 @@ function market(b: Local, at: At, solid: Solid, collision: CollisionWorld): void
 /** Wesołe miasteczko: diabelski młyn, karuzela łańcuchowa, budki i girlandy. */
 function funfair(b: Local, at: At, solid: Solid, mat: THREE.Material, lampMat: THREE.Material, group: THREE.Group, glowAt: number[]): (t: number) => void {
   const cx = (FUNFAIR.x0 + FUNFAIR.x1) / 2, cz = (FUNFAIR.z0 + FUNFAIR.z1) / 2;
-  at(cx, cz).flat.push(box(FUNFAIR.x1 - FUNFAIR.x0, 0.05, FUNFAIR.z1 - FUNFAIR.z0, cx, Y, cz, 0xb09a72));
   // stojak młyna: koło w płaszczyźnie YZ, więc od morza widać je w całości
   const R = 17, hub = 20.5, wx = 18, wz = -26;
   for (const s of [-1, 1]) {

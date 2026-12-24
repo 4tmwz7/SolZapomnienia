@@ -8,6 +8,9 @@
 export type CityPoint = [number, number];
 export type StreetKind = 'aleja' | 'ulica' | 'uliczka' | 'bulwar';
 
+/** Szerokość chodnika po każdej stronie jezdni. */
+export const CITY_WALK: Readonly<Record<StreetKind, number>> = { aleja: 4.2, ulica: 2.6, uliczka: 1.4, bulwar: 3 };
+
 export interface CityStreet {
   id: string;
   name?: string;
@@ -363,6 +366,24 @@ export interface NearStreet {
 }
 
 /** Najbliższa ulica (obwodnica ma id „obwodnica”) w promieniu `max` metrów. */
+/** Odcinki ulic, których jezdnia z chodnikiem sięga koła (x, z, r): ax, az, bx, bz, połowa z chodnikiem. */
+export function pavedNear(x: number, z: number, r: number): Array<readonly [number, number, number, number, number]> {
+  const out: Array<readonly [number, number, number, number, number]> = [], seen = new Set<string>();
+  const pad = r + 16;
+  for (let i = Math.floor((x - pad) / CELL); i <= Math.floor((x + pad) / CELL); i++) {
+    for (let j = Math.floor((z - pad) / CELL); j <= Math.floor((z + pad) / CELL); j++) {
+      for (const [si, k] of grid.get(gkey(i, j)) ?? []) {
+        const id = `${si}:${k}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const s = streets[si], a = s.pts[k - 1], b = s.pts[k], half = s.width / 2 + CITY_WALK[s.kind];
+        if (segDist(x, z, a, b) < half + r) out.push([a[0], a[1], b[0], b[1], half]);
+      }
+    }
+  }
+  return out;
+}
+
 export function nearestStreet(x: number, z: number, max = 600, skip?: string): NearStreet | null {
   let best: NearStreet | null = null;
   const reach = Math.ceil(max / CELL);

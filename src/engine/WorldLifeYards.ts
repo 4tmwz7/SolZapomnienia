@@ -6,53 +6,22 @@
 import * as THREE from 'three';
 import { cullInstances, instancesChanged } from './InstanceCulling';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CAPITAL_SERVICE_SPOTS, CITY_PLAZA } from './CapitalWorldBuilder';
-import { CITY_RIVER, CITY_STREETS, cityAreaAt, inCity, nearestStreet } from '../data/cityStreets';
+import { CITY_PLAZA } from './CapitalWorldBuilder';
+import { CITY_STREETS, CITY_WALK, cityAreaAt, inCity, nearestStreet } from '../data/cityStreets';
 import { CITY_CELLS, cityKeepPoints, planBlock } from './CityPlan';
 import { cityY, slopeAt } from './uplands';
-import { cityFootprints } from './CityArchitecture';
 import { parkingLot } from './CityGround';
+import { cityOpen, offStreet } from './cityLawn';
+import { tread, treadRect } from './footprints';
 import { FAR_TINT, GROUP, LEAF_TINT, TRUNK, V, treeKit, type TreeKit } from './landTrees';
 import { pushFromBox, pushFromCircle, type Point } from './Collision';
 import { mulberry32 } from './models/MeshKit';
 import { applyAtmosphere } from './Shaders';
-import type { BakedVehicle } from './WorldLifeModels';
+import { standingFigure } from './models/CrowdKit';
+import { PROPS, type BakedVehicle } from './WorldLifeModels';
 
 const BLOCK = 250;
 const PARKED = [0, 1, 2, 3, 4, 5, 6, 7];
-/** Miejsca, które CapitalWorldBuilder rezerwuje pod swoje obiekty: [x, z, promień]. */
-const LANDMARKS: ReadonlyArray<readonly [number, number, number]> = [
-  [6500, -2590, 72], [6320, -2432, 26], [6720, -2394, 28], [5100, -4215, 57], [6440, -2420, 16], [5600, -4380, 82],
-  ...CAPITAL_SERVICE_SPOTS.map((s) => [s.x, s.z, s.kind === 'garage_find' ? 22 : s.kind === 'farm_hq' ? 44 : 30] as const),
-];
-
-function riverNear(x: number, z: number, d: number): boolean {
-  const p = CITY_RIVER.pts;
-  for (let i = 1; i < p.length; i++) {
-    const ax = p[i - 1][0], az = p[i - 1][1];
-    if (Math.abs(x - ax) > 90 || Math.abs(z - az) > 90) continue;
-    const dx = p[i][0] - ax, dz = p[i][1] - az;
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
-    if (Math.hypot(x - ax - dx * t, z - az - dz * t) < d) return true;
-  }
-  return false;
-}
-
-/** Czy koło o promieniu `r` nie zahacza o jezdnię ani chodnik. */
-function offStreet(x: number, z: number, r: number): boolean {
-  const n = nearestStreet(x, z, 20 + r);
-  return !n || n.dist > n.street.width / 2 + 2.5 + r;
-}
-
-/** Czy punkt w mieście jest wolny od budynków i obiektów specjalnych. */
-export function cityOpen(x: number, z: number, pad: number): boolean {
-  if (riverNear(x, z, CITY_RIVER.width / 2 + 4 + pad)) return false;
-  const i = Math.floor(x / BLOCK), j = Math.floor(z / BLOCK);
-  for (const r of cityFootprints(i, j)) if (x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad) return false;
-  for (const [lx, lz, lr] of LANDMARKS) if (Math.abs(x - lx) < lr + pad && Math.abs(z - lz) < lr + pad && Math.hypot(x - lx, z - lz) < lr + pad) return false;
-  return true;
-}
-
 interface Item { x: number; z: number; yaw: number; sx: number; sz: number; color: number; v: number }
 type Kind = 'path' | 'bin' | 'bed' | 'sandbox' | 'plot' | 'hedge' | 'trzepak' | 'bench' | 'laundry' | 'stall' | 'column' | 'booth';
 type Block = { x: number; z: number; tree: Item[]; car: Item[] } & Record<Kind, Item[]>;
@@ -63,6 +32,7 @@ const SOLID: Partial<Record<Kind, readonly [number, number]>> = { bin: [1.8, 0.7
 const TREE_VARIANTS = [V.Lime, V.Birch, V.Oak, V.Apple] as const;
 
 const C = new THREE.Color();
+const D = new THREE.Color();
 
 function colored(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const n = g.index ? g.toNonIndexed() : g;
@@ -83,7 +53,7 @@ function join(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, hex: number): THREE.BufferGeometry => colored(new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex);
 const ball = (r: number, x: number, y: number, z: number, hex: number, detail = 0): THREE.BufferGeometry => colored(new THREE.IcosahedronGeometry(r, detail).translate(x, y, z), hex);
 
-const GEO: Record<Kind, () => THREE.BufferGeometry> = {
+export const GEO: Record<Kind, () => THREE.BufferGeometry> = {
   // wydeptana ścieżka: pas o nierównych brzegach (długość 1 wzdłuż z)
   path: () => {
     const g = new THREE.PlaneGeometry(1, 1, 1, 16).rotateX(-Math.PI / 2);
@@ -97,8 +67,15 @@ const GEO: Record<Kind, () => THREE.BufferGeometry> = {
     return join(p);
   },
   bed: () => {
-    const p: THREE.BufferGeometry[] = [box(2.8, 0.32, 1.1, 0, 0.16, 0, 0xa39c8e), box(2.6, 0.06, 0.9, 0, 0.33, 0, 0x4a3220)];
-    for (let i = 0; i < 30; i++) p.push(ball(0.085, -1.18 + (i % 10) * 0.262, 0.44, -0.3 + Math.floor(i / 10) * 0.3, [0xd83a3a, 0xf0c838, 0xe8e8f0, 0xc050a0, 0x4a7a2a][(i * 3) % 5]));
+    const p: THREE.BufferGeometry[] = [box(2.8, 0.32, 1.1, 0, 0.16, 0, 0xa39c8e), box(2.9, 0.07, 1.2, 0, 0.32, 0, 0xb4ad9e), box(2.6, 0.06, 0.9, 0, 0.35, 0, 0x4a3220)];
+    for (let i = 0; i < 33; i++) {
+      const x = -1.2 + (i % 11) * 0.24 + Math.sin(i * 5.1) * 0.04, z = -0.32 + Math.floor(i / 11) * 0.32 + Math.cos(i * 3.7) * 0.04, h = 0.2 + (i * 7 % 5) * 0.03;
+      // liście, płatki zwrócone lekko w bok i środek kwiatu
+      p.push(colored(new THREE.ConeGeometry(0.085, h * 1.1, 5, 1, true).translate(x, 0.37 + h / 2, z), i % 2 ? 0x3f6a2c : 0x4f7a34));
+      const tilt = Math.sin(i * 2.3) * 0.5, turn = i * 1.9;
+      p.push(colored(new THREE.ConeGeometry(0.1, 0.05, 7, 1, true).rotateX(Math.PI + tilt).rotateY(turn).translate(x, 0.4 + h, z), [0xd8403a, 0xf0c838, 0xe8e6ee, 0xc05aa8, 0xe07a2c][(i * 3 + Math.floor(i / 11)) % 5]));
+      p.push(colored(new THREE.OctahedronGeometry(0.03).translate(x, 0.405 + h, z), 0xe0b030));
+    }
     return join(p);
   },
   sandbox: () => {
@@ -120,9 +97,37 @@ const GEO: Record<Kind, () => THREE.BufferGeometry> = {
     p.push(colored(new THREE.CylinderGeometry(0.34, 0.34, 0.85, 10).translate(3.4, 0.43, -1.8), 0x3a5a7a));
     return join(p);
   },
+  // strzyżony żywopłot: zaokrąglony wał z listowiem wystającym z powierzchni
   hedge: () => {
-    const p: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 7; i++) p.push(ball(0.48 + (i % 3) * 0.06, -1.65 + i * 0.55, 0.46, (i % 2) * 0.08, i % 2 ? 0x3d5a26 : 0x48682c));
+    const g = new THREE.BoxGeometry(3.86, 1, 0.92, 14, 4, 3).toNonIndexed();
+    const at = g.getAttribute('position'), nor = g.getAttribute('normal'), n = at.count, col = new Float32Array(n * 3);
+    const lump = (x: number, y: number, z: number): number => Math.sin(x * 5.3 + y * 3.1) * Math.sin(z * 6.7 + x * 2.2) * 0.5 + Math.sin(x * 11.9 + z * 9.1 + y * 8.3) * 0.5;
+    for (let i = 0; i < n; i++) {
+      let x = at.getX(i), y = at.getY(i) + 0.5, z = at.getZ(i);
+      const round = 1 - 0.34 * Math.max(0, y - 0.62) ** 1.2, l = lump(x, y, z);
+      const nx = Math.max(0, Math.abs(x) - 1.75) * Math.sign(x) * 5, ny = Math.max(0, y - 0.55) * 2.4 + 0.1, nz = z * 2.1, nl = Math.hypot(nx, ny, nz);
+      x += l * 0.05;
+      z = z * round + (nz / nl) * l * 0.075;
+      y = y * (0.98 + 0.07 * Math.sin(x * 2.6)) + (y > 0.5 ? l * 0.05 : 0);
+      at.setXYZ(i, x, y, z);
+      nor.setXYZ(i, nx / nl + l * 0.25, ny / nl, nz / nl + l * 0.2);
+      C.setHex(0x40602a).lerp(D.setHex(0x587a34), 0.5 + 0.5 * lump(x * 3.1, y * 2.7, z * 3.3)).multiplyScalar(0.62 + 0.42 * Math.min(1, y * 1.15));
+      col.set([C.r, C.g, C.b], i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.deleteAttribute('uv');
+    const p: THREE.BufferGeometry[] = [g];
+    for (let i = 0; i < 74; i++) {
+      const u = (i * 0.618034) % 1, k = i % 3, x = -1.88 + u * 3.76, top = k === 0, y = top ? 1.0 : 0.16 + ((i * 0.37) % 1) * 0.78, side = k === 1 ? 1 : -1;
+      const z = top ? (((i * 0.71) % 1) - 0.5) * 0.7 : side * 0.45 * (1 - 0.3 * Math.max(0, y - 0.62));
+      const s = 0.09 + ((i * 0.29) % 1) * 0.07;
+      const leaf = new THREE.BufferGeometry();
+      leaf.setAttribute('position', new THREE.Float32BufferAttribute([-s * 0.7, 0, 0, s * 0.7, 0, 0, 0, s * 1.5, s * 0.5], 3));
+      leaf.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0.8, 0.6, 0, 0.8, 0.6, 0, 0.8, 0.6], 3));
+      if (top) leaf.rotateY(i * 2.4);
+      else leaf.rotateX(0.7).rotateY(side > 0 ? Math.sin(i) * 0.5 : Math.PI + Math.sin(i) * 0.5);
+      p.push(colored(leaf.translate(x, y, z), i % 4 ? 0x56782f : 0x6f8c3e));
+    }
     return join(p);
   },
   // trzepak z przewieszonym dywanem
@@ -132,8 +137,11 @@ const GEO: Record<Kind, () => THREE.BufferGeometry> = {
     box(1.3, 1.05, 0.12, -0.35, 1.18, 0, 0x8c2f2a), box(1.0, 0.18, 0.14, -0.35, 1.05, 0, 0xd9b45a),
   ]),
   bench: () => {
-    const p = [box(1.8, 0.08, 0.45, 0, 0.45, 0, 0x8a5a32), box(1.8, 0.4, 0.06, 0, 0.8, -0.25, 0x8a5a32)];
-    for (const s of [-0.75, 0.75]) p.push(box(0.1, 0.45, 0.45, s, 0.22, 0, 0x3a3c3e), box(0.08, 0.55, 0.06, s, 0.7, -0.27, 0x3a3c3e));
+    // listwy na żeliwnych nogach
+    const p: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 4; i++) p.push(box(1.8, 0.04, 0.1, 0, 0.45, -0.17 + i * 0.118, i % 2 ? 0x8a5a32 : 0x7e5230));
+    for (let i = 0; i < 3; i++) p.push(box(1.8, 0.1, 0.035, 0, 0.62 + i * 0.13, -0.26 - i * 0.03, i % 2 ? 0x7e5230 : 0x8a5a32));
+    for (const s of [-0.72, 0.72]) p.push(box(0.05, 0.44, 0.06, s, 0.22, 0.17, 0x303234), box(0.05, 0.96, 0.06, s, 0.48, -0.24, 0x303234), box(0.05, 0.05, 0.46, s, 0.41, -0.03, 0x303234), box(0.05, 0.04, 0.4, s, 0.66, -0.02, 0x303234));
     return join(p);
   },
   // suszarka z praniem
@@ -154,9 +162,8 @@ const GEO: Record<Kind, () => THREE.BufferGeometry> = {
     for (let i = 0; i < 12; i++) p.push(ball(0.17, -1.1 + (i % 6) * 0.44, 1.02, -0.2 + Math.floor(i / 6) * 0.42, [0xc4502c, 0x6a8a30, 0xd8a030, 0x8a3050][(i * 3) % 4]));
     for (let k = 0; k < 4; k++) {
       const x = 0.3 + Math.sin(k * 2.1) * 0.18, z = 1.15 + k * 0.66, coat = [0x3d4a5c, 0x6e3b34, 0x55603c, 0x7a6e5c][k];
-      p.push(box(0.16, 0.8, 0.18, x - 0.11, 0.4, z, 0x2c2e33), box(0.16, 0.8, 0.18, x + 0.11, 0.4, z, 0x2c2e33));
-      p.push(colored(new THREE.CylinderGeometry(0.19, 0.27, 0.72, 7).translate(x, 1.14, z), coat));
-      p.push(ball(0.15, x, 1.67, z, 0xd8a888, 1), box(0.28, 0.09, 0.28, x, 1.81, z, k % 2 ? coat : 0x3a2e24));
+      const f = standingFigure(k % 2 === 1, { skin: 0xd8a888, top: coat, bottom: [0x2c2e33, 0x3a2a26, 0x30343c, 0x2a2c30][k], hair: [0x4a3220, 0x6e4c2a, 0x8a8782, 0x2a1d15][k], hat: 0x3a2e24, hasHat: k !== 1 });
+      p.push(f.rotateY(Math.PI + Math.sin(k * 3.3) * 0.35).translate(x, 0, z));
     }
     return join(p);
   },
@@ -167,14 +174,15 @@ const GEO: Record<Kind, () => THREE.BufferGeometry> = {
     return join(p);
   },
   // budka (warzywa, totolotek)
-  booth: () => join([
-    box(2.3, 2.3, 2, 0, 1.15, 0, 0x3f6a58), box(2.6, 0.14, 2.4, 0, 2.37, 0.1, 0x2c3a34), box(1.5, 0.8, 0.04, 0, 1.55, 1.01, 0x1c242c),
-    box(1.7, 0.08, 0.3, 0, 1.1, 1.12, 0x8a8478), box(1.8, 0.34, 0.05, 0, 2.12, 1.02, 0xe8e2d2), box(1.1, 0.14, 0.06, 0, 2.12, 1.03, 0xa8382c),
-  ]),
+  booth: () => {
+    const g = PROPS.kiosk();
+    g.deleteAttribute('aRig');
+    return g;
+  },
 };
 
-/** punkty co 4 m wzdłuż ulic, pogrupowane po kwartałach: [x, z, obrót wzdłuż ulicy, szerokość ulicy] */
-type Verge = readonly [number, number, number, number];
+/** punkty co 4 m wzdłuż ulic, pogrupowane po kwartałach: [x, z, obrót wzdłuż ulicy, szerokość jezdni, szerokość chodnika] */
+type Verge = readonly [number, number, number, number, number];
 let verges: Map<number, Verge[]> | null = null;
 function streetVerges(): Map<number, Verge[]> {
   if (verges) return verges;
@@ -189,12 +197,22 @@ function streetVerges(): Map<number, Verge[]> {
         const k = Math.floor(x / BLOCK) * 10000 + Math.floor(z / BLOCK);
         let list = verges.get(k);
         if (!list) verges.set(k, (list = []));
-        list.push([x, z, Math.atan2(-(bz - az), bx - ax), s.width]);
+        list.push([x, z, Math.atan2(-(bz - az), bx - ax), s.width, CITY_WALK[s.kind]]);
       }
       run -= len;
     }
   }
   return verges;
+}
+
+/** Pod ścieżkami, grządkami i meblami podwórek trawa nie rośnie. */
+function markTreads(b: Block): void {
+  for (const p of b.path) treadRect(p.x, p.z, p.sx / 2, p.sz / 2, p.yaw);
+  for (const p of b.plot) treadRect(p.x, p.z, 3.2, 2.7, p.yaw);
+  for (const p of b.sandbox) treadRect(p.x, p.z, 1.9, 1.9, p.yaw);
+  for (const p of b.bed) treadRect(p.x, p.z, 1.6, 0.8, p.yaw);
+  for (const p of b.car) treadRect(p.x, p.z, 1, 2.2, p.yaw);
+  for (const [list, r] of [[b.bin, 1.5], [b.stall, 1.7], [b.column, 0.8], [b.booth, 1.3], [b.bench, 0.6]] as const) for (const p of list) tread(p.x, p.z, p.x, p.z, r);
 }
 
 function buildBlock(i: number, j: number): Block {
@@ -260,17 +278,17 @@ function buildBlock(i: number, j: number): Block {
   // zieleń przy ulicach: szpalery i żywopłoty
   if (!wild) {
     let k = 0;
-    for (const [sx, sz, yaw, width] of streetVerges().get(i * 10000 + j) ?? []) {
+    for (const [sx, sz, yaw, width, walk] of streetVerges().get(i * 10000 + j) ?? []) {
       k++;
       for (const side of [-1, 1]) {
         const at = (off: number): [number, number] => [sx + Math.sin(yaw) * off * side, sz + Math.cos(yaw) * off * side];
         if (style === 'suburb' || style === 'allotments' || style === 'blocks') {
           // żywopłot tuż za chodnikiem, z przerwami na wejścia
-          const [x, z] = at(width / 2 + 3.2);
+          const [x, z] = at(width / 2 + walk + 0.65);
           if (k % 7 <= (style === 'blocks' ? 2 : 4) && offStreet(x, z, 0.3) && free(x, z, 0.5)) b.hedge.push(item(x, z, yaw));
         }
         if (k % 4 === (side > 0 ? 0 : 2) && width >= 8 && style !== 'oldtown' && style !== 'industry') {
-          const [x, z] = at(width / 2 + 5.2);
+          const [x, z] = at(width / 2 + walk + 2.6);
           tree(x, z, rnd() < 0.7 ? V.Lime : V.Birch, 0.55 + rnd() * 0.25);
         }
       }
@@ -385,6 +403,7 @@ function buildBlock(i: number, j: number): Block {
       }
     }
   }
+  markTreads(b);
   return b;
 }
 

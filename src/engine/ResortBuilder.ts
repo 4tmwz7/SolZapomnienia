@@ -13,6 +13,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { DECK, GROUND, type CollisionWorld } from './Collision';
 import { applyAtmosphere } from './Shaders';
 import { coastX, PIER, RESORT_Y, SEA_Y } from './SeaBuilder';
+import { patchLanes, paved, SURF } from './paving';
 import { PROMENADE } from './SeasidePlan';
 
 /** Wysokość gruntu na plaży i tarasie (w kurorcie brzeg jest prosty). */
@@ -370,24 +371,22 @@ export function buildResort(collision: CollisionWorld): Resort {
 
   // ── promenada i alejki ──
   const paving: THREE.BufferGeometry[] = [];
-  const flat = (x0: number, x1: number, z0: number, z1: number, y: number, hex: number): void => {
-    paving.push(quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], hex));
+  const flat = (x0: number, x1: number, z0: number, z1: number, y: number, hex: number, kind: number, half = 1000): void => {
+    paving.push(paved(x0, z0, x1, z1, y, hex, kind, half, (x, z) => [z - z0, x - (x0 + x1) / 2]));
   };
-  for (let i = 0; i < 7; i++) {
-    for (let k = 0; k < (PROMENADE.z1 - PROMENADE.z0) / 2; k++) {
-      const edge = i === 0 || i === 6;
-      const hex = edge ? 0x7f7568 : (i + k) % 2 ? 0x9f927e : (i * 5 + k * 3) % 11 === 0 ? 0x96705c : 0x978a76;
-      flat(-10619 + i * 2, -10617 + i * 2, PROMENADE.z0 + k * 2, PROMENADE.z0 + 2 + k * 2, Y + 0.05, hex);
-    }
-  }
+  flat(PROMENADE.x - PROMENADE.half, PROMENADE.x + PROMENADE.half, PROMENADE.z0, PROMENADE.z1, Y + 0.05, 0x9f927e, SURF.CHEQUER, PROMENADE.half);
   // zaplecze: chodnik przy budkach, dojścia do hotelu i parkingu
-  flat(-10605, -10586, 2334, 2466, Y + 0.035, 0xa99c86);
-  flat(-10586, -10468, 2424, 2436, Y + 0.04, 0x8d877b);
-  flat(PARKING.x0, PARKING.x1, PARKING.z0, PARKING.z1, Y + 0.045, 0x4a4844);
+  flat(-10605, -10586, 2334, 2466, Y + 0.035, 0xa99c86, SURF.CHEQUER);
+  flat(-10586, -10468, 2424, 2436, Y + 0.04, 0x8d877b, SURF.CHEQUER);
+  flat(PARKING.x0, PARKING.x1, PARKING.z0, PARKING.z1, Y + 0.045, 0x4a4844, SURF.ASPHALT);
   for (let i = 0; i <= 12; i++) {
-    for (const z of [PARKING.z0 + 9, PARKING.z1 - 9]) flat(PARKING.x0 + 8 + i * 5, PARKING.x0 + 8.14 + i * 5, z - 3, z + 3, Y + 0.075, 0xd9d5c6);
+    for (const z of [PARKING.z0 + 9, PARKING.z1 - 9]) flat(PARKING.x0 + 8 + i * 5, PARKING.x0 + 8.14 + i * 5, z - 3, z + 3, Y + 0.075, 0xd9d5c6, SURF.PLAIN);
   }
-  fixed.push(merged(paving));
+  const pave = new THREE.Mesh(merged(paving), patchLanes(applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, metalness: 0 }))));
+  pave.name = 'promenada';
+  pave.matrixAutoUpdate = false;
+  pave.receiveShadow = true;
+  group.add(pave);
 
   // ── latarnie, ławki, kosze ──
   const lamps: Array<[number, number, number]> = [];

@@ -17,6 +17,8 @@ interface Entry {
   onSwap?: (a: number, b: number) => void;
   /** Tylko cienie: kadr odcina three.js (całą siatką), więc bufor zmienia się rzadko. */
   shadowOnly: boolean;
+  /** Uproszczona siatka dla egzemplarzy dalszych niż `dist`; ma własne bufory o tych samych nazwach. */
+  far?: { mesh: THREE.InstancedMesh; dist: number };
   cast: boolean;
   /** Promień kuli wokół początku egzemplarza, przed skalą. */
   radius: number;
@@ -59,7 +61,7 @@ let view = 1;
 let viewFar = 1;
 
 /** Zgłasza siatkę do odcinania; `mesh.count` należy odtąd do tego modułu, a zmiany zgłasza `instancesChanged`. */
-export function cullInstances(mesh: THREE.InstancedMesh, opts: { shadowOnly?: boolean; onSwap?: (a: number, b: number) => void } = {}): void {
+export function cullInstances(mesh: THREE.InstancedMesh, opts: { shadowOnly?: boolean; onSwap?: (a: number, b: number) => void; far?: { mesh: THREE.InstancedMesh; dist: number } } = {}): void {
   const { geometry } = mesh;
   if (!geometry.boundingSphere) geometry.computeBoundingSphere();
   const b = geometry.boundingSphere!;
@@ -67,6 +69,7 @@ export function cullInstances(mesh: THREE.InstancedMesh, opts: { shadowOnly?: bo
     mesh,
     attrs: [],
     onSwap: opts.onSwap,
+    far: opts.far,
     shadowOnly: opts.shadowOnly === true,
     cast: mesh.castShadow,
     radius: b.center.length() + b.radius,
@@ -87,6 +90,7 @@ export function cullInstances(mesh: THREE.InstancedMesh, opts: { shadowOnly?: bo
     };
   }
   if (!e.shadowOnly) mesh.frustumCulled = false;
+  if (opts.far) opts.far.mesh.frustumCulled = false;
   mesh.addEventListener('dispose', () => entries.delete(mesh));
 }
 
@@ -137,6 +141,35 @@ function inShadow(x: number, y: number, z: number, r: number, at: THREE.Vector3,
   return Math.abs(dx * right.x + dy * right.y + dz * right.z) < lim && Math.abs(dx * up.x + dy * up.y + dz * up.z) < lim;
 }
 
+/** Przenosi dalekie egzemplarze z `[near, n)` do buforów uproszczonej siatki; zwraca liczbę bliskich. */
+function splitFar(e: Entry, n: number, far: NonNullable<Entry['far']>): number {
+  const m = e.mesh.instanceMatrix.array;
+  let near = 0;
+  for (let i = 0; i < n; i++) {
+    const o = i * 16;
+    if ((m[o + 12] - eye.x) ** 2 + (m[o + 13] - eye.y) ** 2 + (m[o + 14] - eye.z) ** 2 > far.dist * far.dist) continue;
+    if (i !== near) swap(e, i, near);
+    near++;
+  }
+  const count = n - near;
+  far.mesh.count = count;
+  far.mesh.visible = count > 0;
+  if (count === 0) return near;
+  const copy = (src: THREE.InstancedBufferAttribute, dst: THREE.InstancedBufferAttribute): void => {
+    dst.array.set(src.array.subarray(near * src.itemSize, n * src.itemSize));
+    dst.clearUpdateRanges();
+    dst.addUpdateRange(0, count * dst.itemSize);
+    dst.needsUpdate = true;
+  };
+  copy(e.mesh.instanceMatrix, far.mesh.instanceMatrix);
+  const from = e.mesh.geometry.attributes, to = far.mesh.geometry.attributes;
+  for (const name in from) {
+    const at = from[name] as THREE.InstancedBufferAttribute;
+    if (at.isInstancedBufferAttribute) copy(at, to[name] as THREE.InstancedBufferAttribute);
+  }
+  return near;
+}
+
 function repack(e: Entry): void {
   const { mesh } = e;
   const m = mesh.instanceMatrix.array;
@@ -179,6 +212,11 @@ function repack(e: Entry): void {
         swapped = true;
       }
       n++;
+    }
+    if (e.far) {
+      const near = splitFar(e, n, e.far);
+      swapped = true;
+      n = near;
     }
     mesh.visible = n > 0;
   }
@@ -252,6 +290,7 @@ export function updateInstanceCulling(camera: THREE.PerspectiveCamera, light: TH
     if (e.total === 0) {
       e.shown = e.shadow = e.uploaded = e.mesh.count = 0;
       e.mesh.visible = false;
+      if (e.far) e.far.mesh.visible = false;
       e.dirty = false;
       continue;
     }

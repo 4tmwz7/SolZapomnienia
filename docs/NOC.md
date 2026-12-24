@@ -10,3 +10,7 @@ Narzędzie pomiaru: scratchpad `noc/pom.mjs` (41 miejsc, wynik bazowy `noc/b0.lo
 - [x] E. Góry wokół doliny
 - [x] F (start 19,8 → 13,7 s liczenia, pamięć 842 → 553 MB). Pamięć i czas startu
 - [ ] G. Modele
+
+Zrobione po północy (do PROJEKT.md): twarze i dłonie (Head.ts), zwierzęta (critterModels.ts), tłum z dwoma poziomami
+(CrowdKit `far` w InstanceCulling), trawniki miasta (cityLawn.ts + cityTurf), nawierzchnie ulic (CityStreetsMesh aLane),
+okna z zasłonami i witryny (CityArchitecture), pakowanie siatek (packGeometry.ts, MeshKit z indeksem): pamięć 624 → 521 MB.
