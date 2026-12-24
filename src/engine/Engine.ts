@@ -6453,7 +6453,7 @@ export class GameEngine {
       : 0;
     this.boatGroup.position.set(this.boatX, floatY + bob, this.boatZ);
     // samo światło zostaje: zmiana liczby lamp wymusiłaby przebudowę shaderów
-    const boatSeen = Math.hypot(this.playerX - this.boatX, this.playerZ - this.boatZ) < ATMOSPHERE.uAtRange.value + 60;
+    const boatSeen = Math.hypot(this.playerX - this.boatX, this.playerZ - this.boatZ) < Math.min(ATMOSPHERE.uAtRange.value + 60, 700);
     for (const c of this.boatGroup.children) if (!(c as THREE.Light).isLight) c.visible = boatSeen;
     const speedNorm = clamp(this.boatSpeed / BOAT_MAX_SPEED, -1, 1);
     let steer = 0;
@@ -10405,6 +10405,8 @@ export class GameEngine {
     m.lever.rotation.x = swing * HANDCAR_LEVER_SWING;
     for (const w of m.wheels) w.rotation.x = s / 0.34;
     m.poseRider(swing);
+    const seen = Math.hypot(this.playerX - this.railSample.x, this.playerZ - this.railSample.z) < Math.min(ATMOSPHERE.uAtRange.value + 60, 700);
+    for (const c of m.group.children) if (!(c as THREE.Light).isLight) c.visible = seen;
     m.rider.visible = this.handcarBoarded;
   }
 
