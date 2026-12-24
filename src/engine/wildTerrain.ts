@@ -105,6 +105,36 @@ function resample(id: string, kind: WildRoadKind, pts: ReadonlyArray<readonly [n
 }
 
 export const ROAD_LINES: Line[] = WILD_ROADS.map((r) => resample(r.id, r.kind, r.pts));
+
+/** Łamana bez zbędnych punktów: odchyłka od oryginału najwyżej `eps` m. */
+export function thin(xz: ArrayLike<number>, eps = 0.25): Array<[number, number]> {
+  const n = xz.length / 2;
+  const out: Array<[number, number]> = [[xz[0], xz[1]]];
+  const walk = (a: number, b: number): void => {
+    const ax = xz[a * 2], az = xz[a * 2 + 1], dx = xz[b * 2] - ax, dz = xz[b * 2 + 1] - az;
+    let far = eps, at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const px = xz[i * 2] - ax, pz = xz[i * 2 + 1] - az;
+      const t = clamp((px * dx + pz * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      const d = Math.hypot(px - dx * t, pz - dz * t);
+      if (d > far) {
+        far = d;
+        at = i;
+      }
+    }
+    if (at < 0) {
+      out.push([xz[b * 2], xz[b * 2 + 1]]);
+      return;
+    }
+    walk(a, at);
+    walk(at, b);
+  };
+  walk(0, n - 1);
+  return out;
+}
+
+/** Oś drogi tak, jak leży nawierzchnia (z łukami), dla ruchu i nawigacji. */
+export const roadAxis = (id: string): Array<[number, number]> => thin(ROAD_LINES.find((l) => l.id === id)!.xz);
 export const RIVER_LINE: Line = resample('solanka', 'polna', WILD_RIVERS[0].pts);
 export const STREAM_LINES: Line[] = WILD_STREAMS.map((r) => resample(r.name, 'polna', r.pts));
 export const STREAM_HALF: number[] = WILD_STREAMS.map((r) => r.width / 2);

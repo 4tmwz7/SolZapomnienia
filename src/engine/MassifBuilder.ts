@@ -22,7 +22,7 @@ import { alpinePlants, treeKit, type TreeItem, type Wood } from './landTrees';
 import { mottleGround } from './weathering';
 import { MASSIF_LAKES, MASSIF_RECT, type MassifLake } from '../data/massif';
 import {
-  clamp, farHeight, getMassifHeight, hash2, inMassif, lakeAt, lerp, lineHit, massifHeight, MASSIF_TARNS, noise, PADS, polyDist,
+  clamp, farHeight, getMassifHeight, hash2, inMassif, lakeAt, lerp, lineHit, massifHeight, MASSIF_TARNS, meshY, surfaceVertex, noise, PADS, polyDist,
   queryRoadLine, queryStream, queryTrailLine, ROAD_LINES, smooth, snowCover, streamHit, STREAMS, tarnLevel, TILE_M, TILES_X, TILES_Z,
   TRAIL_LINES, warmTile, type Line,
 } from './massifTerrain';
@@ -162,15 +162,6 @@ function finish(pos: number[], nor: number[], colors: number[], index: number[],
   mesh.matrixAutoUpdate = false;
   mesh.receiveShadow = true;
   return mesh;
-}
-
-/** Wysokość wierzchołka siatki: pod wstęgami drogi i szlaku grunt obniżony. */
-function meshY(x: number, z: number, step: number): number {
-  let h = height(x, z);
-  const reach = step > 8 ? 14 : 9;
-  if (queryRoadLine(x, z) && lineHit.d < reach) h = Math.min(h, lineHit.y) - (step > 8 ? 1.6 : 0.45);
-  else if (queryTrailLine(x, z) && lineHit.d < (step > 8 ? 9 : 5.5)) h = Math.min(h, lineHit.y) - (step > 8 ? 0.9 : 0.4);
-  return h;
 }
 
 /** Prostokąt siatki o rozmiarze nx×nz pól po `step` m; pola ze środkiem w `skip` są pomijane. */
@@ -1385,7 +1376,7 @@ export function buildMassif(collision: CollisionWorld): Massif {
   // drogi w oddali zaznaczone jaśniejszym śladem robi kolor; kształt z bryły bez kafli
   const far = terrainPatch(R.x0, R.z0, nxFar, nzFar, FAR_STEP, farMat,
     (x, z) => farHeight(clamp(x, R.x0, R.x1), clamp(z, R.z0, R.z1)) - 1.5, inCrest, 0);
-  const crest = terrainPatch(CREST.x0, CREST.z0, (CREST.x1 - CREST.x0) / 8, (CREST.z1 - CREST.z0) / 8, 8, crestMat, (x, z) => meshY(x, z, 8), null, 14);
+  const crest = terrainPatch(CREST.x0, CREST.z0, (CREST.x1 - CREST.x0) / 8, (CREST.z1 - CREST.z0) / 8, 8, crestMat, (x, z) => surfaceVertex(Math.round((x - R.x0) / 8), Math.round((z - R.z0) / 8)), null, 14);
   far.frustumCulled = false;
   group.add(far, crest);
 
@@ -1525,7 +1516,7 @@ export function buildMassif(collision: CollisionWorld): Massif {
       queue.push(() => {
         const step = lod === 0 ? 8 : 16;
         const skip = (x: number, z: number): boolean => inCrest(x, z) || x > R.x1 || z > R.z1;
-        ch.group.add(terrainPatch(x0, z0, TILE_M / step, TILE_M / step, step, groundMat, (x, z) => meshY(clamp(x, R.x0, R.x1), clamp(z, R.z0, R.z1), step), skip, 16));
+        ch.group.add(terrainPatch(x0, z0, TILE_M / step, TILE_M / step, step, groundMat, (x, z) => (step === 8 ? surfaceVertex(Math.round((x - R.x0) / 8), Math.round((z - R.z0) / 8)) : meshY(clamp(x, R.x0, R.x1), clamp(z, R.z0, R.z1), step)), skip, 16));
       });
       queue.push(() => vegetation(ch));
     }
@@ -1570,8 +1561,10 @@ export function buildMassif(collision: CollisionWorld): Massif {
         wantJ = Math.floor(fj);
         plan(wantI, wantJ);
       }
-      // po teleporcie budujemy wszystko od razu, w marszu po jednym kroku na klatkę
-      if (chunks.size === 0) while (queue.length) queue.shift()!();
+      // po teleporcie (także w obrębie gór) budujemy wszystko od razu, bo pod nogami jest tylko zgrubna bryła;
+      // w marszu po jednym kroku na klatkę
+      const under = chunks.get(clamp(Math.floor(fi), 0, TILES_X - 1) * 64 + clamp(Math.floor(fj), 0, TILES_Z - 1));
+      if (under?.lod !== 0) while (queue.length) queue.shift()!();
       else queue.shift()?.();
     }
     // sylwetka za płaszczyzną zasięgu kamery

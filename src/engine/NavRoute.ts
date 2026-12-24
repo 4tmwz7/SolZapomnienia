@@ -14,6 +14,7 @@ import { PathFinder, RoadGraph, roadSources, type Nearest, type RoadSource } fro
 import { SEA_ROAD } from './SeaBuilder';
 import { TOWN_STREETS } from './SeasidePlan';
 import { TERRAIN_CORRIDORS } from './Terrain';
+import { roadAxis } from './wildTerrain';
 
 /** Drogi spoza danych miasta i dzikich terenów — wspólne dla ruchu ulicznego i nawigacji. */
 export function extraRoads(): RoadSource[] {
@@ -143,7 +144,7 @@ class NavRoute {
     more.push({ id: 'a47', pts: [[HIGHWAY_X, HIGHWAY_Z_START], [HIGHWAY_X, HIGHWAY_Z_END]], width: 14, lane: 3.5, lanes: 1, limit: 17, prio: 4, city: false, walk: 0, snap: 60 });
     track('plac_szybu', [[HIGHWAY_X, HIGHWAY_Z_END], [12, -2455], [17, -2466], [24, -2468.5], [34, -2468]], 7);
     track('serpentyna', MOUNTAIN_ROAD.map((p) => [p.x, p.z] as const), 8);
-    for (const r of WILD_ROADS) if (r.kind === 'polna') track(`p_${r.id}`, r.pts, 9);
+    for (const r of WILD_ROADS) if (r.kind === 'polna') track(`p_${r.id}`, roadAxis(r.id), 9);
     // ulice wsi; główna spina drogi polne, które kończą się na jej dwóch końcach
     for (const v of PROVINCE_VILLAGES) villageStreets(v).forEach((s, i) => track(`wies_${v.id}_${i}`, s.map(([x, z]) => [v.x + x, v.z + z] as const), 8));
     // Jodłów: jedyny dojazd to polne drogi z siatki `wilderness()` w CapitalWorldBuilder (te same wzory),

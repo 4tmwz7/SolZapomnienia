@@ -11,7 +11,7 @@ import { CITY_RING, CITY_SQUARES, CITY_STREETS, cityAreaAt, inCity, nearestStree
 import { WILD_LAKES, WILD_PLACES, WILD_RIVERS, WILD_ROADS, type WildPlace } from '../data/wildlands';
 import {
   CAPITAL_FARM_FIELDS, CAPITAL_SERVICE_SPOTS, CAPITAL_WORLD_HALF,
-  CITY_PLAZA, PROVINCE_LAKES, PROVINCE_VILLAGES,
+  CITY_PLAZA, lakeSurface, PROVINCE_LAKES, PROVINCE_VILLAGES,
 } from './CapitalWorldBuilder';
 import { GROUND, type CollisionWorld } from './Collision';
 import { MOUNTAIN_BOUNDS, MOUNTAIN_ROAD, MOUNTAIN_SHELTER, MOUNTAIN_SUMMIT, MOUNTAIN_TRAILHEAD } from './MountainZoneBuilder';
@@ -836,24 +836,34 @@ class Scene {
   private lake(l: { x: number; z: number; r: number }): void {
     const r = this.rnd;
     const n = Math.floor((Math.PI * 2 * l.r) / 22);
-    const level = getTerrainHeight(l.x, l.z) + 0.12;
+    // brzeg jest nieregularny: szukamy go na każdym promieniu, idąc od środka po dnie do linii wody
+    const level = lakeSurface(l);
+    const shoreAt = (sx: number, cz: number): number => {
+      let d = l.r * 0.3;
+      while (d < l.r * 1.6 && getTerrainHeight(l.x + sx * d, l.z + cz * d) < level) d += 3;
+      for (d -= 3; getTerrainHeight(l.x + sx * d, l.z + cz * d) < level + 0.06 && d < l.r * 1.7; ) d += 0.25;
+      return d;
+    };
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
       const sx = Math.sin(a), cz = Math.cos(a);
-      const x = l.x + sx * (l.r + 1.6), z = l.z + cz * (l.r + 1.6);
+      const shore = shoreAt(sx, cz);
+      const x = l.x + sx * (shore + 0.5), z = l.z + cz * (shore + 0.5);
       if (!this.here(x, z)) continue;
-      const toward = a + Math.PI;
-      this.prop('reeds', l.x + sx * (l.r - 1.5) + cz * 4, l.z + cz * (l.r - 1.5) - sx * 4, a, 0xffffff, 1 + r() * 0.6, level - 0.1);
+      // prostopadle do brzegu, nie do środka jeziora
+      const gx = getTerrainHeight(x + 2, z) - getTerrainHeight(x - 2, z), gz = getTerrainHeight(x, z + 2) - getTerrainHeight(x, z - 2);
+      const toward = Math.hypot(gx, gz) > 0.02 ? Math.atan2(-gx, -gz) : a + Math.PI;
+      this.prop('reeds', l.x + sx * (shore - 3) + cz * 4, l.z + cz * (shore - 3) - sx * 4, a, 0xffffff, 1 + r() * 0.6, level - 0.1);
       // od strony gracza najchętniej od południa i północy
       if (i % 4 === 0 || Math.abs(sx) < 0.04) this.angler(x, z, toward);
       if (i % 4 === 2) {
-        const d = l.r - 7 - r() * 8;
+        const d = shore - 7 - r() * 8;
         this.flock(r() < 0.75 ? 'duck' : 'goose', l.x + sx * d, l.z + cz * d, 5, 3.5, 'swim', { y: level, r: 4 });
       }
-      if (i % 9 === 3) this.critter('stork', l.x + sx * (l.r + 6), l.z + cz * (l.r + 6), 'graze', { r: 5, when: 'day' });
+      if (i % 9 === 3) this.critter('stork', l.x + sx * (shore + 6), l.z + cz * (shore + 6), 'graze', { r: 5, when: 'day' });
       this.cell.flies.push({ x, y: level, z, k: r() });
     }
-    const fz = l.z + l.r + 10;
+    const fz = l.z + shoreAt(0, 1) + 10;
     if (this.here(l.x + 8, fz) && this.free(l.x + 8, fz, 2)) {
       this.campfire(l.x + 8, fz);
       this.critter('dog', l.x + 11, fz + 2, 'graze', { r: 4 });

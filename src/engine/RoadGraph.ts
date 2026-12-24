@@ -6,6 +6,8 @@
 import { CITY_SQUARES, CITY_STREETS } from '../data/cityStreets';
 import { MASSIF_ROADS } from '../data/massif';
 import { WILD_ROADS } from '../data/wildlands';
+import { massifRoadXZ } from './massifTerrain';
+import { roadAxis, thin } from './wildTerrain';
 
 type Pts = ReadonlyArray<readonly [number, number]>;
 
@@ -84,9 +86,9 @@ export function roadSources(extra: ReadonlyArray<RoadSource> = []): RoadSource[]
     });
   }
   for (const r of WILD_ROADS) {
-    if (r.kind === 'szosa') out.push({ id: `w_${r.id}`, pts: r.pts, width: 9, lane: 1.8, lanes: 1, limit: 16, prio: 3, city: false, walk: 0, snap: 30 });
+    if (r.kind === 'szosa') out.push({ id: `w_${r.id}`, pts: roadAxis(r.id), width: 9, lane: 1.8, lanes: 1, limit: 16, prio: 3, city: false, walk: 0, snap: 30 });
   }
-  for (const r of MASSIF_ROADS) out.push({ id: `m_${r.id}`, pts: r.pts, width: 7.2, lane: 1.8, lanes: 1, limit: 10, prio: 2, city: false, walk: 0, snap: 30 });
+  for (const r of MASSIF_ROADS) out.push({ id: `m_${r.id}`, pts: thin(massifRoadXZ(r.pts)), width: 7.2, lane: 1.8, lanes: 1, limit: 10, prio: 2, city: false, walk: 0, snap: 30 });
   for (const e of extra) out.push(e);
   return out;
 }

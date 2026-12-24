@@ -360,6 +360,8 @@ function sites(): NonNullable<typeof flatSites> {
 }
 
 const lakeLevel = (l: (typeof LAKES)[number]): number => hills(l.x, l.z);
+/** Wysokość tafli jeziora prowincji. */
+export const lakeSurface = (l: { x: number; z: number }): number => hills(l.x, l.z) + 0.12;
 /** Obrysy jezior według x środka (wypełniane przy pierwszym użyciu: moduły importują się w kółko). */
 const LAKE_POLY = {
   map: null as Map<number, (typeof WILD_LAKES)[number]['poly']> | null,

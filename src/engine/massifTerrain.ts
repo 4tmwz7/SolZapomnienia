@@ -518,6 +518,10 @@ function resample(pts: ReadonlyArray<readonly [number, number]>, passes: number)
   return { xz, s };
 }
 
+/** Oś drogi w masywie tak, jak leży asfalt (łuki serpentyn). */
+export const massifRoadXZ = (pts: ReadonlyArray<readonly [number, number]>): number[] => resample(pts, ROAD_PASSES).xz;
+const ROAD_PASSES = 10;
+
 /** Niweleta: trzyma się terenu, ale nie przekracza spadku `grade`; `fix` = przypięte próbki. */
 function grade(y: number[], s: number[], max: number, fix: Map<number, number>): void {
   const n = y.length;
@@ -641,8 +645,8 @@ function buildLine(id: string, pts: ReadonlyArray<readonly [number, number]>, ma
 const APPROACH: ReadonlyArray<readonly [number, number]> = [[12614, -9205], [12580, -9350], [12600, -9700]];
 
 function buildLines(): void {
-  ROAD_LINES.push(buildLine('zarzecka', APPROACH, 0.235, ROAD_HALF + 0.9, 10, ROAD_LINES));
-  for (const r of MASSIF_ROADS) ROAD_LINES.push(buildLine(r.id, r.pts, r.id === 'na_warzelna' ? 0.38 : 0.235, ROAD_HALF + 0.9, 10, ROAD_LINES));
+  ROAD_LINES.push(buildLine('zarzecka', APPROACH, 0.235, ROAD_HALF + 0.9, ROAD_PASSES, ROAD_LINES));
+  for (const r of MASSIF_ROADS) ROAD_LINES.push(buildLine(r.id, r.pts, r.id === 'na_warzelna' ? 0.38 : 0.235, ROAD_HALF + 0.9, ROAD_PASSES, ROAD_LINES));
   register(roadCells, ROAD_LINES, 46);
   for (const t of MASSIF_TRAILS) TRAIL_LINES.push(buildLine(t.id, t.pts, 0.68, TRAIL_HALF, 2, [...ROAD_LINES, ...TRAIL_LINES]));
   register(trailCells, TRAIL_LINES, 24);
@@ -714,8 +718,8 @@ export function snowCover(x: number, z: number, h: number, slope: number, north:
   return smooth((patch - 0.5) / 0.12) * smooth((h - 1490) / 110) * smooth((1.35 - slope) / 0.4);
 }
 
-/** Wysokość z drogami, szlakami i polanami. */
-export function massifHeight(x: number, z: number): number {
+/** Kształt góry z drogami, szlakami i polanami; z niego powstaje siatka, po której się chodzi. */
+export function massifShape(x: number, z: number): number {
   let h = gridHeight(x, z);
   if (queryTrailLine(x, z)) {
     const e = Math.max(0, lineHit.d - TRAIL_HALF);
@@ -738,6 +742,52 @@ export function massifHeight(x: number, z: number): number {
     const d = Math.hypot(dx, dz);
     if (d < out) h = lerp(p.y, h, smooth((d - p.r) / p.fade));
   }
+  return h;
+}
+
+/** Wysokość wierzchołka siatki: pod wstęgami drogi i szlaku grunt obniżony. */
+export function meshY(x: number, z: number, step: number): number {
+  let h = massifShape(x, z);
+  const reach = step > 8 ? 14 : 9;
+  if (queryRoadLine(x, z) && lineHit.d < reach) h = Math.min(h, lineHit.y) - (step > 8 ? 1.6 : 0.45);
+  else if (queryTrailLine(x, z) && lineHit.d < (step > 8 ? 9 : 5.5)) h = Math.min(h, lineHit.y) - (step > 8 ? 0.9 : 0.4);
+  return h;
+}
+
+const surface = new Map<number, Float32Array>();
+/** Wierzchołek rysowanej siatki 8 m, liczony przy pierwszym użyciu. */
+export function surfaceVertex(gi: number, gj: number): number {
+  const ci = clamp(gi, 0, Math.floor((R.x1 - R.x0) / CELL));
+  const cj = clamp(gj, 0, Math.floor((R.z1 - R.z0) / CELL));
+  const key = ((ci / TILE) | 0) * 64 + ((cj / TILE) | 0);
+  let t = surface.get(key);
+  if (!t) surface.set(key, (t = new Float32Array(TILE * TILE).fill(NaN)));
+  const k = (ci % TILE) + (cj % TILE) * TILE;
+  const h = t[k];
+  return Number.isNaN(h) ? (t[k] = meshY(R.x0 + ci * CELL, R.z0 + cj * CELL, CELL)) : h;
+}
+
+/**
+ * Wysokość, po której się chodzi i jeździ: dokładnie to, co widać — trójkąt siatki,
+ * a na wierzchu wstęgi drogi (pobocze do 4,4 m, skarpa do 5,6 m) i szlaku (3 m i 5,8 m).
+ */
+export function massifHeight(x: number, z: number): number {
+  prepare();
+  const fx = clamp((x - R.x0) / CELL, 0, (R.x1 - R.x0) / CELL - 0.001);
+  const fz = clamp((z - R.z0) / CELL, 0, (R.z1 - R.z0) / CELL - 0.001);
+  const gi = Math.floor(fx), gj = Math.floor(fz);
+  const u = fx - gi, v = fz - gj;
+  const b = surfaceVertex(gi + 1, gj), c = surfaceVertex(gi, gj + 1);
+  let h: number;
+  if (u + v <= 1) {
+    const a = surfaceVertex(gi, gj);
+    h = a + (b - a) * u + (c - a) * v;
+  } else {
+    const d = surfaceVertex(gi + 1, gj + 1);
+    h = d + (c - d) * (1 - u) + (b - d) * (1 - v);
+  }
+  if (queryTrailLine(x, z) && lineHit.d < 5.8) h = Math.max(h, lineHit.y - 0.5 * Math.max(0, lineHit.d - 3));
+  if (queryRoadLine(x, z) && lineHit.d < 5.6) h = lineHit.d < 4 ? lineHit.y : Math.max(h, lineHit.y - 2.1 * Math.max(0, lineHit.d - 4.4));
   return h;
 }
 
