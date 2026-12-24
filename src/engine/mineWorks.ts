@@ -331,7 +331,7 @@ function crust(ctx: CavernCtx, foot: number, drip: number): void {
     const h = 2 + rnd() * rnd() * 11;
     list.push(mat4(x, cavernDome(c, cavernQ(c, x, z)) + 0.8, z, rnd() * 6, h * 0.09, h, h * 0.09, Math.PI + (rnd() - 0.5) * 0.25));
   }
-  const mesh = new THREE.InstancedMesh(crystalGeometry(), c.kind === 'crystal' || c.kind === 'breach' ? m.crystal : m.rock, list.length);
+  const mesh = new THREE.InstancedMesh(crystalGeometry(), m.crystal, list.length);
   list.forEach((M, i) => mesh.setMatrixAt(i, M));
   mesh.computeBoundingSphere();
   group.add(mesh);
@@ -818,7 +818,7 @@ function chapel(ctx: CavernCtx): void {
   statue(ctx, ax + 3.9, F + 4.9, 0, -Math.PI / 2, 4.1, true);
   statue(ctx, ax + 1.5, F + 1.4, -9.5, -Math.PI / 2, 2.4, false);
   statue(ctx, ax + 1.5, F + 1.4, 9.5, -Math.PI / 2, 2.4, false);
-  ctx.light(ax - 2, F + 6, 0, 0xffd6a0, 130, 30);
+  ctx.light(ax - 6, F + 6.5, 0, 0xffd6a0, 95, 30);
   ctx.block(ax + 3, 0, 12, 24);
   // organy przy południowej ścianie
   {

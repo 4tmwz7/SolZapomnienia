@@ -1992,7 +1992,7 @@ export function buildGiantMine(def: InteriorDef): GiantMineHandle {
       people.remove(key);
       ticking.delete(key);
       group.remove(b.group);
-      b.group.traverse((o) => { if (o instanceof THREE.Mesh) (o.geometry as THREE.BufferGeometry).dispose(); });
+      b.group.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.Points) (o.geometry as THREE.BufferGeometry).dispose(); });
       for (const q of b.blocks) blocks.delete(q);
       const gone = new Set(b.points);
       let n = 0;

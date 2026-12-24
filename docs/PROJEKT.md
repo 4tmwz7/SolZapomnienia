@@ -51,6 +51,7 @@ Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −
 - **Dane:** `mineData.ts` (komory, groty `MINE_HALLS`, chodniki, tory, postacie, tropy). Komorę przenosi się razem z jej postaciami, tropami i punktami akcji.
 - **Wysokości i kolizje:** `mineLevels.ts` to jedyne źródło. Każdy węzeł torów ma poziom w `LEVELS`; chodnik ma profil wysokości, zakrętów i szerokości próbkowany co 10 m (`CELL`). Grunt: `mineGround(x, z, y)` (kładka liczy się tylko temu, kto na niej stoi), krok: `mineCanStep`, ściany chodnika: `mineSlide`, tor: `railPoint`. Bryła, wagonik, gracz i kamera czytają to samo.
 - **Kładka** musi zachodzić na przyczółek o jedno oczko siatki dna, inaczej w szwie zostaje szczelina nie do przejścia.
+- **Załogi komór:** `mineRooms.ts` (ludzie i sprzęt dostawione do wyposażenia z `MineBuilder`; Stare Zroby i Skarbiec mają być puste). Otwiera je ten sam `BayStreamer` co wnęki.
 - **Bryły:** `mineCaverns.ts` (skorupa groty, dno, filary, światło reflektorów policzone w wierzchołkach), `mineWorks.ts` (wyposażenie grot), `mineBays.ts` (wnęki z ludźmi, 13 scen), `MineBuilder.ts` (chodniki, komory, kolejność budowania).
 - **Górnicy:** `mineCrew.ts` + tryby 10–15 w `CrowdKit.ts` (kilof, wiertarka, pchanie wózka, łopata, wskazywanie, klęczenie). Tłum pod ziemią korzysta z `InstanceCulling`, dlatego `renderFrame` woła go też w kopalni.
 - **Materiały `metric`:** kamera ustawiona idealnie wzdłuż płaszczyzny daje zerowe pochodne; normalna z wypukłości wraca wtedy do gładkiej (inaczej czarne plamy).

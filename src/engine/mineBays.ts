@@ -10,6 +10,7 @@ import { makeRng, type Mats, type Signs } from './mineKit';
 import { along, mineTunnels, type Bay, type Tunnel } from './mineLevels';
 import { barrels, boxes, crystals, heap, roadheader, statue, wagon } from './mineWorks';
 import type { Worker } from './mineCrew';
+import { roomSites, type RoomSite } from './mineRooms';
 
 const NEAR = 215;
 const FAR = 290;
@@ -250,14 +251,15 @@ export interface BaySink {
 
 /** Otwiera i zamyka wnęki wokół gracza, najwyżej jedną na wywołanie (`all` = wszystkie, po teleporcie). */
 export class BayStreamer {
-  private readonly bays: Array<{ t: Tunnel; bay: Bay; key: string; x: number; z: number; built: BuiltCavern | null }> = [];
+  private readonly bays: Array<RoomSite & { built: BuiltCavern | null }> = [];
 
-  constructor(private readonly m: Mats, private readonly signs: Signs, private readonly sink: BaySink) {
+  constructor(m: Mats, signs: Signs, private readonly sink: BaySink) {
+    for (const site of roomSites(m, signs)) this.bays.push({ ...site, built: null });
     mineTunnels().forEach((t, i) => {
       if (!t.live) return;
       for (const bay of t.bays) {
         const o = t.at + along(t, t.off, bay.s);
-        this.bays.push({ t, bay, key: `wneka-${i}-${bay.s}`, x: t.alongX ? bay.s : o, z: t.alongX ? o : bay.s, built: null });
+        this.bays.push({ key: `wneka-${i}-${bay.s}`, x: t.alongX ? bay.s : o, z: t.alongX ? o : bay.s, make: () => build(t, bay, m, signs), built: null });
       }
     });
   }
@@ -276,7 +278,7 @@ export class BayStreamer {
 
   private open(i: number): void {
     const b = this.bays[i];
-    const { built, crew: people } = build(b.t, b.bay, this.m, this.signs);
+    const { built, crew: people } = b.make();
     b.built = built;
     this.sink.open(b.key, built, people);
   }

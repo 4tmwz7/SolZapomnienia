@@ -155,7 +155,8 @@ function visibility(c: MineCavern, lamps: readonly FloodLamp[], x: number, y: nu
       if (v < 0.02 || p.r < 1.5) continue;
       const k = Math.max(0, Math.min(1, ((p.x - x) * dx + (p.z - z) * dz) / (dx * dx + dz * dz || 1)));
       const near = Math.hypot(x + dx * k - p.x, z + dz * k - p.z);
-      const self = Math.hypot(x - p.x, z - p.z) < p.r * 1.5 && k < 0.02;
+      // własny filar pomijamy: jego nieoświetloną stronę daje już kąt padania światła (inaczej powstają pionowe pasy)
+      const self = Math.hypot(x - p.x, z - p.z) < p.r * 1.95;
       if (!self && k > 0.01 && k < 0.98 && near < p.r + 1.2) v = Math.min(v, Math.max(0, (near - p.r + 0.8) / 2));
     }
     out[i] = Math.round(v * 255);
@@ -310,7 +311,7 @@ function* columns(ctx: CavernCtx): Generator<void> {
   for (const p of c.pillars) {
     if (p.r < 3) continue;
     const y0 = ctx.ground(p.x, p.z) - 2.5, y1 = cavernDome(c, cavernQ(c, p.x, p.z)) + 1;
-    const rows = Math.max(5, Math.ceil((y1 - y0) / 4)), seg = 16;
+    const rows = Math.max(5, Math.ceil((y1 - y0) / 4)), seg = 24;
     const P: number[][][] = [], C: number[][][] = [], V: Uint8Array[][] = [];
     for (let j = 0; j <= rows; j++) {
       const t = j / rows, y = y0 + (y1 - y0) * t;
