@@ -10801,8 +10801,8 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       const inValley = Math.abs(vx) < 1460 && Math.abs(vz) < 1460;
       const inCity = vx > 1500 && vx < 11500 && vz > -7500 && vz < 2500;
       const inFarm = vx > -4500 && vx < 15000 && vz > 2600 && vz < 13000;
-      const dist = Math.hypot(vx, vz);
-      const rim = Math.max(0, (dist - 12800) / 4200);
+      // wzgórza za granicą mapy rosną od krawędzi, tak samo w narożnikach (liczone od środka miały tam 1000 m)
+      const rim = Math.max(0, (2200 + clamp(Math.max(Math.abs(vx), Math.abs(vz)) - 15000, -2200, 2000)) / 4200);
       const hill =
         rim > 0
           ? rim * rim * (260 + 180 * Math.sin(vx * 0.00055) * Math.cos(vz * 0.00048) + 95 * Math.sin((vx + vz) * 0.0011))
@@ -10810,7 +10810,10 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       // lekko poniżej aktywnych chunków (11.2 m), żeby nigdy nie było z-fightingu
       // nad morzem panorama chowa się pod taflę (tam rysuje SeaBuilder)
       // w narożniku masywu panorama leży płasko pod nim (inaczej jej pagórki przebijałyby doliny)
-      const vy = vx > 7800 && vz < -8600 && vx < 15100 && vz > -15100 ? -18 : inValley || vx < -10900 ? -18 : vx < -10400 ? 4 : 7.4 + hill;
+      // w granicach mapy grunt rysują kafle i daleki plan, a jest tam niżej położony kraj: płaszczyzna
+      // na 7,4 m zalewała doliny rzek ciemną taflą, więc schodzi głęboko pod teren
+      const onMap = Math.abs(vx) < 14600 && Math.abs(vz) < 14600;
+      const vy = onMap ? -60 : vx > 7800 && vz < -8600 && vx < 15100 && vz > -15100 ? -18 : inValley || vx < -10900 ? -18 : vx < -10400 ? 4 : 7.4 + hill;
       pos.setY(i, vy);
       if (inCity) cTmp.setHex(0x6c6b66);
       else if (inFarm) cTmp.setHex(0x9a8c4a);

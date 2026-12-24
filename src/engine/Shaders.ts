@@ -440,11 +440,10 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
       float k = smoothstep(0.2, 0.55, w.z) * mix(smoothstep(0.86, 0.72, fn.y), smoothstep(0.9, 0.74, fn.y), smoothstep(9.0, 15.0, vAtPos.y));
       if (k > 0.01) {
         float side = smoothstep(0.35, 0.65, fn.x / (fn.x + fn.z + 1e-4));
-        const vec2 S1 = vec2(0.13, 0.11);
-        float r1 = mix(textureGrad(uAtGround, vAtPos.xy * S1, px.xy * S1, py.xy * S1).z, textureGrad(uAtGround, vAtPos.zy * S1, px.zy * S1, py.zy * S1).z, side);
-        float along = vAtPos.x * 0.83 + vAtPos.z * 0.57;
-        // niskie skarpy to glina i rumosz, nie sciana z glazow
-        r1 = mix(atNoise(vec2(along * 1.7, vAtPos.y * 2.3)) * 0.6 + atNoise(vec2(along * 5.3, vAtPos.y * 6.1)) * 0.4, r1, smoothstep(9.0, 15.0, vAtPos.y));
+        // szum zamiast tekstury otoczakow: na scianie rysowala plaster miodu
+        float along = mix(vAtPos.x, vAtPos.z, side);
+        float r1 = atNoise(vec2(along * 1.7, vAtPos.y * 2.3)) * 0.45 + atNoise(vec2(along * 5.3, vAtPos.y * 6.1)) * 0.3 + atNoise(vec2(along * 0.6, vAtPos.y * 0.8)) * 0.25;
+        along = vAtPos.x * 0.83 + vAtPos.z * 0.57;
         float warp = atNoise(vec2(along * 0.05, vAtPos.y * 0.03)) * 5.0 + atNoise(vec2(along * 0.012 + 7.0, vAtPos.y * 0.01)) * 22.0;
         float tilt = vAtPos.y + along * 0.3 + warp;
         float band = atNoise(vec2(tilt * 0.24, along * 0.02)) - 0.5;

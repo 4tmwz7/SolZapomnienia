@@ -643,8 +643,16 @@ vec4 lfPlot(vec2 p) {
       cc *= sampledDiffuseColor.rgb;
     #endif
     diffuseColor.rgb = mix(diffuseColor.rgb, cc, vField);
+  }
+  // obrzeże doliny: słomiana trawa przechodzi płatami w zieleń województwa, bez szwu wzdłuż granicy siatek
+  float brim = max(abs(vAtPos.x), abs(vAtPos.z));
+  if (brim < 1620.0) {
+    vec2 p = vAtPos.xz;
+    float n = lgNoise(p / 23.0) * 0.6 + lgNoise(p / 6.1) * 0.4, blade = lgNoise(p / 0.7) * 0.6 + lgNoise(p / 0.21) * 0.4;
+    float k = 1.0 - smoothstep(-0.10, 0.10, (brim - 1400.0) / 200.0 - n * 1.05 + 0.12);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(${linear(0x5d5a26)}, ${linear(0x918542)}, blade) * (0.8 + 0.4 * n), k * 0.9);
   }`);
   };
-  mat.customProgramCacheKey = () => 'land-fields2';
+  mat.customProgramCacheKey = () => 'land-fields3';
   return mat;
 }
