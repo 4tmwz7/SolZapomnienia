@@ -78,7 +78,8 @@ import { carRadioPlayer, type CarRadioState } from '../systems/CarRadioPlayer';
 import { voiceSynth, type VoiceRole } from '../systems/VoiceSynth';
 import { CONTEMPLATION_SPOTS } from '../data/monologues';
 import { computeLabyrinthLength, INTERIOR_LABYRINTHS } from '../data/labyrinths';
-import { MINE_CHAMBERS, MINE_RAIL_EDGES, MINE_RAIL_NODES } from '../data/mineData';
+import { MINE_BOUNDS, MINE_CHAMBERS, MINE_HALLS } from '../data/mineData';
+import { mineGround, minePlan, stationLevel } from '../engine/mineLevels';
 import { getAftermathGreeting } from '../data/aftermath';
 import { CHARACTER_BONDS } from '../data/characterBonds';
 import { countValleyTestimonies } from '../data/objectives';
@@ -610,6 +611,8 @@ export class HudController {
   private mapBase: HTMLCanvasElement | null = null;
   private mapKey = '';
   private mapStops: MapStopHit[] = [];
+  private planLines: ReturnType<typeof minePlan> | null = null;
+  private get minePlanLines(): ReturnType<typeof minePlan> { return (this.planLines ??= minePlan(3)); }
   private mineChamberHits: Array<{ x: number; y: number; wx: number; wz: number; label: string }> = [];
   private mapHoverStop: string | null = null;
   private mapProjection: MapProjection = { w: 0, h: 0, scale: 1, ox: 0, oy: 0 };
@@ -2098,7 +2101,7 @@ export class HudController {
               </button>
               <button type="button" class="title-btn" data-action="title-new-case2">
                 <span class="title-btn__label">Historia II · Sprawa Szybu Siódmego</span>
-                <span class="title-btn__meta">Autostrada A-47 · Kopalnia S-47 (26 km torów) · Góra 1000 m</span>
+                <span class="title-btn__meta">Autostrada A-47 · Kopalnia S-47 (61 km chodników, −350 m) · Góra 1000 m</span>
               </button>
               <button type="button" class="title-btn" data-action="title-new-capital">
                 <span class="title-btn__label">Historia III · Solnogród: Wybory w Cieniu</span>
@@ -2819,9 +2822,9 @@ export class HudController {
           </div>
           <aside class="map-side">
             <div class="map-side__water">
-              <span class="hud-label">RZUT BUDYNKU · SKALA 1:50</span>
+              <span class="hud-label">${interior.id === 'kopalnia_s47' ? 'PLAN WYROBISK' : 'RZUT BUDYNKU · SKALA 1:50'}</span>
               <strong>${escapeHtml(interior.name)}</strong>
-              <span>${escapeHtml(interior.width)} m × ${escapeHtml(interior.depth)} m · wys. ${escapeHtml(interior.height)} m</span>
+              <span>${interior.id === 'kopalnia_s47' ? 'do −350 m' : `${escapeHtml(interior.width)} m × ${escapeHtml(interior.depth)} m · wys. ${escapeHtml(interior.height)} m`}</span>
             </div>
             ${modeToggle}
             <div class="map-side__block">
@@ -4267,65 +4270,115 @@ export class HudController {
     ctx.lineWidth = 0.8;
     ctx.strokeRect(14, 14, w - 28, h - 28);
 
-    // Specjalny arkusz kartograficzny dla Gigantycznej Kopalni Soli S-47 (5,6 × 5,6 km)
+    // Specjalny arkusz kartograficzny dla Gigantycznej Kopalni Soli S-47
     if (def.id === 'kopalnia_s47') {
-      const minX = -2550;
-      const maxX = 2550;
-      const minZ = -5650;
-      const maxZ = 250;
+      const { minX, maxX, minZ, maxZ } = MINE_BOUNDS;
       const spanX = maxX - minX;
       const spanZ = maxZ - minZ;
       const padX = 56;
-      const padTop = 64;
-      const padBottom = 42;
+      const padTop = 72;
+      const padBottom = 46;
       const scale = Math.min(Math.max(80, w - padX * 2) / spanX, Math.max(80, h - padTop - padBottom) / spanZ);
       const ox = w / 2 - (spanX * scale) / 2;
       const oy = padTop + (Math.max(80, h - padTop - padBottom) - spanZ * scale) / 2;
       const mx = (wx: number): number => ox + (wx - minX) * scale;
       const mz = (wz: number): number => oy + (wz - minZ) * scale;
+      // im głębiej, tym chłodniejszy kolor chodnika
+      const depthColor = (y: number): string => {
+        const t = Math.max(0, Math.min(1, -y / 330));
+        return `rgb(${Math.round(176 - 142 * t)}, ${Math.round(96 + 4 * t)}, ${Math.round(34 + 100 * t)})`;
+      };
 
+      const small = w < 760;
+      const line = (text: string, x: number, y: number): void => ctx.fillText(text, x, y, w - x - 24);
       ctx.fillStyle = COLORS.ink;
-      ctx.font = '700 13px "IBM Plex Mono", monospace';
+      ctx.font = `700 ${small ? 11 : 13}px "IBM Plex Mono", monospace`;
       ctx.textAlign = 'left';
-      ctx.fillText('PLAN WYROBISK · KOPALNIA SOLI S-47 (5,6 × 5,6 km · 26,35 km TORÓW)', 28, 38);
-      ctx.font = '500 10px "IBM Plex Mono", monospace';
+      line(`KOPALNIA SOLI S-47 · 9,5 × 10,4 km · 61 km CHODNIKÓW · 0 do −350 m`, 28, 36);
+      ctx.font = `500 ${small ? 9 : 10}px "IBM Plex Mono", monospace`;
       ctx.fillStyle = COLORS.blue;
-      ctx.fillText('Kliknij dowolną z 16 komór, aby się teleportować · [V] przywołaj wagonik · [R] zawróć 180° · [A/D] zwrotnice', 28, 54);
+      line('Kliknij miejsce, aby się przenieść · [V] wagonik · [R] zawróć · [A/D] zwrotnice', 28, 50);
+      line(`Jesteś na poziomie ${`${Math.round(mineGround(s.playerX, s.playerZ))} m`.replace('-', '−')}`, 28, 62);
 
-      const nodeMap = new Map(MINE_RAIL_NODES.map((n) => [n.id, n]));
-      ctx.strokeStyle = '#9c5a20';
       ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (const e of MINE_RAIL_EDGES) {
-        const a = nodeMap.get(e.from);
-        const b = nodeMap.get(e.to);
-        if (!a || !b) continue;
-        ctx.moveTo(mx(a.x), mz(a.z));
-        ctx.lineTo(mx(b.x), mz(b.z));
+      ctx.lineCap = 'round';
+      for (const axis of this.minePlanLines) {
+        for (let i = 0; i < axis.length - 1; i++) {
+          ctx.strokeStyle = depthColor(axis[i].y);
+          ctx.beginPath();
+          ctx.moveTo(mx(axis[i].x), mz(axis[i].z));
+          ctx.lineTo(mx(axis[i + 1].x), mz(axis[i + 1].z));
+          ctx.stroke();
+        }
       }
-      ctx.stroke();
+      ctx.lineCap = 'butt';
 
       this.mineChamberHits = [];
-      for (const ch of MINE_CHAMBERS) {
-        const cx = mx(ch.x);
-        const cz = mz(ch.z);
+      const boxes: Array<[number, number, number, number]> = [];
+      const halls = new Set(MINE_HALLS.map((q) => q.id));
+      const places = [...MINE_HALLS, ...MINE_CHAMBERS.filter((q) => !halls.has(q.id))].map((ch) => {
+        const hall = halls.has(ch.id) || ch.id === 'ch_cavern';
+        return { ch, hall, cx: mx(ch.x), cz: mz(ch.z), rw: Math.max(hall ? 12 : 8, ch.w * scale), rd: Math.max(hall ? 12 : 8, ch.d * scale) };
+      });
+      for (const { ch, hall, cx, cz, rw, rd } of places) {
         this.mineChamberHits.push({ x: cx, y: cz, wx: ch.x, wz: ch.z, label: ch.label });
-        const rw = Math.max(8, ch.w * scale);
-        const rd = Math.max(8, ch.d * scale);
-        ctx.fillStyle = 'rgba(184, 60, 36, 0.25)';
-        ctx.strokeStyle = '#9c3a20';
+        boxes.push([cx - rw / 2, cz - rd / 2, cx + rw / 2, cz + rd / 2]);
+        ctx.fillStyle = hall ? 'rgba(30, 104, 132, 0.28)' : 'rgba(184, 60, 36, 0.25)';
+        ctx.strokeStyle = hall ? '#1e6884' : '#9c3a20';
         ctx.lineWidth = 1.6;
-        ctx.fillRect(cx - rw / 2, cz - rd / 2, rw, rd);
-        ctx.strokeRect(cx - rw / 2, cz - rd / 2, rw, rd);
-        ctx.fillStyle = '#b83c24';
         ctx.beginPath();
-        ctx.arc(cx, cz, 3.8, 0, Math.PI * 2);
+        if (hall) ctx.ellipse(cx, cz, rw / 2, rd / 2, 0, 0, Math.PI * 2);
+        else ctx.rect(cx - rw / 2, cz - rd / 2, rw, rd);
         ctx.fill();
-        ctx.fillStyle = COLORS.ink;
-        ctx.font = '600 9.5px "IBM Plex Mono", monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(ch.label, cx, cz - rd / 2 - 4);
+        ctx.stroke();
       }
+      // podpisy: najpierw tuż przy miejscu, a gdy tam ciasno, dalej w bok z odnośnikiem
+      for (const { ch, hall, cx, cz, rw } of places) {
+        const text = `${ch.label.replace(/ — .*$/, '').replace(/ S-47$/, '')} ${`${stationLevel(ch.id)}`.replace('-', '−')} m`;
+        ctx.font = `${hall ? 700 : 500} ${small ? (hall ? 8.5 : 8) : hall ? 10 : 9}px "IBM Plex Mono", monospace`;
+        const tw = ctx.measureText(text).width;
+        let best: [number, number, number] | null = null;
+        for (const gap of [5, 22, 46, 80, 120, -1]) {
+          for (const dy of [0, -11, 11, -22, 22, -33, 33, -44, 44]) {
+            for (const right of cx < w / 2 - 40 ? [false, true] : [true, false]) {
+              // −1: podpis wyśrodkowany nad albo pod miejscem, dosunięty do krawędzi arkusza
+              const x = gap < 0 ? Math.max(21, Math.min(w - 21 - tw, cx - tw / 2)) : right ? cx + rw / 2 + gap : cx - rw / 2 - gap - tw, y = cz + 3 + dy;
+              if (x < 20 || x + tw > w - 20 || y < 72 || y > h - 48) continue;
+              if (boxes.some(([a, b, c, d]) => x - 2 < c && x + tw + 2 > a && y - 8 < d && y + 2 > b)) continue;
+              const cost = Math.max(2, gap) + Math.abs(dy) * 1.3;
+              if (!best || cost < best[2]) best = [x, y, cost];
+            }
+          }
+        }
+        if (!best) continue;
+        const [x, y, cost] = best;
+        boxes.push([x, y - 8, x + tw, y + 2]);
+        if (cost > 16) {
+          ctx.strokeStyle = 'rgba(40, 40, 40, 0.45)';
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          ctx.moveTo(cx, cz);
+          ctx.lineTo(x > cx ? x - 2 : x + tw + 2, y - 3);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(232, 224, 200, 0.75)';
+        ctx.fillRect(x - 1, y - 8, tw + 2, 10);
+        ctx.fillStyle = hall ? '#123f52' : COLORS.ink;
+        ctx.fillText(text, x, y);
+      }
+
+      // Skala głębokości
+      const lx = 28;
+      const ly = h - 34;
+      for (let i = 0; i < 120; i++) {
+        ctx.fillStyle = depthColor((-i / 119) * 330);
+        ctx.fillRect(lx + i, ly, 1.2, 7);
+      }
+      ctx.fillStyle = COLORS.ink;
+      ctx.font = '500 9px "IBM Plex Mono", monospace';
+      ctx.fillText('0 m', lx, ly - 4);
+      ctx.fillText('−330 m', lx + 88, ly - 4);
+      ctx.fillText('okrąg = wielka grota · prostokąt = komora', lx + 134, ly + 7);
 
       const gx = mx(s.playerX);
       const gz = mz(s.playerZ);
@@ -5034,7 +5087,7 @@ export class HudController {
   }
 
   private handleMapClick(event: MouseEvent): void {
-    // Teleport do dowolnej z 16 komór w Kopalni Soli S-47
+    // Teleport do dowolnej komory lub groty w Kopalni Soli S-47
     if (this.latest.currentInterior === 'kopalnia_s47' && !this.mapShowValleyInInterior && this.mapCanvas) {
       const rect = this.mapCanvas.getBoundingClientRect();
       const mx = event.clientX - rect.left;

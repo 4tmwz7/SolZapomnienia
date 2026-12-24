@@ -59,6 +59,8 @@ export interface MineTunnel {
   height: number;
   hasRail: boolean;
   label?: string;
+  /** Poziom Głęboki: nie ma go na planach z 1987 roku wiszących w kopalni. */
+  deep?: boolean;
 }
 
 export interface RailNode {
@@ -82,7 +84,7 @@ export interface MineCartSpawn {
   yaw: number;
 }
 
-export const MINE_BOUNDS = { minX: -2780, maxX: 2780, minZ: -5560, maxZ: 60 } as const;
+export const MINE_BOUNDS = { minX: -4460, maxX: 5060, minZ: -10320, maxZ: 60 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  16 komór
@@ -91,20 +93,57 @@ export const MINE_BOUNDS = { minX: -2780, maxX: 2780, minZ: -5560, maxZ: 60 } as
 export const MINE_CHAMBERS: MineChamber[] = [
   { id: 'ch_depot', x: 0, z: 0, w: 46, d: 46, height: 10, label: 'Zajezdnia i Nadszybie S-47', sector: 'Sektor 0 — Wejście', kind: 'depot' },
   { id: 'ch_dispatch', x: 0, z: -600, w: 34, d: 34, height: 7.6, label: 'Główna Dyspozytornia Podziemna', sector: 'Sektor I — Ruch', kind: 'dispatch' },
-  { id: 'ch_dynamite', x: -1100, z: -1200, w: 32, d: 32, height: 7.2, label: 'Komora Dynamitowa', sector: 'Sektor II — Zachód', kind: 'dynamite' },
-  { id: 'ch_pumps', x: 1100, z: -1200, w: 36, d: 36, height: 9, label: 'Hala Pomp Głównych', sector: 'Sektor II — Wschód', kind: 'pumps' },
+  { id: 'ch_dynamite', x: -860, z: -1200, w: 32, d: 32, height: 7.2, label: 'Komora Dynamitowa', sector: 'Sektor II — Zachód', kind: 'dynamite' },
+  { id: 'ch_pumps', x: 1420, z: -1200, w: 36, d: 36, height: 9, label: 'Hala Pomp Głównych', sector: 'Sektor II — Wschód', kind: 'pumps' },
   { id: 'ch_shaft4', x: 0, z: -1800, w: 38, d: 38, height: 14, label: 'Szyb Wentylacyjny nr 4', sector: 'Sektor II — Oś', kind: 'shaft' },
-  { id: 'ch_infirmary', x: -1800, z: -2200, w: 30, d: 30, height: 6.8, label: 'Podziemny Punkt Opatrunkowy', sector: 'Sektor III — Zachód', kind: 'infirmary' },
-  { id: 'ch_canteen', x: 1800, z: -2200, w: 34, d: 30, height: 7, label: 'Podziemna Stołówka Górnicza', sector: 'Sektor III — Wschód', kind: 'canteen' },
+  { id: 'ch_infirmary', x: -2060, z: -2050, w: 30, d: 30, height: 6.8, label: 'Podziemny Punkt Opatrunkowy', sector: 'Sektor III — Zachód', kind: 'infirmary' },
+  { id: 'ch_canteen', x: 2260, z: -2420, w: 34, d: 30, height: 7, label: 'Podziemna Stołówka Górnicza', sector: 'Sektor III — Wschód', kind: 'canteen' },
   { id: 'ch_hub', x: 0, z: -2800, w: 48, d: 48, height: 11, label: 'Węzeł Kolejowy „Gwiazda”', sector: 'Sektor III — Oś', kind: 'hub' },
-  { id: 'ch_brine', x: -2500, z: -2800, w: 42, d: 40, height: 9, label: 'Komora Solankowa Zachód', sector: 'Sektor IV — Zachód', kind: 'brine' },
-  { id: 'ch_workshop', x: 2500, z: -2800, w: 42, d: 38, height: 8.4, label: 'Warsztat Wagoników i Kuźnia', sector: 'Sektor IV — Wschód', kind: 'workshop' },
+  { id: 'ch_brine', x: -3180, z: -2800, w: 42, d: 40, height: 9, label: 'Komora Solankowa Zachód', sector: 'Sektor IV — Zachód', kind: 'brine' },
+  { id: 'ch_workshop', x: 2860, z: -2800, w: 42, d: 38, height: 8.4, label: 'Warsztat Wagoników i Kuźnia', sector: 'Sektor IV — Wschód', kind: 'workshop' },
   { id: 'ch_seal62', x: -1400, z: -3700, w: 34, d: 32, height: 8.2, label: 'Brama Zawału 1962', sector: 'Sektor V — Zachód', kind: 'seal_1962' },
-  { id: 'ch_old62', x: -2400, z: -4400, w: 40, d: 40, height: 7.4, label: 'Stare Zroby 1962', sector: 'Sektor VI — Wykreślony', kind: 'old_workings' },
-  { id: 'ch_pipeline', x: 1400, z: -3700, w: 34, d: 34, height: 8.2, label: 'Rurociąg do Obiektu 04', sector: 'Sektor V — Wschód', kind: 'pipeline' },
-  { id: 'ch_lab', x: 2400, z: -4400, w: 38, d: 36, height: 7.4, label: 'Laboratorium Rdzeni Solnych', sector: 'Sektor VI — Wschód', kind: 'lab' },
-  { id: 'ch_cavern', x: 0, z: -4600, w: 56, d: 52, height: 17, label: 'Komora Przebicia — Poziom -120 m', sector: 'Sektor VI — Oś', kind: 'cavern' },
+  { id: 'ch_old62', x: -2540, z: -4300, w: 40, d: 40, height: 7.4, label: 'Stare Zroby 1962', sector: 'Sektor VI — Wykreślony', kind: 'old_workings' },
+  { id: 'ch_pipeline', x: 1760, z: -3700, w: 34, d: 34, height: 8.2, label: 'Rurociąg do Obiektu 04', sector: 'Sektor V — Wschód', kind: 'pipeline' },
+  { id: 'ch_lab', x: 2980, z: -4720, w: 38, d: 36, height: 7.4, label: 'Laboratorium Rdzeni Solnych', sector: 'Sektor VI — Wschód', kind: 'lab' },
+  { id: 'ch_cavern', x: 0, z: -4600, w: 230, d: 210, height: 70, label: 'Komora Przebicia — Poziom -120 m', sector: 'Sektor VI — Oś', kind: 'cavern' },
   { id: 'ch_vault', x: 0, z: -5350, w: 40, d: 40, height: 8, label: 'Skarbiec Mierniczego', sector: 'Sektor VII — Koniec toru', kind: 'vault' },
+];
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Wielkie groty: opis dla planu, drogowskazów i teleportu. Kształt i wysokości są w `mineLevels.ts`.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface MineHall {
+  id: string;
+  /** Środek groty i wymiary obrysu. */
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  /** Punkt na torze, w którym stoi stacja. */
+  trackX: number;
+  trackZ: number;
+  label: string;
+  sector: string;
+  /** Poziom torów (m). */
+  level: number;
+}
+
+const hall = (id: string, x: number, z: number, w: number, d: number, level: number, label: string, sector: string, trackX = x, trackZ = z): MineHall => ({ id, x, z, w, d, trackX, trackZ, label, sector, level });
+
+export const MINE_HALLS: MineHall[] = [
+  hall('cv_barbara', 0, -300, 300, 260, -8, 'Wielkie Wyrobisko „Barbara”', 'Sektor I — Wydobycie'),
+  hall('cv_oko', 0, -2300, 240, 220, -45, 'Jezioro „Solne Oko”', 'Sektor III — Wody'),
+  hall('cv_kaplica', 45, -3250, 124, 100, -70, 'Kaplica Świętej Barbary', 'Sektor V — Oś', 0, -3250),
+  hall('cv_krysztal', -1400, -3250, 156, 144, -69, 'Kryształowa Grota', 'Sektor V — Zachód'),
+  hall('cv_filary', -1400, -5450, 230, 210, -150, 'Las Filarów', 'Poziom Głęboki — Zachód'),
+  hall('cv_sortownia', 1760, -6050, 230, 210, -150, 'Sortownia „Dniówka”', 'Poziom Głęboki — Wschód'),
+  hall('cv_otchlan', 300, -7400, 430, 390, -262, 'Otchłań „Trzysta Pięćdziesiąt”', 'Poziom Głęboki — Oś'),
+  hall('cv_osada', -2900, -6700, 250, 220, -232, 'Osada Solna', 'Poziom Głęboki — Zachód'),
+  hall('cv_komory', 3300, -7400, 250, 220, -258, 'Komory Wybierkowe', 'Poziom Głęboki — Wschód'),
+  hall('cv_lodowa', -4300, -8050, 200, 190, -280, 'Lodowa Sala', 'Poziom Najniższy — Zachód'),
+  hall('cv_przodek', 4900, -8900, 220, 200, -298, 'Przodek Dziewiąty', 'Poziom Najniższy — Wschód'),
+  hall('cv_morze', 300, -10100, 400, 340, -326, 'Morze Zerowe', 'Poziom -350 m'),
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -115,19 +154,29 @@ const H = 5.2;
 
 export const MINE_TUNNELS: MineTunnel[] = [
   { x0: 0, z0: 0, x1: 0, z1: -5350, width: 10, height: H, hasRail: true, label: 'Przekop Główny' },
-  { x0: -1100, z0: -1200, x1: 1100, z1: -1200, width: 9, height: H, hasRail: true, label: 'Przecznica Pierwsza' },
-  { x0: -1100, z0: -1200, x1: -1100, z1: -2800, width: 9, height: H, hasRail: true, label: 'Chodnik Strzałowych' },
-  { x0: 1100, z0: -1200, x1: 1100, z1: -2800, width: 9, height: H, hasRail: true, label: 'Chodnik Odwadniający' },
-  { x0: -1800, z0: -2200, x1: -1100, z1: -2200, width: 9, height: H, hasRail: true, label: 'Dojście do Opatrunkowego' },
-  { x0: 1100, z0: -2200, x1: 1800, z1: -2200, width: 9, height: H, hasRail: true, label: 'Dojście do Stołówki' },
-  { x0: -1800, z0: -2200, x1: -1800, z1: -2800, width: 9, height: H, hasRail: true, label: 'Upadowa Zachodnia' },
-  { x0: 1800, z0: -2200, x1: 1800, z1: -2800, width: 9, height: H, hasRail: true, label: 'Upadowa Wschodnia' },
-  { x0: -2500, z0: -2800, x1: 2500, z1: -2800, width: 10, height: H, hasRail: true, label: 'Magistrala „Gwiazda”' },
-  { x0: -1400, z0: -2800, x1: -1400, z1: -4400, width: 9, height: H, hasRail: true, label: 'Chodnik Jedenastu' },
-  { x0: 1400, z0: -2800, x1: 1400, z1: -4400, width: 9, height: H, hasRail: true, label: 'Chodnik Rurowy' },
-  { x0: -1400, z0: -3700, x1: 1400, z1: -3700, width: 9, height: H, hasRail: true, label: 'Przecznica Trzecia' },
-  { x0: -2400, z0: -4400, x1: -1400, z1: -4400, width: 9, height: H, hasRail: true, label: 'Stary Chodnik 1962' },
-  { x0: 1400, z0: -4400, x1: 2400, z1: -4400, width: 9, height: H, hasRail: true, label: 'Chodnik Rdzeniowy' },
+  { x0: -860, z0: -1200, x1: 1420, z1: -1200, width: 9, height: H, hasRail: true, label: 'Przecznica Pierwsza' },
+  { x0: -860, z0: -1200, x1: -860, z1: -2800, width: 9, height: H, hasRail: true, label: 'Chodnik Strzałowych' },
+  { x0: 1420, z0: -1200, x1: 1420, z1: -2800, width: 9, height: H, hasRail: true, label: 'Chodnik Odwadniający' },
+  { x0: -2060, z0: -2050, x1: -860, z1: -2050, width: 9, height: H, hasRail: true, label: 'Dojście do Opatrunkowego' },
+  { x0: 1420, z0: -2420, x1: 2260, z1: -2420, width: 9, height: H, hasRail: true, label: 'Dojście do Stołówki' },
+  { x0: -2060, z0: -2050, x1: -2060, z1: -2800, width: 9, height: H, hasRail: true, label: 'Upadowa Zachodnia' },
+  { x0: 2260, z0: -2420, x1: 2260, z1: -2800, width: 9, height: H, hasRail: true, label: 'Upadowa Wschodnia' },
+  { x0: -3180, z0: -2800, x1: 2860, z1: -2800, width: 10, height: H, hasRail: true, label: 'Magistrala „Gwiazda”' },
+  { x0: -1400, z0: -2800, x1: -1400, z1: -4300, width: 9, height: H, hasRail: true, label: 'Chodnik Jedenastu' },
+  { x0: 1760, z0: -2800, x1: 1760, z1: -4720, width: 9, height: H, hasRail: true, label: 'Chodnik Rurowy' },
+  { x0: -1400, z0: -3700, x1: 1760, z1: -3700, width: 9, height: H, hasRail: true, label: 'Przecznica Trzecia' },
+  { x0: -2540, z0: -4300, x1: -1400, z1: -4300, width: 9, height: H, hasRail: true, label: 'Stary Chodnik 1962' },
+  { x0: 1760, z0: -4720, x1: 2980, z1: -4720, width: 9, height: H, hasRail: true, label: 'Chodnik Rdzeniowy' },
+  // Poziom Głęboki i Najniższy
+  { x0: -1400, z0: -4300, x1: -1400, z1: -7400, width: 10, height: H, hasRail: true, label: 'Upadowa Głęboka Zachodnia', deep: true },
+  { x0: 1760, z0: -4720, x1: 1760, z1: -7400, width: 10, height: H, hasRail: true, label: 'Upadowa Głęboka Wschodnia', deep: true },
+  { x0: -4300, z0: -6700, x1: -1400, z1: -6700, width: 10, height: H, hasRail: true, label: 'Chodnik Osadników', deep: true },
+  { x0: -1400, z0: -7400, x1: 4900, z1: -7400, width: 10, height: H, hasRail: true, label: 'Magistrala Głęboka', deep: true },
+  { x0: -4300, z0: -6700, x1: -4300, z1: -9300, width: 10, height: H, hasRail: true, label: 'Lodowa Sztolnia', deep: true },
+  { x0: -4300, z0: -9300, x1: 300, z1: -9300, width: 10, height: H, hasRail: true, label: 'Najdłuższy Chodnik', deep: true },
+  { x0: 300, z0: -7400, x1: 300, z1: -10100, width: 10, height: H, hasRail: true, label: 'Zjazd do Morza', deep: true },
+  { x0: 4900, z0: -7400, x1: 4900, z1: -10100, width: 10, height: H, hasRail: true, label: 'Obwodowa Wschodnia', deep: true },
+  { x0: 300, z0: -10100, x1: 4900, z1: -10100, width: 10, height: H, hasRail: true, label: 'Chodnik Dziewiąty', deep: true },
 ];
 
 /** Łączna długość osi chodników w metrach. */
@@ -145,27 +194,40 @@ export const MINE_RAIL_NODES: RailNode[] = [
   // zajezdnia i rozjazdy w chodnikach
   { id: 'n_zajezdnia', x: 0, z: -14, label: 'Zajezdnia — tor odstawczy' },
   { id: 'n_os_1200', x: 0, z: -1200, label: 'Rozjazd „Pierwszy”' },
-  { id: 'n_zach_2200', x: -1100, z: -2200, label: 'Rozjazd „Opatrunkowy”' },
-  { id: 'n_wsch_2200', x: 1100, z: -2200, label: 'Rozjazd „Stołówka”' },
-  { id: 'n_zach_1100', x: -1100, z: -2800, label: 'Rozjazd „Strzałowy”' },
+  { id: 'n_zach_2200', x: -860, z: -2050, label: 'Rozjazd „Opatrunkowy”' },
+  { id: 'n_wsch_2200', x: 1420, z: -2420, label: 'Rozjazd „Stołówka”' },
+  { id: 'n_zach_1100', x: -860, z: -2800, label: 'Rozjazd „Strzałowy”' },
   { id: 'n_zach_1400', x: -1400, z: -2800, label: 'Rozjazd „Brama 1962”' },
-  { id: 'n_zach_1800', x: -1800, z: -2800, label: 'Rozjazd „Upadowa Zachodnia”' },
-  { id: 'n_wsch_1100', x: 1100, z: -2800, label: 'Rozjazd „Odwadniający”' },
-  { id: 'n_wsch_1400', x: 1400, z: -2800, label: 'Rozjazd „Rurociąg”' },
-  { id: 'n_wsch_1800', x: 1800, z: -2800, label: 'Rozjazd „Upadowa Wschodnia”' },
+  { id: 'n_zach_1800', x: -2060, z: -2800, label: 'Rozjazd „Upadowa Zachodnia”' },
+  { id: 'n_wsch_1100', x: 1420, z: -2800, label: 'Rozjazd „Odwadniający”' },
+  { id: 'n_wsch_1400', x: 1760, z: -2800, label: 'Rozjazd „Rurociąg”' },
+  { id: 'n_wsch_1800', x: 2260, z: -2800, label: 'Rozjazd „Upadowa Wschodnia”' },
   { id: 'n_os_3700', x: 0, z: -3700, label: 'Rozjazd „Trzeci”' },
-  { id: 'n_zach_4400', x: -1400, z: -4400, label: 'Zakręt „Stare Zroby”' },
-  { id: 'n_wsch_4400', x: 1400, z: -4400, label: 'Zakręt „Rdzeniowy”' },
+  { id: 'n_zach_4400', x: -1400, z: -4300, label: 'Zakręt „Stare Zroby”' },
+  { id: 'n_wsch_4400', x: 1760, z: -4720, label: 'Zakręt „Rdzeniowy”' },
+  // wielkie groty
+  ...MINE_HALLS.map((h) => ({ id: h.id, x: h.trackX, z: h.trackZ, label: h.label })),
+  { id: 'n_zach_6700', x: -1400, z: -6700, label: 'Rozjazd „Osada”' },
+  { id: 'n_zach_7400', x: -1400, z: -7400, label: 'Zakręt „Głęboki”' },
+  { id: 'n_wsch_7400', x: 1760, z: -7400, label: 'Rozjazd „Głęboki Wschodni”' },
+  { id: 'n_rog_zach', x: -4300, z: -6700, label: 'Zakręt „Lodowa Sztolnia”' },
+  { id: 'n_rog_wsch', x: 4900, z: -7400, label: 'Zakręt „Obwodowa Wschodnia”' },
+  { id: 'n_dno_zach', x: -4300, z: -9300, label: 'Zakręt „Najdłuższy Chodnik”' },
+  { id: 'n_zjazd', x: 300, z: -9300, label: 'Rozjazd „Zjazd do Morza”' },
+  { id: 'n_dno_wsch', x: 4900, z: -10100, label: 'Zakręt „Dziewiąty”' },
 ];
 
 export const MINE_RAIL_EDGES: RailEdge[] = [
   // Przekop Główny
   { from: 'ch_depot', to: 'n_zajezdnia' },
-  { from: 'n_zajezdnia', to: 'ch_dispatch' },
+  { from: 'n_zajezdnia', to: 'cv_barbara' },
+  { from: 'cv_barbara', to: 'ch_dispatch' },
   { from: 'ch_dispatch', to: 'n_os_1200' },
   { from: 'n_os_1200', to: 'ch_shaft4' },
-  { from: 'ch_shaft4', to: 'ch_hub' },
-  { from: 'ch_hub', to: 'n_os_3700' },
+  { from: 'ch_shaft4', to: 'cv_oko' },
+  { from: 'cv_oko', to: 'ch_hub' },
+  { from: 'ch_hub', to: 'cv_kaplica' },
+  { from: 'cv_kaplica', to: 'n_os_3700' },
   { from: 'n_os_3700', to: 'ch_cavern' },
   { from: 'ch_cavern', to: 'ch_vault' },
   // Przecznica Pierwsza
@@ -194,13 +256,34 @@ export const MINE_RAIL_EDGES: RailEdge[] = [
   { from: 'ch_seal62', to: 'n_os_3700' },
   { from: 'n_os_3700', to: 'ch_pipeline' },
   // Chodnik Jedenastu i Stare Zroby
-  { from: 'n_zach_1400', to: 'ch_seal62' },
+  { from: 'n_zach_1400', to: 'cv_krysztal' },
+  { from: 'cv_krysztal', to: 'ch_seal62' },
   { from: 'ch_seal62', to: 'n_zach_4400' },
   { from: 'n_zach_4400', to: 'ch_old62' },
   // Chodnik Rurowy i Laboratorium
   { from: 'n_wsch_1400', to: 'ch_pipeline' },
   { from: 'ch_pipeline', to: 'n_wsch_4400' },
   { from: 'n_wsch_4400', to: 'ch_lab' },
+  // Poziom Głęboki i Najniższy
+  { from: 'n_zach_4400', to: 'cv_filary' },
+  { from: 'cv_filary', to: 'n_zach_6700' },
+  { from: 'n_zach_6700', to: 'n_zach_7400' },
+  { from: 'n_zach_6700', to: 'cv_osada' },
+  { from: 'cv_osada', to: 'n_rog_zach' },
+  { from: 'n_wsch_4400', to: 'cv_sortownia' },
+  { from: 'cv_sortownia', to: 'n_wsch_7400' },
+  { from: 'n_zach_7400', to: 'cv_otchlan' },
+  { from: 'cv_otchlan', to: 'n_wsch_7400' },
+  { from: 'n_wsch_7400', to: 'cv_komory' },
+  { from: 'cv_komory', to: 'n_rog_wsch' },
+  { from: 'n_rog_zach', to: 'cv_lodowa' },
+  { from: 'cv_lodowa', to: 'n_dno_zach' },
+  { from: 'n_dno_zach', to: 'n_zjazd' },
+  { from: 'cv_otchlan', to: 'n_zjazd' },
+  { from: 'n_zjazd', to: 'cv_morze' },
+  { from: 'n_rog_wsch', to: 'cv_przodek' },
+  { from: 'cv_przodek', to: 'n_dno_wsch' },
+  { from: 'n_dno_wsch', to: 'cv_morze' },
 ];
 
 export const MINE_CART_SPAWNS: MineCartSpawn[] = [
@@ -445,7 +528,7 @@ export const MINE_NPCS: NpcDef[] = [
     role: 'Strzałowy, opiekun Komory Dynamitowej',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: -1100,
+    x: -860,
     z: -1194,
     accessibleAtWater: 3,
     coatColor: '#5b2f24',
@@ -540,8 +623,8 @@ export const MINE_NPCS: NpcDef[] = [
     role: 'Lekarka Podziemnego Punktu Opatrunkowego',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: -1800,
-    z: -2194,
+    x: -2060,
+    z: -2044,
     accessibleAtWater: 3,
     coatColor: '#d7d3c6',
     accentColor: '#8e2f2b',
@@ -644,8 +727,8 @@ export const MINE_NPCS: NpcDef[] = [
     role: 'Stary Górnik, jedenaste nazwisko z grodzi',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: -2400,
-    z: -4394,
+    x: -2540,
+    z: -4294,
     accessibleAtWater: 3,
     coatColor: '#6d675a',
     accentColor: '#cfd8d2',
@@ -1012,7 +1095,7 @@ export const MINE_ARTIFACTS: ArtifactDef[] = [
     title: 'Książka strzałowa Kreta',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: -1106,
+    x: -866,
     z: -1195,
     accessibleAtWater: 3,
     year: '1987',
@@ -1027,7 +1110,7 @@ export const MINE_ARTIFACTS: ArtifactDef[] = [
     title: 'Zakrwawiony klucz sztygara',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: 1095,
+    x: 1415,
     z: -1194,
     accessibleAtWater: 3,
     year: '1987',
@@ -1057,8 +1140,8 @@ export const MINE_ARTIFACTS: ArtifactDef[] = [
     title: 'Trzeci egzemplarz karty oględzin',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: -1794.5,
-    z: -2193,
+    x: -2054.5,
+    z: -2043,
     accessibleAtWater: 3,
     year: '1987',
     shortDesc: 'Pismo dr Lis: „drogi oddechowe wolne od pyłu solnego, obustronne pęknięcie błon bębenkowych”.',
@@ -1072,8 +1155,8 @@ export const MINE_ARTIFACTS: ArtifactDef[] = [
     title: 'Wyrwane strony z notatnika',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: 1808.5,
-    z: -2206,
+    x: 2268.5,
+    z: -2426,
     accessibleAtWater: 3,
     year: '1987',
     shortDesc: 'Pięć kartek w kratkę, złożonych w ósemkę i wsuniętych pod blaszaną tacę.',
@@ -1102,8 +1185,8 @@ export const MINE_ARTIFACTS: ArtifactDef[] = [
     title: 'Karbidówka Antoniego Lisa',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: -2409,
-    z: -4403,
+    x: -2549,
+    z: -4303,
     accessibleAtWater: 3,
     year: '1962',
     shortDesc: 'Lampa numer 7 z wydrapanym „A. Lis”. Na zbiorniku dziewięć pionowych kresek, dziesiąta krzywa.',
@@ -1117,8 +1200,8 @@ export const MINE_ARTIFACTS: ArtifactDef[] = [
     title: 'Rejestr rdzeni dla Obiektu 04',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: 2405,
-    z: -4393,
+    x: 2985,
+    z: -4713,
     accessibleAtWater: 3,
     year: '1984–1987',
     shortDesc: 'Czarny brulion z numerami próbek, głębokością i rubryką „treść akustyczna”.',
@@ -1200,7 +1283,7 @@ export const MINE_ECHOES: EchoDef[] = [
     year: '1987',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: 1105,
+    x: 1425,
     z: -1206,
     accessibleAtWater: 3,
     transcript:
@@ -1215,7 +1298,7 @@ export const MINE_ECHOES: EchoDef[] = [
     year: '1962',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: -2497,
+    x: -3177,
     z: -2790,
     accessibleAtWater: 3,
     transcript:
@@ -1245,8 +1328,8 @@ export const MINE_ECHOES: EchoDef[] = [
     year: '1987',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: -2405,
-    z: -4390,
+    x: -2545,
+    z: -4290,
     accessibleAtWater: 3,
     transcript:
       '— Pokaż rękę. Walek, to do kości! — Daj spokój, klucz mi zjechał z kotwy. Liczyłeś lampy? — Dziesięć. — A nazwisk? — Jedenaście. Słuchaj: do poniedziałku ani słowa nikomu. Jak spytają o krew, to się skaleczyłeś przy goleniu. — Kluczem francuskim? — Masz zarost jak drut.',
@@ -1260,8 +1343,8 @@ export const MINE_ECHOES: EchoDef[] = [
     year: '1987',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: 2404,
-    z: -4409,
+    x: 2984,
+    z: -4729,
     accessibleAtWater: 3,
     transcript:
       'Skrzynie będą w sobotę… Nie, próbki z Jedenastu podrożały. Mam drobny kłopot: lekarka znalazła kwity i chce mówić ze mną w cztery oczy, w nocy, przy pompach. Lis, Wanda Lis. Tak, sprawdziłem w kadrach. Imię ojca: Antoni… Rozumiem. Wezmę ze sobą coś, co zamyka chodniki.',
@@ -1307,7 +1390,7 @@ export const MINE_POIS: PoiDef[] = [
     title: 'Wypłukana posadzka w Hali Pomp',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: 1108,
+    x: 1428,
     z: -1200,
     accessibleAtWater: 3,
     category: 'ruin',
@@ -1331,8 +1414,8 @@ export const MINE_POIS: PoiDef[] = [
     title: 'Jadłospis z listopada',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: 1791,
-    z: -2207,
+    x: 2251,
+    z: -2427,
     accessibleAtWater: 3,
     category: 'memory',
     inspectionText:
@@ -1343,7 +1426,7 @@ export const MINE_POIS: PoiDef[] = [
     title: 'Wagonik nr 14',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: 2508,
+    x: 2868,
     z: -2804.2,
     accessibleAtWater: 3,
     category: 'ruin',
@@ -1355,7 +1438,7 @@ export const MINE_POIS: PoiDef[] = [
     title: 'Zawór bez numeru',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: 1408.5,
+    x: 1768.5,
     z: -3696,
     accessibleAtWater: 3,
     category: 'sign',
@@ -1396,7 +1479,7 @@ export const MINE_MINIGAMES: MinigameStationDef[] = [
     subtitle: 'Pancerna szafka strzałowego',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: -1090,
+    x: -850,
     z: -1207.4,
     accessibleAtWater: 3,
     safeCombination: [9, 11, 87],
@@ -1416,8 +1499,8 @@ export const MINE_MINIGAMES: MinigameStationDef[] = [
     subtitle: 'Zamek szyfrowy Laboratorium Rdzeni',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: 2412,
-    z: -4409.4,
+    x: 2992,
+    z: -4729.4,
     accessibleAtWater: 3,
     safeCombination: [4, 62, 11],
     clueText:
@@ -1653,8 +1736,8 @@ export const MINE_CONTEMPLATION_SPOTS: ContemplationSpotDef[] = [
     subtitle: 'Czterdzieści pustych miejsc i jeden kompot',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: 1800,
-    z: -2200,
+    x: 2260,
+    z: -2420,
     accessibleAtWater: 3,
     placeReflection:
       'Aluminiowe łyżki leżą równo, trzonkami do siebie, jak ludzie śpiący w baraku. Pachnie kaszą i mokrym drelichem. Ktoś przykrył spodkiem szklankę kompotu, bo kolega miał zaraz wrócić, i nikt nie ma odwagi zdjąć tego spodka.',
@@ -1665,8 +1748,8 @@ export const MINE_CONTEMPLATION_SPOTS: ContemplationSpotDef[] = [
     subtitle: 'Miejsce, w którym Kazimierz siada wieczorem',
     region: 'osada_szyb_7',
     interiorId: 'kopalnia_s47',
-    x: -2400,
-    z: -4408,
+    x: -2540,
+    z: -4308,
     accessibleAtWater: 3,
     placeReflection:
       'Dziesięć karbidówek stoi pod ścianą, wypucowanych na niedzielę. Siadam w odcisku, który przez dwadzieścia pięć lat zrobił w soli jeden człowiek. Można by pomyśleć, że czekał na ratunek, ale on po prostu dotrzymywał kolegom towarzystwa.',

@@ -1,5 +1,5 @@
 /**
- * MinecartSystem — fizyka i sterowanie podziemnymi wagonikami po 26-kilometrowej
+ * MinecartSystem — fizyka i sterowanie podziemnymi wagonikami po ponad 60-kilometrowej
  * sieci torów w Kopalni Soli S-47 (`kopalnia_s47`).
  *
  * Sterowanie w wagoniku:
@@ -14,11 +14,13 @@ import * as THREE from 'three';
 import {
   MINE_CART_SPAWNS,
   MINE_CHAMBERS,
+  MINE_HALLS,
   MINE_RAIL_EDGES,
   MINE_RAIL_NODES,
   type RailNode,
 } from '../data/mineData';
 import { buildMinecartMesh } from './MineBuilder';
+import { railPoint } from './mineLevels';
 import type { MinecartState } from '../types/game';
 
 interface CartInstance {
@@ -28,8 +30,10 @@ interface CartInstance {
   toId: string;
   t: number; // 0..1 wzdłuż odcinka fromId -> toId
   x: number;
+  y: number;
   z: number;
   yaw: number;
+  grade: number;
   headlamp: boolean;
 }
 
@@ -90,15 +94,7 @@ export class MinecartSystem {
           }
         }
       }
-      const nTo = this.nodes.get(toId);
-      const yaw = nFrom && nTo && fromId !== toId
-        ? Math.atan2(nTo.x - nFrom.x, nTo.z - nFrom.z)
-        : sp.yaw;
-      const x = nFrom ? nFrom.x : sp.x;
-      const z = nFrom ? nFrom.z : sp.z;
-
-      mesh.group.position.set(x, 0, z);
-      mesh.group.rotation.y = yaw;
+      mesh.group.rotation.order = 'YXZ';
       this.root.add(mesh.group);
 
       this.carts.push({
@@ -107,21 +103,39 @@ export class MinecartSystem {
         fromId,
         toId,
         t: 0,
-        x,
-        z,
-        yaw,
+        x: sp.x,
+        y: 0,
+        z: sp.z,
+        yaw: sp.yaw,
+        grade: 0,
         headlamp: true,
       });
+      this.settle(this.carts[0]);
     }
+  }
+
+  /** Ustawia wagonik na torze: położenie, zwrot i pochylenie w miejscu `t` bieżącego odcinka. */
+  private settle(cart: CartInstance): void {
+    const a = this.nodes.get(cart.fromId), b = this.nodes.get(cart.toId);
+    if (a && b && a !== b) {
+      const p = railPoint(a.x, a.z, b.x, b.z, cart.t);
+      cart.x = p.x;
+      cart.y = p.y;
+      cart.z = p.z;
+      cart.yaw = p.yaw;
+      cart.grade = p.grade;
+    }
+    cart.mesh.group.position.set(cart.x, cart.y, cart.z);
+    cart.mesh.group.rotation.set(-Math.atan(cart.grade), cart.yaw, 0);
   }
 
   get isBoarded(): boolean {
     return this.activeCart !== null;
   }
 
-  get currentPos(): { x: number; z: number; yaw: number } | null {
+  get currentPos(): { x: number; y: number; z: number; yaw: number } | null {
     if (!this.activeCart) return null;
-    return { x: this.activeCart.x, z: this.activeCart.z, yaw: this.activeCart.yaw };
+    return { x: this.activeCart.x, y: this.activeCart.y, z: this.activeCart.z, yaw: this.activeCart.yaw };
   }
 
   findNearestCart(px: number, pz: number, maxDist = 4.6): { id: string; x: number; z: number; dist: number } | null {
@@ -179,12 +193,7 @@ export class MinecartSystem {
     cart.toId = prevFrom;
     cart.t = 1 - cart.t;
     this.speed = 0;
-    const a = this.nodes.get(cart.fromId);
-    const b = this.nodes.get(cart.toId);
-    if (a && b) {
-      cart.yaw = Math.atan2(b.x - a.x, b.z - a.z);
-    }
-    cart.mesh.group.rotation.y = cart.yaw;
+    this.settle(cart);
     return { yaw: cart.yaw };
   }
 
@@ -196,29 +205,30 @@ export class MinecartSystem {
       this.activeCart = null;
       this.applyHeadlamp(cart, false);
     }
-    let bestNode: RailNode | null = null;
-    let bestDist = Infinity;
-    for (const n of this.nodes.values()) {
-      const d = Math.hypot(n.x - px, n.z - pz);
-      if (d < bestDist) {
-        bestDist = d;
-        bestNode = n;
+    // najbliższy punkt toru, nie węzeł: chodniki mają po kilka kilometrów
+    let best: { from: string; to: string; t: number; d: number } | null = null;
+    for (const [from, list] of this.adj) {
+      const a = this.nodes.get(from);
+      if (!a) continue;
+      for (const to of list) {
+        const b = this.nodes.get(to);
+        if (!b || from > to) continue;
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const t = Math.max(0, Math.min(1, ((px - a.x) * dx + (pz - a.z) * dz) / (dx * dx + dz * dz || 1)));
+        const p = railPoint(a.x, a.z, b.x, b.z, t);
+        const d = Math.hypot(p.x - px, p.z - pz);
+        if (!best || d < best.d) best = { from, to, t, d };
       }
     }
-    if (!bestNode) return null;
-    const neighbors = this.adj.get(bestNode.id) ?? [];
-    cart.fromId = bestNode.id;
-    cart.toId = neighbors[0] ?? bestNode.id;
-    cart.t = 0;
-    cart.x = bestNode.x;
-    cart.z = bestNode.z;
-    const nTo = this.nodes.get(cart.toId);
-    cart.yaw = nTo && cart.toId !== cart.fromId ? Math.atan2(nTo.x - bestNode.x, nTo.z - bestNode.z) : Math.PI;
+    if (!best) return null;
+    cart.fromId = best.from;
+    cart.toId = best.to;
+    cart.t = best.t;
     this.speed = 0;
     this.switchDir = 0;
-    cart.mesh.group.position.set(cart.x, 0, cart.z);
-    cart.mesh.group.rotation.y = cart.yaw;
-    return { x: cart.x, z: cart.z, label: bestNode.label ?? 'Najbliższy tor' };
+    this.settle(cart);
+    const near = this.nodes.get(best.t < 0.5 ? best.from : best.to);
+    return { x: cart.x, z: cart.z, label: near?.label ?? 'Najbliższy tor' };
   }
 
   private applyHeadlamp(cart: CartInstance, on: boolean): void {
@@ -292,7 +302,7 @@ export class MinecartSystem {
     throttle: number,
     brake: boolean,
     onClack?: () => void,
-  ): { x: number; z: number; yaw: number; speed: number } | null {
+  ): { x: number; y: number; z: number; yaw: number; speed: number } | null {
     const cart = this.activeCart;
     if (!cart) return null;
 
@@ -356,17 +366,8 @@ export class MinecartSystem {
       }
     }
 
-    const a = this.nodes.get(cart.fromId);
-    const b = this.nodes.get(cart.toId);
-    if (a && b) {
-      cart.x = a.x + (b.x - a.x) * cart.t;
-      cart.z = a.z + (b.z - a.z) * cart.t;
-      cart.yaw = Math.atan2(b.x - a.x, b.z - a.z);
-    }
-
-    // Aktualizacja mesha wagonika i obrotu kół (droga / 0.2)
-    cart.mesh.group.position.set(cart.x, 0, cart.z);
-    cart.mesh.group.rotation.y = cart.yaw;
+    // położenie wagonika i obrót kół (droga / 0.2)
+    this.settle(cart);
     const wheelDelta = (this.speed * dt) / 0.2;
     for (const w of cart.mesh.wheels) w.rotation.x += wheelDelta;
 
@@ -378,7 +379,7 @@ export class MinecartSystem {
       }
     }
 
-    return { x: cart.x, z: cart.z, yaw: cart.yaw, speed: this.speed };
+    return { x: cart.x, y: cart.y, z: cart.z, yaw: cart.yaw, speed: this.speed };
   }
 
   getState(): MinecartState | undefined {
@@ -392,7 +393,7 @@ export class MinecartSystem {
     let nextStation = aheadNode?.label ?? '';
     if (!nextStation) {
       let bestDist = Infinity;
-      for (const ch of MINE_CHAMBERS) {
+      for (const ch of [...MINE_CHAMBERS, ...MINE_HALLS]) {
         const d = Math.hypot(ch.x - cart.x, ch.z - cart.z);
         if (d < bestDist) {
           bestDist = d;
@@ -407,7 +408,7 @@ export class MinecartSystem {
       nextStation,
       switchDir: this.switchDir,
       upcomingBranches: branches.length > 1 ? branches.map((b) => ({ dir: b.dir, label: b.label })) : [],
-      depthMeters: Math.round(Math.hypot(cart.x, cart.z)),
+      depthMeters: Math.round(-cart.y),
     };
   }
 }

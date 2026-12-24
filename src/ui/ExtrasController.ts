@@ -27,7 +27,8 @@ import { ARTIFACTS, ECHOES, FAST_TRAVEL_STOPS, INTERIORS, INVESTIGATION_LINKS, M
 import { gameStore } from '../systems/GameStore';
 import { voiceSynth } from '../systems/VoiceSynth';
 import { INTERIOR_LABYRINTHS } from '../data/labyrinths';
-import { MINE_CHAMBERS, MINE_RAIL_EDGES, MINE_RAIL_NODES } from '../data/mineData';
+import { MINE_CHAMBERS, MINE_HALLS } from '../data/mineData';
+import { minePlan } from '../engine/mineLevels';
 import { navRoute } from '../engine/NavRoute';
 import { getTerrainHeight } from '../engine/Terrain';
 import {
@@ -479,6 +480,7 @@ const STYLES = `
 `;
 
 export class ExtrasController {
+  private minePlanLines: ReturnType<typeof minePlan> | null = null;
   private readonly callbacks: ExtrasCallbacks;
   private readonly root: HTMLDivElement;
   private readonly corner: HTMLDivElement;
@@ -768,36 +770,38 @@ export class ExtrasController {
       }
       ctx.stroke();
 
-      // Tory 26 km (widok radarowy wokół gracza)
-      const nodeById = new Map(MINE_RAIL_NODES.map((n) => [n.id, n]));
+      // Chodniki z rzeczywistymi zakrętami (widok radarowy wokół gracza)
+      const far = viewRadius * 1.3;
       ctx.strokeStyle = '#c89b4b';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      for (const e of MINE_RAIL_EDGES) {
-        const a = nodeById.get(e.from);
-        const b = nodeById.get(e.to);
-        if (!a || !b) continue;
-        if (
-          Math.min(Math.abs(a.x - s.playerX), Math.abs(b.x - s.playerX)) > viewRadius * 1.4 &&
-          Math.min(Math.abs(a.z - s.playerZ), Math.abs(b.z - s.playerZ)) > viewRadius * 1.4
-        ) continue;
-        ctx.moveTo(mx(a.x), mz(a.z));
-        ctx.lineTo(mx(b.x), mz(b.z));
+      this.minePlanLines ??= minePlan(1);
+      for (const line of this.minePlanLines) {
+        for (let i = 0; i < line.length - 1; i++) {
+          const a = line[i];
+          if (Math.abs(a.x - s.playerX) > far || Math.abs(a.z - s.playerZ) > far) continue;
+          ctx.moveTo(mx(a.x), mz(a.z));
+          ctx.lineTo(mx(line[i + 1].x), mz(line[i + 1].z));
+        }
       }
       ctx.stroke();
 
-      // Komory kopalni
-      for (const ch of MINE_CHAMBERS) {
+      // Komory i wielkie groty
+      for (const ch of [...MINE_HALLS, ...MINE_CHAMBERS]) {
         const x = mx(ch.x);
         const z = mz(ch.z);
-        if (x < -30 || x > size + 30 || z < -30 || z > size + 30) continue;
         const rw = Math.max(5, ch.w * scale);
         const rd = Math.max(5, ch.d * scale);
-        ctx.fillStyle = 'rgba(235, 198, 125, 0.28)';
-        ctx.strokeStyle = '#f2cf83';
+        if (x < -rw || x > size + rw || z < -rd || z > size + rd) continue;
+        const hall = 'level' in ch;
+        ctx.fillStyle = hall ? 'rgba(110, 190, 210, 0.2)' : 'rgba(235, 198, 125, 0.28)';
+        ctx.strokeStyle = hall ? '#8fd0de' : '#f2cf83';
         ctx.lineWidth = 1.2;
-        ctx.fillRect(x - rw / 2, z - rd / 2, rw, rd);
-        ctx.strokeRect(x - rw / 2, z - rd / 2, rw, rd);
+        ctx.beginPath();
+        if (hall) ctx.ellipse(x, z, rw / 2, rd / 2, 0, 0, Math.PI * 2);
+        else ctx.rect(x - rw / 2, z - rd / 2, rw, rd);
+        ctx.fill();
+        ctx.stroke();
       }
 
       // Gracz na środku

@@ -670,7 +670,7 @@ export const INTERIORS: Record<InteriorDef['id'], InteriorDef> = {
   kopalnia_s47: {
     id: 'kopalnia_s47',
     name: 'Kopalnia Soli S-47 (Szyb Główny)',
-    subtitle: '5,6 × 5,6 km wyrobisk · 26 km torów wagoników · Sprawa Szybu Siódmego',
+    subtitle: 'Wielkie groty · 61 km chodników · do 350 m w głąb · Sprawa Szybu Siódmego',
     region: 'osada_szyb_7',
     exteriorX: 92,
     exteriorZ: -2505,

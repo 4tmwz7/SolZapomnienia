@@ -1292,7 +1292,7 @@ function bootstrap(): void {
           openStory('case2', {
             kicker: 'Historia II · Sprawa Szybu Siódmego',
             title: 'Osada Szyb-7 · Kopalnia Soli S-47',
-            text: 'W kopalni zginął mierniczy Wiktor Krawczyk. Porozmawiaj z Jadwigą przy rondzie, zwiedź 26 km podziemnych torów wagonikiem i wejdź na Górę Solną (1015 m).',
+            text: 'W kopalni zginął mierniczy Wiktor Krawczyk. Porozmawiaj z Jadwigą przy rondzie, zjedź wagonikiem 350 m pod ziemię (61 km chodników i wielkie groty) i wejdź na Górę Solną (1015 m).',
             variant: 'testimony',
             duration: 9000,
           });

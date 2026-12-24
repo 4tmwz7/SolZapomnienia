@@ -32,7 +32,7 @@ Zanim coś zbudujesz od nowa, sprawdź te moduły; dają od razu fakturę, koliz
 - Tafla rozlewiska idzie za graczem, a poza doliną staje w środku i się rozciąga (`overlook` w SceneBuilder), żeby było ją widać w całości z góry.
 - `nearestStreet` przy remisie na skrzyżowaniu może wskazać dowolny z dwóch odcinków.
 - Pomiar klatek ze sztucznym zegarem: zegar musi iść także w trakcie klatki, inaczej budżety na `performance.now()` nie działają i wychodzą fałszywe skoki.
-- Kamera z pochyleniem dokładnie 0 gubi grunt w programowym rasteryzatorze testów. To błąd testu, nie gry.
+- **Kamera:** `camPitch` < 0 w widoku z tyłu to patrzenie w górę (do −1,2 rad); kamera nie schodzi pod grunt, tylko się obraca. We wnętrzach z oczu bohatera zakres to ±86°.
 - **Wysokość gruntu = widoczna siatka.** `getTerrainHeight` w każdej strefie (dolina, województwo, Góra Solna, autostrada) ma zwracać dokładnie trójkąty siatki, a nie wzór, z którego powstała. Inaczej postacie, trawa i auta wiszą albo toną.
 - **`InteriorBuilder.cyl`** ustawia bryłę według dolnej krawędzi, także po obrocie. Walec leżący dostaje `y - h / 2`.
 - **`WorldLifeSites.buildCell`:** odrzucony stragan albo ławka zabiera ze sobą szyld, sprzedawcę i siedzących.
@@ -43,6 +43,17 @@ Zanim coś zbudujesz od nowa, sprawdź te moduły; dają od razu fakturę, koliz
 - **Shader ziemi:** nachylenie bierz z wygładzonej normalnej, nie z `dFdx` (kanciaste łaty). Nie mieszaj współrzędnych świata (`mix(x, z, k)`), tylko gotowe wzory: przy wartościach rzędu kilometrów wychodzi z tego ziarno.
 
 - **Punkty interakcji:** wygrywa najbliższy; niezabrany trop (`CLUE_PULL`) i drzwi (`DOOR_PULL`) liczą się jak bliższe. Dwa punkty w tym samym miejscu zasłaniają się nawzajem (tak zablokowane było wejście do Archiwum Obiektu 04).
+
+### Kopalnia S-47
+
+Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −350 m. Wszystko jest w jednym wnętrzu (`kopalnia_s47`), a gracz widzi najwyżej kilkaset metrów, więc groty i wnęki powstają dopiero w pobliżu.
+
+- **Dane:** `mineData.ts` (komory, groty `MINE_HALLS`, chodniki, tory, postacie, tropy). Komorę przenosi się razem z jej postaciami, tropami i punktami akcji.
+- **Wysokości i kolizje:** `mineLevels.ts` to jedyne źródło. Każdy węzeł torów ma poziom w `LEVELS`; chodnik ma profil wysokości, zakrętów i szerokości próbkowany co 10 m (`CELL`). Grunt: `mineGround(x, z, y)` (kładka liczy się tylko temu, kto na niej stoi), krok: `mineCanStep`, ściany chodnika: `mineSlide`, tor: `railPoint`. Bryła, wagonik, gracz i kamera czytają to samo.
+- **Kładka** musi zachodzić na przyczółek o jedno oczko siatki dna, inaczej w szwie zostaje szczelina nie do przejścia.
+- **Bryły:** `mineCaverns.ts` (skorupa groty, dno, filary, światło reflektorów policzone w wierzchołkach), `mineWorks.ts` (wyposażenie grot), `mineBays.ts` (wnęki z ludźmi, 13 scen), `MineBuilder.ts` (chodniki, komory, kolejność budowania).
+- **Górnicy:** `mineCrew.ts` + tryby 10–15 w `CrowdKit.ts` (kilof, wiertarka, pchanie wózka, łopata, wskazywanie, klęczenie). Tłum pod ziemią korzysta z `InstanceCulling`, dlatego `renderFrame` woła go też w kopalni.
+- **Materiały `metric`:** kamera ustawiona idealnie wzdłuż płaszczyzny daje zerowe pochodne; normalna z wypukłości wraca wtedy do gładkiej (inaczej czarne plamy).
 
 ### Fabuła
 - **Sceny filmowe:** teksty w `CutscenePlayer.ts`, trasa kamery i pora w `Engine.ts` (`CINEMATIC_PATHS`, `startCinematicCutscene`), wyzwalacze w `main.ts` (subskrypcja zeznań, `openStory`). Sceny po zeznaniach czekają w kolejce `storyCutscenes` na zamknięcie Kodeksu; każda czeka na czarnym ekranie, aż okolica się zbuduje. Widoczność z wysokości liczy `applyAltitudeView` z miejsca kamery.
@@ -64,6 +75,7 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 
 ## Czego nie sprawdzono
 
+- po przebudowie kopalni: FPS na zwykłym komputerze, dojście pieszo z komory do komory na całej długości (automat sprawdził dojście na dno każdej groty i jazdę wagonikiem na odcinkach),
 - po ostatniej optymalizacji: walka, dłuższa jazda autem,
 - po dodaniu wyżyn i wzgórz: dłuższa jazda autem (krótkie podjazdy działają), lot i lądowanie awionetką, wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
 - w miasteczku nad morzem: FPS na zwykłym komputerze, jazda wszystkimi ulicami po kolei (jezdnie sprawdził test kolizji: zawadzają tylko auta przy krawężnikach),

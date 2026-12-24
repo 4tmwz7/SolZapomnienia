@@ -20,9 +20,11 @@ export interface InteriorCollider {
 
 export interface InteriorSceneHandle {
   group: THREE.Group;
-  update: (elapsed: number, playerX?: number, playerZ?: number) => void;
+  update: (elapsed: number, playerX?: number, playerZ?: number, playerY?: number) => void;
   colliders: InteriorCollider[];
   bounds?: InteriorBounds;
+  /** Gęstość mgły w miejscu gracza (domyślnie stała). */
+  fogDensity?: () => number;
   /** Mnożnik latarni gracza w jasno oświetlonych pokojach (domyślnie 1). */
   lantern?: number;
 }

@@ -145,6 +145,7 @@ import { PlaneSystem } from './PlaneSystem';
 import { ATMOSPHERE, FOG_COLOR, FOG_DENSITY, PALETTE, SUN_DIRECTION } from './Shaders';
 import { buildInteriorScene, type InteriorSceneHandle } from './InteriorBuilder';
 import { MinecartSystem } from './MinecartSystem';
+import { mineCameraClamp, mineCanStep, mineCeiling, mineGround, mineSafeSpot, mineSlide } from './mineLevels';
 import { addSceneShapes, CollisionWorld, DECK, GROUND, pushFromBox, pushFromCircle, ShapeGenerator, WATER_MASKS } from './Collision';
 import type { LiveBox } from './Collision';
 import { newSteer, steerTo, type Steer } from './LocalSteer';
@@ -293,11 +294,15 @@ const OUTSIDE_ZOOM_MIN = 3.2;
 const OUTSIDE_ZOOM_MAX = 16.5;
 const INSIDE_ZOOM_MIN = 2.0;
 const INSIDE_ZOOM_MAX = 7.0;
+/** Mgła we wnętrzach; wielkie groty kopalni rozrzedzają ją same. */
+const INDOOR_FOG = 0.011;
 const OUTSIDE_PITCH = 0.24;
 const INSIDE_PITCH = 0.28;
-/** Kamera z 1. osoby pod ziemią: wysokość oczu, zakres pochylenia (±60°), amplituda kroku. */
+/** Kamera z 1. osoby pod ziemią: wysokość oczu, zakres pochylenia (±86°), amplituda kroku. */
 const FPP_EYE_HEIGHT = 1.65;
-const FPP_PITCH_LIMIT = 1.05;
+const FPP_PITCH_LIMIT = 1.5;
+/** Kamera zza pleców: ujemne pochylenie = patrzenie w górę (stropy grot, szczyty, niebo). */
+const TPP_PITCH_MIN = -1.2;
 const FPP_BOB_HEIGHT = 0.045;
 const FPP_LANTERN_AHEAD = 0.7;
 
@@ -3182,7 +3187,7 @@ export class GameEngine {
     // --- scena, kamera, mgła
     this.scene = new THREE.Scene();
     this.outdoorFog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
-    this.indoorFog = new THREE.FogExp2(0x17110c, 0.011);
+    this.indoorFog = new THREE.FogExp2(0x17110c, INDOOR_FOG);
     this.outdoorBackground = new THREE.Color(PALETTE.skyZenith);
     this.indoorBackground = new THREE.Color(0x090706);
     this.scene.fog = this.outdoorFog;
@@ -5260,7 +5265,7 @@ export class GameEngine {
       this.playerX = rt.grid.out.x;
       this.playerZ = rt.grid.out.z;
     }
-    this.playerY = 0;
+    this.playerY = this.insideGround(this.playerX, this.playerZ);
     this.velX = 0;
     this.velZ = 0;
     this.stepDistance = 0;
@@ -5270,7 +5275,7 @@ export class GameEngine {
     this.fppBobAmp = 0;
     this.exterior.playerGroup.visible = !this.firstPersonActive;
     this.syncInteriorAvatarForFpp(rt, this.firstPersonActive);
-    rt.avatar.position.set(this.playerX, 0, this.playerZ);
+    rt.avatar.position.set(this.playerX, this.playerY, this.playerZ);
     rt.avatar.rotation.y = this.playerHeading;
 
     // kamera kameralna, tuż za plecami
@@ -5353,24 +5358,37 @@ export class GameEngine {
     this.snapCamera();
   }
 
-  /** Przenosi gracza do wybranej komory wewnątrz aktualnego wnętrza (np. teleport między 16 komorami Kopalni S-47). */
+  /** Przenosi gracza do wybranej komory wewnątrz aktualnego wnętrza (np. teleport między komorami i grotami Kopalni S-47). */
   teleportInterior(x: number, z: number): void {
     if (this.disposed || !this.currentInterior) return;
     if (this.currentInterior === 'kopalnia_s47' && this.minecarts?.isBoarded) {
       this.minecarts.disembark();
       this.minecartSwitchDir = 0;
     }
-    this.playerX = x;
-    this.playerZ = z;
-    this.playerY = 0;
+    const mine = this.currentInterior === 'kopalnia_s47';
+    const at = mine ? mineSafeSpot(x, z) : { x, z };
+    this.playerX = at.x;
+    this.playerZ = at.z;
+    this.playerY = this.insideGround(at.x, at.z);
     this.velX = 0;
     this.velZ = 0;
     const rt = this.interiors.get(this.currentInterior);
     if (rt) {
-      rt.avatar.position.set(x, 0, z);
       this.updateInteriorVisuals(rt, this.elapsed, 0);
+      // sprzęt groty wczytuje się dopiero teraz: gdyby stał w tym miejscu, robimy krok obok
+      if (mine && rt.grid.overlaps(at.x, at.z, PLAYER_RADIUS_INSIDE, GROUND) && rt.grid.findFree(at.x, at.z, PLAYER_RADIUS_INSIDE, GROUND, (px, pz) => Math.abs(mineGround(px, pz) - this.playerY) < 1)) {
+        this.playerX = rt.grid.out.x;
+        this.playerZ = rt.grid.out.z;
+        this.playerY = this.insideGround(this.playerX, this.playerZ);
+      }
+      rt.avatar.position.set(this.playerX, this.playerY, this.playerZ);
     }
     this.snapCamera();
+  }
+
+  /** Podłoga wnętrza: płaska wszędzie poza kopalnią. `y` = obecna wysokość stóp (most liczy się temu, kto na nim stoi). */
+  private insideGround(x: number, z: number, y = Infinity): number {
+    return this.currentInterior === 'kopalnia_s47' ? mineGround(x, z, y) : 0;
   }
 
   /** Teleportuje gracza w świecie zewnętrznym (kończy wnętrze, jeśli było otwarte). */
@@ -7330,7 +7348,7 @@ export class GameEngine {
     const def = this.currentDef;
     if (!rt || !def) return;
 
-    // Jazda podziemnym wagonikiem po 26-km sieci torów w Kopalni Soli S-47
+    // Jazda podziemnym wagonikiem po ponad 60-km sieci torów w Kopalni Soli S-47
     if (id === 'kopalnia_s47' && this.minecarts?.isBoarded) {
       const throttle =
         (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
@@ -7341,7 +7359,7 @@ export class GameEngine {
       if (res) {
         this.playerX = res.x;
         this.playerZ = res.z;
-        this.playerY = 0.35;
+        this.playerY = res.y;
         this.playerHeading = res.yaw;
         if (!this.dragging && Math.abs(res.speed) > 0.6) {
           const targetYaw = wrapAngle(res.yaw + Math.PI);
@@ -7349,7 +7367,7 @@ export class GameEngine {
         }
         this.fppBobAmp = damp(this.fppBobAmp, Math.min(1, Math.abs(res.speed) / 28) * 0.45, 8, dt);
         this.fppBobPhase = (this.fppBobPhase + Math.abs(res.speed) * dt * 0.85) % (Math.PI * 2);
-        rt.avatar.position.set(this.playerX, 0.35, this.playerZ);
+        rt.avatar.position.set(this.playerX, res.y + 0.35, this.playerZ);
         rt.avatar.rotation.y = this.playerHeading;
       }
       this.updateRegion(def.region);
@@ -7382,12 +7400,23 @@ export class GameEngine {
         const nx = clamp(rt.grid.out.x, bnd.minX, bnd.maxX);
         const nz = clamp(rt.grid.out.z, bnd.minZ, bnd.maxZ);
         if (rt.grid.overlaps(nx, nz, PLAYER_RADIUS_INSIDE, GROUND, false, 0.08) && !rt.grid.overlaps(this.playerX, this.playerZ, PLAYER_RADIUS_INSIDE, GROUND, false, 0.08)) break;
-        this.playerX = nx;
-        this.playerZ = nz;
+        if (id !== 'kopalnia_s47') {
+          this.playerX = nx;
+          this.playerZ = nz;
+          continue;
+        }
+        // ściany chodników, krawędzie i strome zbocza grot: gdy krok wprost się nie uda, ślizg w jednej osi
+        for (const [tx, tz] of [[nx, nz], [nx, this.playerZ], [this.playerX, nz]] as const) {
+          const p = mineSlide(tx, tz, PLAYER_RADIUS_INSIDE);
+          if (!mineCanStep(this.playerX, this.playerZ, this.playerY, p.x, p.z, PLAYER_RADIUS_INSIDE)) continue;
+          this.playerX = p.x;
+          this.playerZ = p.z;
+          this.playerY = mineGround(p.x, p.z, this.playerY);
+          break;
+        }
       }
     }
 
-    this.playerY = 0;
     const speed = Math.hypot(this.velX, this.velZ);
     const moved = Math.hypot(this.playerX - prevX, this.playerZ - prevZ);
     if (this.firstPersonActive) {
@@ -7400,7 +7429,7 @@ export class GameEngine {
       const desired = Math.atan2(this.velX, this.velZ);
       this.playerHeading = wrapAngle(this.playerHeading + angleDelta(this.playerHeading, desired) * (1 - Math.exp(-dt * 14)));
     }
-    rt.avatar.position.set(this.playerX, 0, this.playerZ);
+    rt.avatar.position.set(this.playerX, this.playerY, this.playerZ);
     rt.avatar.rotation.y = this.playerHeading;
     const gait = rt.avatarStep;
     gait.speed = damp(gait.speed, dt > 0.0001 ? Math.min(moved / dt, 12) : 0, 8, dt);
@@ -7427,7 +7456,9 @@ export class GameEngine {
   /** Animuje markerów, pierścień sonaru, latarnię i scenę wnętrza. */
   private updateInteriorVisuals(rt: InteriorRuntime, t: number, dt: number): void {
     void dt;
-    rt.handle.update(t, this.playerX, this.playerZ);
+    rt.handle.update(t, this.playerX, this.playerZ, this.playerY);
+    this.indoorFog.density = rt.handle.fogDensity?.() ?? INDOOR_FOG;
+    rt.sonarRing.position.set(rt.sonarRing.position.x, this.playerY + 0.07, rt.sonarRing.position.z);
 
     for (const m of rt.markers) {
       let visible = true;
@@ -7588,7 +7619,7 @@ export class GameEngine {
 
   private snapCamera(): void {
     const inside = this.currentInterior !== null;
-    const ty = (inside ? 0 : this.playerY) + (inside ? INSIDE_TARGET_HEIGHT : 1.75);
+    const ty = this.playerY + (inside ? INSIDE_TARGET_HEIGHT : 1.75);
     this.camTarget.set(this.playerX, ty, this.playerZ);
     this.camDist = this.camDistTarget;
     this.updateCamera(0, true);
@@ -7599,7 +7630,7 @@ export class GameEngine {
     // W FPP camPitch > 0 oznacza patrzenie w górę, w TPP — kamerę wyżej (patrzącą w dół).
     this.camPitch = this.firstPersonActive
       ? clamp(this.camPitch - delta, -FPP_PITCH_LIMIT, FPP_PITCH_LIMIT)
-      : clamp(this.camPitch + delta, 0.06, 1.15);
+      : clamp(this.camPitch + delta, TPP_PITCH_MIN, 1.15);
   }
 
   /** Strzałki obracają kamerę (TPP, FPP i wokół pojazdów); góra/dół respektuje invertY. */
@@ -7615,7 +7646,7 @@ export class GameEngine {
 
   private updateFirstPersonCamera(): void {
     const bobScale = this.reduceCameraShake ? 0 : this.fppBobAmp;
-    const eyeY = FPP_EYE_HEIGHT + Math.sin(this.fppBobPhase) * FPP_BOB_HEIGHT * bobScale;
+    const eyeY = this.playerY + FPP_EYE_HEIGHT + Math.sin(this.fppBobPhase) * FPP_BOB_HEIGHT * bobScale;
     const cp = Math.cos(this.camPitch);
     this.camera.position.set(this.playerX, eyeY, this.playerZ);
     this.camera.lookAt(
@@ -7645,17 +7676,17 @@ export class GameEngine {
     if (this.contemplationActive) {
       this.contemplationElapsed += dt;
       const inside = this.currentInterior !== null;
-      const baseY = inside ? 1.55 : this.playerY + 1.85;
+      const baseY = this.playerY + (inside ? 1.55 : 1.85);
       const orbitDist = inside ? 3.2 : 9.5;
       const angle = this.camYaw + this.contemplationElapsed * 0.14;
       const cx = this.playerX + Math.sin(angle) * orbitDist;
       const cz = this.playerZ + Math.cos(angle) * orbitDist;
-      const cy = inside ? Math.min((this.currentDef?.height ?? 4) - 0.6, baseY + 0.45) : Math.max(getTerrainHeight(cx, cz) + 1.4, baseY + 1.8 + Math.sin(this.contemplationElapsed * 0.35) * 0.45);
+      const cy = inside ? Math.min(this.playerY + (this.currentDef?.height ?? 4) - 0.6, baseY + 0.45) : Math.max(getTerrainHeight(cx, cz) + 1.4, baseY + 1.8 + Math.sin(this.contemplationElapsed * 0.35) * 0.45);
       const kC = 1 - Math.exp(-dt * 2.2);
       this.camera.position.x += (cx - this.camera.position.x) * kC;
       this.camera.position.y += (cy - this.camera.position.y) * kC;
       this.camera.position.z += (cz - this.camera.position.z) * kC;
-      this.camera.lookAt(this.playerX, inside ? 1.35 : this.playerY + 1.55, this.playerZ);
+      this.camera.lookAt(this.playerX, this.playerY + (inside ? 1.35 : 1.55), this.playerZ);
       return;
     }
     if (this.firstPersonActive) {
@@ -7666,7 +7697,7 @@ export class GameEngine {
     const inside = this.currentInterior !== null;
     // w skoku kamera leci razem z autem
     const lift = this.taxiBoarded ? Math.max(0, this.taxiY - this.playerY) * 0.75 : 0;
-    const targetY = (inside ? 0 : this.playerY + lift) + (inside ? INSIDE_TARGET_HEIGHT : 1.75);
+    const targetY = this.playerY + (inside ? 0 : lift) + (inside ? INSIDE_TARGET_HEIGHT : 1.75);
     // za autem kamera spóźnia się odrobinę bardziej
     const kT = snap ? 1 : 1 - Math.exp(-dt * (this.taxiBoarded && !this.reduceCameraShake ? 11 : 16));
     this.camTarget.x += (this.playerX - this.camTarget.x) * kT;
@@ -7677,7 +7708,7 @@ export class GameEngine {
     this.camDist += (this.camDistTarget - this.camDist) * kD;
 
     // za kierownicą kamera pochyla się razem ze stokiem, więc pod górę widać drogę, a nie samo niebo
-    const pitch = this.taxiBoarded ? clamp(this.camPitch - this.carCamTilt, 0.05, 1.3) : this.camPitch;
+    const pitch = this.taxiBoarded ? clamp(this.camPitch - (this.camPitch > 0 ? this.carCamTilt : 0), TPP_PITCH_MIN, 1.3) : this.camPitch;
     const cp = Math.cos(pitch);
     const sp = Math.sin(pitch);
     const dirX = Math.sin(this.camYaw);
@@ -7697,7 +7728,9 @@ export class GameEngine {
         minZ: -(def.depth / 2 - 0.4),
         maxZ: def.depth / 2 - 0.4,
       };
-      const ceil = Math.max(0.7, def.height - 0.35);
+      const mine = def.id === 'kopalnia_s47';
+      const floor = this.playerY;
+      const ceil = mine ? mineCeiling(this.playerX, this.playerZ) - 0.5 : Math.max(0.7, def.height - 0.35);
       const tx0 = clamp(this.camTarget.x, bnd.minX, bnd.maxX);
       const tz0 = clamp(this.camTarget.z, bnd.minZ, bnd.maxZ);
       const horizFull = cp * dist;
@@ -7708,10 +7741,16 @@ export class GameEngine {
       const h = Math.max(0, Math.min(horizFull, maxH));
       const total = Math.hypot(horizFull, vertFull);
       const maxV = Math.max(0.25, ceil - this.camTarget.y);
-      const v = Math.min(maxV, Math.max(vertFull, Math.sqrt(Math.max(0, total * total - h * h))));
+      const v = vertFull < 0 ? vertFull : Math.min(maxV, Math.max(vertFull, Math.sqrt(Math.max(0, total * total - h * h))));
       cx = clamp(tx0 + dirX * h, bnd.minX, bnd.maxX);
       cz = clamp(tz0 + dirZ * h, bnd.minZ, bnd.maxZ);
-      cy = clamp(this.camTarget.y + v, 0.35, ceil);
+      cy = clamp(this.camTarget.y + v, floor + 0.35, ceil);
+      if (mine) {
+        const p = mineCameraClamp(cx, cz, this.playerX, this.playerZ);
+        cx = p.x;
+        cz = p.z;
+        cy = clamp(cy, mineGround(cx, cz, cy + 1) + 0.4, Math.max(floor + 0.8, mineCeiling(cx, cz) - 0.5));
+      }
     } else {
       const ground = getTerrainHeight(cx, cz) + 0.7;
       const water = this.waterAt(cx, cz) + 0.35;
@@ -7721,7 +7760,9 @@ export class GameEngine {
     this.camera.position.set(cx, cy, cz);
     // dociśnięta do ściany kamera celuje przed gracza, żeby widać było pokój, a nie samą podłogę
     const squeeze = inside ? Math.max(0, cp * dist - Math.hypot(cx - this.camTarget.x, cz - this.camTarget.z)) * 0.35 : 0;
-    this.camera.lookAt(this.camTarget.x - dirX * squeeze, this.camTarget.y, this.camTarget.z - dirZ * squeeze);
+    // patrzenie w górę: kamera nie zejdzie pod grunt, więc od poziomu obraca się sama, zamiast celować w gracza
+    if (pitch < 0) this.camera.lookAt(cx - dirX * cp, cy - sp, cz - dirZ * cp);
+    else this.camera.lookAt(this.camTarget.x - dirX * squeeze, this.camTarget.y, this.camTarget.z - dirZ * squeeze);
     this.applyCameraShake(dt, snap);
   }
 
@@ -8149,7 +8190,7 @@ export class GameEngine {
           kind: 'minecart_board',
           id: cart.id,
           label: 'Wsiądź do wagonika kopalnianego',
-          sublabel: 'Sieć torów Kopalni S-47 (26 km)',
+          sublabel: 'Sieć torów Kopalni S-47 (61 km)',
           x: cart.x,
           z: cart.z,
           dist: cart.dist,
@@ -8321,8 +8362,16 @@ export class GameEngine {
       const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), basicGlow(0xffe7b0, 0.85, true));
       orb.position.y = 1.05;
       g.add(orb);
-      g.position.set(spot.x, 0, spot.z);
+      g.position.set(spot.x, id === 'kopalnia_s47' ? mineGround(spot.x, spot.z) : 0, spot.z);
       root.add(g);
+    }
+
+    if (id === 'kopalnia_s47') {
+      for (const m of markers) {
+        const g = mineGround(m.x, m.z);
+        m.baseY += g;
+        m.obj.position.y += g;
+      }
     }
 
     const avatarPack = buildInteriorAvatar();
@@ -9732,7 +9781,7 @@ export class GameEngine {
    * `behind` = za kamerą; współrzędne są wtedy odbite, żeby dało się wskazać kierunek przy krawędzi.
    */
   projectToScreen(x: number, z: number, lift = 2.6): { x: number; y: number; behind: boolean } {
-    const y = this.currentInterior ? lift : Math.max(getTerrainHeight(x, z), this.currentWaterHeight) + lift;
+    const y = this.currentInterior ? this.insideGround(x, z) + lift : Math.max(getTerrainHeight(x, z), this.currentWaterHeight) + lift;
     const v = new THREE.Vector3(x, y, z).applyMatrix4(this.camera.matrixWorldInverse);
     const behind = v.z >= 0;
     v.applyMatrix4(this.camera.projectionMatrix);
@@ -10816,7 +10865,8 @@ export class GameEngine {
 
   private renderFrame(): void {
     this.renderer.info.reset();
-    if (this.exterior.group.visible) updateInstanceCulling(this.camera, this.sunLight);
+    // pod ziemią też: tłum górników korzysta z tego samego odcinania
+    if (this.exterior.group.visible || this.currentInterior === 'kopalnia_s47') updateInstanceCulling(this.camera, this.sunLight);
     updateSceneMatrices(this.scene);
     this.updateNearPlane();
     if (this.pipeline) this.pipeline.render(this.scene, this.camera, this.elapsed);

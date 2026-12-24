@@ -23,6 +23,12 @@ export const CROWD_PLAY = 6;
 export const CROWD_WAVE = 7;
 export const CROWD_SIT_GROUND = 8;
 export const CROWD_PADDLE = 9;
+export const CROWD_PICK = 10;
+export const CROWD_DRILL = 11;
+export const CROWD_PUSH = 12;
+export const CROWD_SHOVEL = 13;
+export const CROWD_POINT = 14;
+export const CROWD_KNEEL = 15;
 
 export interface CrowdLook {
   female: boolean;
@@ -80,6 +86,26 @@ export function cityLook(rnd: () => number): CrowdLook {
   };
 }
 
+const DRILL_CLOTH = [0x5b6470, 0x6d5b41, 0x4f5a4a, 0x71685a, 0x44505f];
+const HELMETS = [0xd9a32c, 0xc9c2ae, 0xb8582a, 0xd9a32c, 0x6f7f86];
+
+/** Górnik: zakurzony drelich, długie spodnie, kask z lampką. */
+export function minerLook(rnd: () => number): CrowdLook {
+  const cloth = pick(DRILL_CLOTH, rnd());
+  return {
+    female: false,
+    skin: pick([0xb08a6c, 0xa27c60, 0xbd977c, 0x94705a], rnd()),
+    top: rnd() < 0.24 ? 0xb9b2a0 : cloth,
+    bottom: rnd() < 0.6 ? cloth : pick(DARK, rnd()),
+    hair: pick(HAIRS, rnd()),
+    hat: pick(HELMETS, rnd()),
+    sleeves: rnd() < 0.32 ? 1 : 2,
+    legs: 2,
+    hasHat: true,
+    barefoot: false,
+  };
+}
+
 /** Kostium kąpielowy: jednoczęściowy albo kąpielówki. */
 export function swimLook(rnd: () => number): CrowdLook {
   const female = rnd() < 0.5;
@@ -120,7 +146,8 @@ export function summerLook(rnd: () => number): CrowdLook {
 // ── geometria ────────────────────────────────────────────────────────────────
 // części: 0 tułów/głowa, 1 udo L, 2 goleń L, 3 udo P, 4 goleń P, 5 ramię L, 6 przedramię L, 7 ramię P, 8 przedramię P
 // strefy: 0 skóra, 1 góra, 2 dół, 3 włosy, 4 but, 5 oczy/usta, 6 kapelusz, 7 rękaw, 8 mankiet, 9 nogawka, 10 goleń, 11 spódnica,
-// 12 usta, 13 białko oka, 14 ciemniejsze szczegóły góry, 15 poła kurtki, 16 wstążka kapelusza
+// 12 usta, 13 białko oka, 14 ciemniejsze szczegóły góry, 15 poła kurtki, 16 wstążka kapelusza;
+// tylko górnicy: 17 lampka na kasku, 20/21 drewno i stal kilofa, 22/23 łopaty, 24/25 wiertarka, 26 świder
 
 function tag(g: THREE.BufferGeometry, part: number, zone: number): THREE.BufferGeometry {
   const n = g.index ? g.toNonIndexed() : g;
@@ -236,7 +263,31 @@ function crowdHead(female: boolean, add: (g: THREE.BufferGeometry, part: number,
   add(lathe([[0.0955, 1.722], [0.0945, 1.742]], 14, 1.19).translate(0, 0, -0.006), 0, 16);
 }
 
-function figure(female: boolean): THREE.BufferGeometry {
+/** Kask z daszkiem i lampką zamiast kapelusza. */
+function helmet(add: (g: THREE.BufferGeometry, part: number, zone: number) => void, seg: number): void {
+  add(lathe([[0.001, 1.806], [0.045, 1.8], [0.082, 1.775], [0.1, 1.735], [0.106, 1.7], [0.132, 1.692], [0.13, 1.686], [0.1, 1.69]], seg, 1.16).translate(0, 0, -0.004), 0, 6);
+  add(new THREE.BoxGeometry(0.022, 0.018, 0.2).translate(0, 1.798, -0.01), 0, 6);
+  add(new THREE.CylinderGeometry(0.03, 0.026, 0.045, 10).rotateX(Math.PI / 2).translate(0, 1.745, 0.128), 0, 16);
+  add(new THREE.CircleGeometry(0.027, 10).translate(0, 1.745, 0.152), 0, 17);
+}
+
+/** Narzędzia w prawej dłoni (część 8). Pokazuje się tylko to, które pasuje do ruchu. */
+function tools(add: (g: THREE.BufferGeometry, part: number, zone: number) => void, x: number): void {
+  const Y = 0.8;
+  // kilof: stylisko w przedłużeniu ręki, grot poprzecznie do niego
+  add(new THREE.CylinderGeometry(0.017, 0.021, 0.95, 7).translate(0, -0.3, 0).rotateX(-0.22).translate(x, Y, 0), 8, 20);
+  const head = new THREE.TorusGeometry(0.42, 0.024, 6, 12, 1.5).rotateZ(Math.PI / 2 - 0.75).rotateY(Math.PI / 2).scale(1, 1, 1);
+  add(head.translate(0, -1.13, 0).rotateX(-0.22).translate(x, Y, 0), 8, 21);
+  // łopata: trzonek, uchwyt i szufla
+  add(new THREE.CylinderGeometry(0.016, 0.018, 1.2, 7).translate(0, -0.25, 0).rotateX(0.35).translate(x, Y, 0), 8, 22);
+  add(new THREE.CylinderGeometry(0.115, 0.13, 0.3, 9, 1, true, -1.1, 2.2).translate(0, -0.98, -0.1).rotateX(0.35).translate(x, Y, 0), 8, 23);
+  // wiertarka: korpus, uchwyty, długi świder
+  add(new THREE.CylinderGeometry(0.075, 0.06, 0.5, 10).translate(-0.12, -0.18, 0.02).translate(x, Y, 0), 8, 24);
+  add(new THREE.CylinderGeometry(0.018, 0.018, 0.4, 6).rotateZ(Math.PI / 2).translate(-0.14, 0, 0.02).translate(x, Y, 0), 8, 25);
+  add(new THREE.CylinderGeometry(0.016, 0.012, 1.1, 7).translate(-0.12, -0.95, 0.02).translate(x, Y, 0), 8, 26);
+}
+
+function figure(female: boolean, miner = false): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const add = (g: THREE.BufferGeometry, part: number, zone: number): void => {
     parts.push(tag(g, part, zone));
@@ -267,7 +318,8 @@ function figure(female: boolean): THREE.BufferGeometry {
   add(lathe([[0.074, 1.462], [0.075, 1.483], [0.065, 1.495], [0.057, 1.482]], 10, 0.94), 0, 14);
   // szyja i głowa
   add(lathe([[0.062, 1.462], [0.05, 1.5], [0.046, 1.53], [0.05, 1.572]], 10, 1).translate(0, 0, -0.008), 0, 0);
-  crowdHead(female, add);
+  crowdHead(female, miner ? (g, part, zone) => { if (zone === 6 || zone === 16) g.dispose(); else add(g, part, zone); } : add);
+  if (miner) { helmet(add, 14); tools(add, sh + 0.025); }
   // nogi (pivot biodro y=0.9, kolano y=0.49)
   for (const [s, thigh, shin] of [[-1, 1, 2], [1, 3, 4]] as const) {
     const x = s * 0.082;
@@ -296,7 +348,7 @@ function figure(female: boolean): THREE.BufferGeometry {
 }
 
 /** Ta sama postać z daleka: ok. 330 trójkątów, te same stawy i strefy koloru. */
-function farFigure(female: boolean): THREE.BufferGeometry {
+function farFigure(female: boolean, miner = false): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const add = (g: THREE.BufferGeometry, part: number, zone: number): void => {
     parts.push(tag(g, part, zone));
@@ -309,7 +361,8 @@ function farFigure(female: boolean): THREE.BufferGeometry {
   add(new THREE.SphereGeometry(1, 8, 6).scale(0.074, 0.115, 0.089).translate(0, 1.65, 0.002), 0, 0);
   add(new THREE.SphereGeometry(1, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.086, female ? 0.14 : 0.118, 0.104).rotateX(-0.5).translate(0, 1.66, -0.01), 0, 3);
   if (female) add(new THREE.CylinderGeometry(0.086, 0.094, 0.13, 8, 1, true, Math.PI * 0.42, Math.PI * 1.16).translate(0, 1.6, -0.004), 0, 3);
-  add(lathe([[0.001, 1.8], [0.086, 1.795], [0.093, 1.722], [0.16, 1.72]], 9, 1.15), 0, 6);
+  if (miner) { helmet(add, 8); tools(add, sh + 0.025); }
+  else add(lathe([[0.001, 1.8], [0.086, 1.795], [0.093, 1.722], [0.16, 1.72]], 9, 1.15), 0, 6);
   for (const [s, thigh, shin] of [[-1, 1, 2], [1, 3, 4]] as const) {
     const x = s * 0.082;
     add(lathe([[0.056, 0.47], [0.08, 0.82], [0.06, 0.93]], 6, 1).translate(x, 0, 0), thigh, 9);
@@ -387,6 +440,13 @@ void crowdPose(inout vec3 p, inout vec3 n) {
   if ((zone == 6.0 || zone == 16.0) && iStyle.z < 0.5) p = vec3(0.0, 1.6, 0.0);
   if (zone == 11.0 && abs(iStyle.y - 3.0) > 0.5) p = vec3(0.0, 0.95, 0.0);
 
+  // narzędzie innego ruchu chowa się w dłoni
+  if (zone >= 20.0) {
+    float want = zone < 22.0 ? 10.0 : zone < 24.0 ? 13.0 : 11.0;
+    if (abs(mode - want) > 0.5) p = vec3(0.22, 0.8, 0.0);
+    else if (zone == 26.0) p.xz += vec2(sin(t * 47.0), cos(t * 53.0)) * 0.006;
+  }
+
   if (zone == 14.0 && iStyle.x < 0.5) p = vec3(0.0, 1.3, 0.0);
   if (zone == 15.0 && iStyle.x < 1.5) p = vec3(0.0, 1.0, 0.0);
 
@@ -440,6 +500,52 @@ void crowdPose(inout vec3 p, inout vec3 n) {
     arm = -2.45 - sin(w * 1.0 + side) * 0.35;
     elbow = -0.45;
     spread = 0.22;
+  } else if (mode == 10.0) {
+    // kilof: powolny zamach nad głowę, szybkie uderzenie, chwila w bezruchu
+    float s = fract(w / 6.28318);
+    float up = smoothstep(0.02, 0.5, s) * (1.0 - smoothstep(0.58, 0.68, s));
+    float hit = smoothstep(0.62, 0.68, s) * (1.0 - smoothstep(0.7, 0.95, s));
+    arm = mix(-1.16, -2.45, up);
+    elbow = mix(-0.34, -1.0, up);
+    spread = mix(-0.27, 0.24, up); // nad głową ten sam kąt rozchylałby dłonie
+    lean = mix(0.36, -0.1, up) + hit * 0.05;
+    hip = side * 0.26 - lean * 0.2; knee = 0.18 + (side < 0.0 ? 0.12 : 0.0) * (1.0 - up);
+    bob = -0.05 - 0.035 * (1.0 - up);
+  } else if (mode == 11.0) {
+    // wiertarka oparta na ramionach, całe ciało drży
+    float shake = sin(t * 61.0 + ph) * 0.012;
+    arm = -1.0 + sin(t * 0.8 + ph) * 0.07 + shake;
+    elbow = -0.52;
+    spread = side > 0.0 ? -0.1 : -0.42;
+    lean = 0.2 + shake * 0.5;
+    hip = side * 0.32 - 0.08; knee = side < 0.0 ? 0.42 : 0.1;
+    bob = -0.07 + shake * 0.3;
+  } else if (mode == 12.0) {
+    // pchanie wózka: marsz w pochyleniu, ręce wyprostowane przed siebie
+    float s = sin(w) * side;
+    hip = -s * 0.55 - 0.12;
+    knee = max(0.0, sin(w + (side > 0.0 ? 0.0 : 3.14159) + 1.6)) * 0.8 + 0.12;
+    arm = -1.62; elbow = -0.16; spread = -0.02;
+    lean = 0.42;
+    bob = abs(cos(w)) * 0.03 - 0.06;
+  } else if (mode == 13.0) {
+    // łopata: nabranie nisko, wyrzut w bok i w górę
+    float s = fract(w / 6.28318);
+    float lift = smoothstep(0.3, 0.55, s) * (1.0 - smoothstep(0.66, 0.95, s));
+    arm = mix(-0.5, -1.2, lift) - smoothstep(0.1, 0.28, s) * (1.0 - smoothstep(0.3, 0.5, s)) * 0.25;
+    elbow = mix(-0.25, -0.8, lift);
+    spread = side > 0.0 ? mix(-0.2, 0.12, lift) : mix(-0.3, -0.5, lift);
+    lean = mix(0.62, 0.12, lift);
+    hip = side * 0.24 - lean * 0.35; knee = mix(0.55, 0.2, lift);
+    bob = mix(-0.11, -0.03, lift);
+  } else if (mode == 14.0) {
+    arm = side > 0.0 ? -1.45 + sin(t * 0.9 + ph) * 0.12 : 0.1;
+    elbow = side > 0.0 ? -0.12 : -1.1;
+    spread = side > 0.0 ? 0.12 : 0.25;
+  } else if (mode == 15.0) {
+    hip = -0.12; knee = 1.75;
+    arm = -0.75; elbow = -1.35; spread = -0.3;
+    lean = 0.12 + sin(t * 0.5 + ph) * 0.03;
   } else {
     // postój i machanie: oddech, przenoszenie ciężaru
     arm = sin(t * 1.1 + ph) * 0.035;
@@ -475,6 +581,7 @@ void crowdPose(inout vec3 p, inout vec3 n) {
   // całe ciało: siad obniża biodra, leżenie i pływanie kładzie postać
   if (mode == 3.0) p.y -= 0.42;
   if (mode == 8.0 || mode == 9.0) p.y -= 0.79;
+  if (mode == 15.0) p.y -= 0.44;
   if (mode == 4.0) {
     p = crowdRotX(p, -1.5708, 0.0, 0.0); n = crowdRotX(n, -1.5708, 0.0, 0.0);
     p.y += 0.12; p.z += 0.9;
@@ -505,13 +612,16 @@ void crowdPose(inout vec3 p, inout vec3 n) {
   else if (zone == 14.0) c = iTop * 0.62;
   else if (zone == 15.0) c = iTop * 0.94;
   else if (zone == 16.0) c = iHat * 0.35;
+  else if (zone == 17.0) c = vec3(26.0, 21.0, 13.0);
+  else if (zone == 20.0 || zone == 22.0) c = vec3(0.23, 0.14, 0.07);
+  else if (zone == 24.0) c = vec3(0.4, 0.23, 0.04);
+  else if (zone >= 20.0) c = vec3(0.2, 0.21, 0.22);
   vCrowd = c;
 }
 `;
 
-function assets(): NonNullable<typeof cache> {
-  if (cache) return cache;
-  const material = applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0, side: THREE.DoubleSide }), { rim: 0.12 });
+/** Dokłada do materiału pozy i kolory tłumu. */
+function posed(material: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
   const base = material.onBeforeCompile.bind(material);
   const baseKey = material.customProgramCacheKey.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
@@ -523,12 +633,22 @@ function assets(): NonNullable<typeof cache> {
     shader.fragmentShader = 'varying vec3 vCrowd;\n' + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vCrowd;');
   };
   material.customProgramCacheKey = () => `${baseKey()}|crowd`;
+  return material;
+}
+
+function assets(): NonNullable<typeof cache> {
+  if (cache) return cache;
+  const material = posed(applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0, side: THREE.DoubleSide }), { rim: 0.12 }));
 
   const blob = new THREE.CircleGeometry(0.34, 12).rotateX(-Math.PI / 2).translate(0, 0.03, 0);
   const blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+  minerCache = null;
   cache = { male: figure(false), female: figure(true), farMale: farFigure(false), farFemale: farFigure(true), blob, material, blobMat };
   return cache;
 }
+
+let indoorMaterial: THREE.MeshStandardMaterial | null = null;
+let minerCache: { near: THREE.BufferGeometry; far: THREE.BufferGeometry } | null = null;
 
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const M = new THREE.Matrix4();
@@ -538,9 +658,23 @@ const S = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 const C = new THREE.Color();
 
+export interface CrowdOptions {
+  /** Mężczyźni w kaskach, z narzędziami. */
+  miners?: boolean;
+  /** Pod ziemią: materiał bez perspektywy powietrznej, `indoor` może dołożyć własne światło. */
+  indoor?: (m: THREE.MeshStandardMaterial) => THREE.MeshStandardMaterial;
+}
+
 /** Tłum o stałej pojemności. Wygląd ustawia się raz (`dress`), położenie dowolnie często. */
-export function createCrowd(capacity: number): Crowd {
-  const a = assets();
+export function createCrowd(capacity: number, options: CrowdOptions = {}): Crowd {
+  const shared = assets();
+  if (options.miners) minerCache ??= { near: figure(false, true), far: farFigure(false, true) };
+  const a = {
+    ...shared,
+    male: options.miners ? minerCache!.near : shared.male,
+    farMale: options.miners ? minerCache!.far : shared.farMale,
+    material: options.indoor ? (indoorMaterial ??= options.indoor(posed(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0, side: THREE.DoubleSide })))) : shared.material,
+  };
   const group = new THREE.Group();
   group.name = 'crowd';
   const make = (src: THREE.BufferGeometry) => {

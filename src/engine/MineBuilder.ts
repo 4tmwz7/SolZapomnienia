@@ -1,16 +1,19 @@
 /**
- * MineBuilder.ts — Kopalnia Soli S-47: 16 komór i ponad 26 km chodników na planie 5,6 × 5,6 km.
+ * MineBuilder.ts — Kopalnia Soli S-47: 16 komór, 13 wielkich grot i ponad 60 km chodników, od 0 do −350 m.
  *
  * Jak to działa:
  *   • Plan. Komory i chodniki to prostokąty. Ściany są brzegiem ich SUMY: z każdej krawędzi
  *     prostokąta wycinamy odcinki, za którymi leży inny prostokąt. Skrzyżowania i wejścia do komór
  *     otwierają się więc same, a ściana i jej kolider pochodzą z tego samego odcinka.
+ *   • Trzeci wymiar i zakręty. `mineLevels.ts` mówi, jak wysoko i jak daleko od prostej osi biegnie chodnik;
+ *     moduły są przesuwane i ścinane (`bend`) w oczkach po 10 m, więc sąsiednie zawsze się stykają.
+ *   • Groty (`mineCaverns.ts`) i wnęki przy chodnikach (`mineBays.ts`) budują się, gdy gracz się zbliża.
  *   • Geometria. Wszystko, co się powtarza, trafia do `InstancedMesh`ów pociętych na sektory
  *     240 × 240 m; `update` chowa sektory i komory, których i tak nie widać we mgle.
  *   • Światło. Stała pula 8 `PointLight`ów wędruje po ~700 punktach świetlnych. Najdalsze z ósemki
  *     są wygaszone do zera, więc przełożenia światła nie widać.
  *   • Kolizje. Grupa ma `userData.live`, żeby `addSceneShapes` nie mieliło setek tysięcy brył;
- *     komplet AABB jest w `colliders`.
+ *     w `colliders` są AABB komór i sprzętu. Ściany chodników i grot liczy wprost `mineLevels.ts`.
  */
 
 import * as THREE from 'three';
@@ -20,16 +23,24 @@ import {
   MINE_1962_NAMES,
   MINE_BOUNDS,
   MINE_CHAMBERS,
+  MINE_HALLS,
   MINE_RAIL_EDGES,
   MINE_RAIL_NODES,
   MINE_TUNNELS,
   type MineChamber,
   type RailNode,
 } from '../data/mineData';
+import { BayStreamer } from './mineBays';
+import { buildCavern, type BuiltCavern, type MineBlock, type MinePoint } from './mineCaverns';
+import { Workforce, type Worker } from './mineCrew';
+import { along, cavernFloor, CELL, Lining, mineCaverns, mineTrack, mineTunnels, railPoint, slopeAt, stationLevel, tunnelOf, type MineCavern, type Tunnel } from './mineLevels';
+import { canvas, crystalGeometry, flood, FLOODS, glow, Kit, makeMaterials, makeRng, mat4, merge, Signs, smooth, subtract, type Mats, type Rng, type SignStyle, type Span } from './mineKit';
 
 /** Uchwyt kopalni: `update` przyjmuje pozycję gracza (bez niej widać wszystko, a światła stoją przy wejściu). */
 export interface GiantMineHandle extends InteriorSceneHandle {
-  update: (t: number, playerX?: number, playerZ?: number) => void;
+  update: (t: number, playerX?: number, playerZ?: number, playerY?: number) => void;
+  /** Gęstość mgły w miejscu gracza: w wielkich grotach powietrze jest przejrzyste. */
+  fogDensity: () => number;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -50,354 +61,19 @@ const GAUGE = 0.45;
 const TURN_R = 1.9;
 const SODIUM = 0xffbe76;
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Pomocnicze
-// ─────────────────────────────────────────────────────────────────────────────
-
-type Rng = () => number;
-
-function makeRng(seed: number): Rng {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function smooth(a: number, b: number, v: number): number {
-  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
-
-function mat4(x: number, y: number, z: number, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0): THREE.Matrix4 {
-  return new THREE.Matrix4().compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')),
-    new THREE.Vector3(sx, sy, sz),
-  );
-}
-
-type Span = [number, number];
-
-function subtract(spans: Span[], a: number, b: number): Span[] {
-  const out: Span[] = [];
-  for (const [p, q] of spans) {
-    if (b <= p || a >= q) {
-      out.push([p, q]);
-      continue;
-    }
-    if (a > p) out.push([p, a]);
-    if (b < q) out.push([b, q]);
-  }
-  return out.filter(([p, q]) => q - p > 1e-4);
-}
-
-/** Skleja geometrie (pozycja, normalna, uv) w jedną. */
-function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  let nv = 0;
-  let ni = 0;
-  for (const g of parts) {
-    nv += g.attributes.position.count;
-    ni += g.index ? g.index.count : g.attributes.position.count;
-  }
-  const pos = new Float32Array(nv * 3);
-  const nor = new Float32Array(nv * 3);
-  const uv = new Float32Array(nv * 2);
-  const idx = new Uint32Array(ni);
-  let v = 0;
-  let i = 0;
-  for (const g of parts) {
-    pos.set(g.attributes.position.array as Float32Array, v * 3);
-    nor.set(g.attributes.normal.array as Float32Array, v * 3);
-    uv.set(g.attributes.uv.array as Float32Array, v * 2);
-    const n = g.attributes.position.count;
-    if (g.index) for (let k = 0; k < g.index.count; k++) idx[i++] = v + g.index.getX(k);
-    else for (let k = 0; k < n; k++) idx[i++] = v + k;
-    v += n;
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  out.setIndex(new THREE.BufferAttribute(idx, 1));
-  return out;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  Tekstury
-// ─────────────────────────────────────────────────────────────────────────────
-
-function canvas(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
-  const cv = document.createElement('canvas');
-  cv.width = w;
-  cv.height = h;
-  const ctx = cv.getContext('2d');
-  if (!ctx) throw new Error('MineBuilder: brak kontekstu 2D');
-  draw(ctx);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
-
-const TEX = 512;
-
-/** Kafelkowalny szum wartości 0..1; `cx`, `cy` to liczba oczek kratki na kafel. */
-function field(rnd: Rng, cx: number, cy: number): (x: number, y: number) => number {
-  const g = new Float32Array(cx * cy);
-  for (let i = 0; i < g.length; i++) g[i] = rnd();
-  return (x, y) => {
-    const fx = (x / TEX) * cx;
-    const fy = (y / TEX) * cy;
-    const ix = Math.floor(fx);
-    const iy = Math.floor(fy);
-    const u = smooth(0, 1, fx - ix);
-    const v = smooth(0, 1, fy - iy);
-    const at = (a: number, b: number): number => g[(((b % cy) + cy) % cy) * cx + (((a % cx) + cx) % cx)];
-    const top = at(ix, iy) * (1 - u) + at(ix + 1, iy) * u;
-    const bot = at(ix, iy + 1) * (1 - u) + at(ix + 1, iy + 1) * u;
-    return top * (1 - v) + bot * v;
-  };
-}
-
-type Rgb = [number, number, number];
-
-function surface(paint: (x: number, y: number) => Rgb): THREE.CanvasTexture {
-  const tex = canvas(TEX, TEX, (ctx) => {
-    const img = ctx.createImageData(TEX, TEX);
-    for (let y = 0; y < TEX; y++) {
-      for (let x = 0; x < TEX; x++) {
-        const c = paint(x, y);
-        const i = (y * TEX + x) * 4;
-        img.data[i] = c[0];
-        img.data[i + 1] = c[1];
-        img.data[i + 2] = c[2];
-        img.data[i + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-  });
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  return tex;
-}
-
-function mix(a: Rgb, b: Rgb, t: number): Rgb {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-}
-
-function scaleRgb(a: Rgb, k: number): Rgb {
-  return [a[0] * k, a[1] * k, a[2] * k];
-}
-
-/** Ściana solna: szare i rdzawe warstwy, białe żyły halitu, ciemne szczeliny. */
-function rockTexture(rnd: Rng): THREE.CanvasTexture {
-  const big = field(rnd, 4, 4);
-  const mid = field(rnd, 14, 18);
-  const fine = field(rnd, 170, 170);
-  const vein = field(rnd, 7, 11);
-  return surface((x, y) => {
-    const b = big(x, y);
-    const m = mid(x, y);
-    const f = fine(x, y);
-    const layer = Math.sin(((y / TEX) * 4 + b * 0.9) * Math.PI * 2) * 0.5 + 0.5;
-    let c = mix([160, 157, 150], [218, 212, 199], layer * 0.55 + m * 0.45);
-    c = mix(c, [168, 128, 98], smooth(0.62, 0.9, b) * 0.45);
-    const v = 1 - Math.min(1, Math.abs(vein(x, y) - 0.5) * 11);
-    c = mix(c, [244, 241, 232], v * v * 0.6);
-    c = mix(c, [96, 88, 78], (1 - Math.min(1, Math.abs(m - 0.42) * 30)) * 0.26);
-    return scaleRgb(c, 0.72 + f * 0.42);
-  });
-}
-
-function speckTexture(rnd: Rng, a: Rgb, b: Rgb, cells: number, grit: number): THREE.CanvasTexture {
-  const big = field(rnd, cells, cells);
-  const mid = field(rnd, cells * 5, cells * 5);
-  const fine = field(rnd, 240, 240);
-  return surface((x, y) => scaleRgb(mix(a, b, big(x, y) * 0.6 + mid(x, y) * 0.4), 1 - grit / 2 + fine(x, y) * grit));
-}
-
-/** Drewno: słoje biegną wzdłuż V albo (`flat`) wzdłuż U. */
-function woodTexture(rnd: Rng, flat: boolean): THREE.CanvasTexture {
-  const board = field(rnd, 8, 1);
-  const grain = field(rnd, 70, 3);
-  const wave = field(rnd, 18, 5);
-  return surface((px, py) => {
-    const [x, y] = flat ? [py, px] : [px, py];
-    const c = mix([84, 62, 42], [150, 118, 80], board(x, y) * 0.35 + grain(x, y) * 0.4 + wave(x, y) * 0.25);
-    return scaleRgb(c, x % 64 < 2 ? 0.45 : 1);
-  });
-}
-
-function tileTexture(): THREE.CanvasTexture {
-  const rnd = makeRng(88);
-  const dirt = field(rnd, 5, 5);
-  return surface((x, y) => {
-    const g = x % 64 < 3 || y % 64 < 3;
-    return scaleRgb(g ? [120, 116, 104] : [214, 213, 200], 0.78 + dirt(x, y) * 0.24);
-  });
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  Materiały
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** UV w metrach liczone z pozycji w świecie: ten sam kafel na instancjach o dowolnej skali. */
-function metric(mat: THREE.MeshStandardMaterial, tile: number, bump: number): THREE.MeshStandardMaterial {
-  mat.bumpMap = mat.map;
-  mat.bumpScale = bump;
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.mineTile = { value: 1 / tile };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float mineTile;')
-      .replace(
-        '#include <uv_vertex>',
-        /* glsl */ `#include <uv_vertex>
-	{
-		vec4 mineP = vec4( position, 1.0 );
-		vec3 mineN = normal;
-		#ifdef USE_INSTANCING
-			mineP = instanceMatrix * mineP;
-			mineN = mat3( instanceMatrix ) * mineN;
-		#endif
-		mineP = modelMatrix * mineP;
-		mineN = abs( mat3( modelMatrix ) * mineN );
-		vec2 mineUv = mineN.y > max( mineN.x, mineN.z ) ? mineP.xz : ( mineN.x > mineN.z ? mineP.zy : mineP.xy );
-		mineUv *= mineTile;
-		#ifdef USE_MAP
-			vMapUv = mineUv;
-		#endif
-		#ifdef USE_BUMPMAP
-			vBumpMapUv = mineUv;
-		#endif
-	}`,
-      );
-  };
-  mat.customProgramCacheKey = () => 'mine-metric';
-  return mat;
-}
-
-function glow(color: number, opacity = 1): THREE.MeshBasicMaterial {
-  const m = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 });
-  m.toneMapped = false;
-  return m;
-}
-
-function makeMaterials() {
-  const rnd = makeRng(4704);
-  const std = (color: number, roughness: number, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial =>
-    new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
-  const concrete = speckTexture(rnd, [112, 109, 101], [150, 146, 136], 4, 0.3);
-  const metalTex = speckTexture(rnd, [150, 150, 150], [230, 230, 230], 5, 0.22);
-  const metal = (color: number, roughness: number, metalness: number): THREE.MeshStandardMaterial =>
-    metric(std(color, roughness, metalness, { map: metalTex }), 1.6, 0.6);
-  return {
-    rock: metric(std(0xffffff, 0.86, 0, { map: rockTexture(rnd), flatShading: true }), 5.5, 3),
-    floor: metric(std(0xffffff, 0.95, 0, { map: speckTexture(rnd, [104, 98, 88], [172, 166, 154], 4, 0.62) }), 3.6, 2.5),
-    wood: metric(std(0xffffff, 0.88, 0, { map: woodTexture(rnd, false) }), 1.6, 1.4),
-    woodH: metric(std(0xffffff, 0.88, 0, { map: woodTexture(rnd, true) }), 1.6, 1.4),
-    concrete: metric(std(0xffffff, 0.95, 0, { map: concrete }), 3, 1.6),
-    tile: metric(std(0xffffff, 0.38, 0, { map: tileTexture() }), 1.2, 0.8),
-    rail: metal(0x8a6f5c, 0.45, 0.6),
-    iron: metal(0x34373b, 0.6, 0.55),
-    steel: metal(0x7d878b, 0.5, 0.55),
-    rust: metal(0x8d5030, 0.88, 0.2),
-    green: metal(0x54705a, 0.6, 0.2),
-    blue: metal(0x3f6277, 0.6, 0.2),
-    red: metal(0x96301f, 0.6, 0.15),
-    yellow: metal(0xd09a24, 0.6, 0.1),
-    white: metal(0xdedace, 0.55, 0.05),
-    brass: std(0xc09a45, 0.3, 0.85),
-    black: std(0x0c0b0a, 0.9),
-    paper: std(0xd8caa6, 0.95),
-    cloth: std(0x6d6a58, 0.98),
-    linen: std(0xc9c4b2, 0.98),
-    blood: std(0x2a0a06, 0.7, 0, { polygonOffset: true, polygonOffsetFactor: -2 }),
-    crystal: std(0xdfe9e4, 0.16, 0.05, { flatShading: true, emissive: 0x3f5f5a, emissiveIntensity: 0.32 }),
-    glass: std(0xa8c4c2, 0.12, 0.1, { transparent: true, opacity: 0.28, depthWrite: false }),
-    brine: std(0x2f6f63, 0.06, 0.25, { emissive: 0x0d3a33, emissiveIntensity: 0.55 }),
-    void: new THREE.MeshBasicMaterial({ color: 0x020202 }),
-    bulb: glow(0xffd08a),
-    bulbCold: glow(0xdff2ff),
-    bulbRed: glow(0xff4a30),
-    bulbGreen: glow(0x7dffa0),
-    ember: glow(0xff7a2c),
-    door: glow(0xffd9a0),
-  };
-}
-
-type Mats = ReturnType<typeof makeMaterials>;
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  Tablice
-// ─────────────────────────────────────────────────────────────────────────────
-
-interface SignStyle {
-  bg?: string;
-  fg?: string;
-  border?: string;
-  /** Własne świecenie: tablicę da się przeczytać poza kręgiem lampy. */
-  glow?: number;
-}
-
-class Signs {
-  private readonly cache = new Map<string, THREE.MeshStandardMaterial>();
-
-  of(lines: string[], aspect: number, style: SignStyle = {}): THREE.MeshStandardMaterial {
-    const key = `${lines.join('|')}:${aspect.toFixed(2)}:${style.bg ?? ''}`;
-    const hit = this.cache.get(key);
-    if (hit) return hit;
-    const w = 512;
-    const h = Math.max(48, Math.round(w / aspect));
-    const tex = canvas(w, h, (ctx) => {
-      ctx.fillStyle = style.bg ?? '#1d2b26';
-      ctx.fillRect(0, 0, w, h);
-      const r = makeRng(key.length * 31 + h);
-      for (let i = 0; i < 90; i++) {
-        ctx.fillStyle = `rgba(${r() > 0.5 ? '255,245,220' : '0,0,0'},${0.02 + r() * 0.05})`;
-        ctx.fillRect(r() * w, r() * h, 3 + r() * 40, 1 + r() * 4);
-      }
-      ctx.strokeStyle = style.border ?? '#b8903d';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(7, 7, w - 14, h - 14);
-      ctx.fillStyle = style.fg ?? '#f2dfae';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const row = (h - 26) / lines.length;
-      lines.forEach((line, i) => {
-        let size = row * (i === 0 ? 0.72 : 0.58);
-        const font = (): string => `700 ${size}px "Arial Narrow", Arial, sans-serif`;
-        ctx.font = font();
-        const wide = ctx.measureText(line).width;
-        if (wide > w - 44) {
-          size *= (w - 44) / wide;
-          ctx.font = font();
-        }
-        ctx.fillText(line, w / 2, 13 + row * (i + 0.54));
-      });
-    });
-    return this.lit(key, tex, style.glow ?? 0.4);
-  }
-
-  lit(key: string, tex: THREE.Texture, power: number): THREE.MeshStandardMaterial {
-    const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: power });
-    this.cache.set(key, m);
-    return m;
-  }
-}
-
 /** Plan całej kopalni rysowany wprost z danych. `secret` dokłada komorę, której nie ma w urzędzie. */
 function planTexture(secret: boolean): THREE.CanvasTexture {
   return canvas(512, 512, (ctx) => {
-    const px = (x: number): number => 256 + (x / 5600) * 470;
+    const px = (x: number): number => 256 + (x / 6600) * 470;
     const py = (z: number): number => 484 + (z / 5600) * 456;
     ctx.fillStyle = secret ? '#cdbb90' : '#10211d';
     ctx.fillRect(0, 0, 512, 512);
     const ink = secret ? '#3a2a18' : '#76c9a4';
     ctx.strokeStyle = ink;
     ctx.lineWidth = secret ? 3 : 4;
+    // urzędowy plan z 1987 roku nie zna Poziomu Głębokiego
     for (const t of MINE_TUNNELS) {
+      if (t.deep) continue;
       ctx.beginPath();
       ctx.moveTo(px(t.x0), py(t.z0));
       ctx.lineTo(px(t.x1), py(t.z1));
@@ -440,11 +116,15 @@ interface Rect {
   maxZ: number;
   h: number;
   chamber: MineChamber | null;
+  /** Wielka grota: ma własną bryłę, tu tylko wycina chodniki. */
+  cave: MineCavern | null;
+  tunnel: Tunnel | null;
   /** Oś chodnika; dla komory bez znaczenia. */
   alongX: boolean;
 }
 
 interface WallRun {
+  owner: Rect;
   /** Ściana biegnie wzdłuż X (stałe z = `at`) albo wzdłuż Z. */
   alongX: boolean;
   at: number;
@@ -457,10 +137,13 @@ interface WallRun {
 }
 
 function layoutRects(): Rect[] {
-  const rects: Rect[] = MINE_CHAMBERS.map((c) => ({
-    minX: c.x - c.w / 2, maxX: c.x + c.w / 2, minZ: c.z - c.d / 2, maxZ: c.z + c.d / 2, h: c.height, chamber: c, alongX: true,
+  const rects: Rect[] = MINE_CHAMBERS.filter((c) => c.kind !== 'cavern').map((c) => ({
+    minX: c.x - c.w / 2, maxX: c.x + c.w / 2, minZ: c.z - c.d / 2, maxZ: c.z + c.d / 2, h: c.height, chamber: c, cave: null, tunnel: null, alongX: true,
   }));
-  for (const t of MINE_TUNNELS) {
+  // rura chodnika wchodzi 2,5 m w głąb groty; styk zakrywa betonowa brama
+  for (const c of mineCaverns()) rects.push({ minX: c.x - c.w / 2 + 2.5, maxX: c.x + c.w / 2 - 2.5, minZ: c.z - c.d / 2 + 2.5, maxZ: c.z + c.d / 2 - 2.5, h: 1e3, chamber: null, cave: c, tunnel: null, alongX: true });
+  for (const [index, t] of MINE_TUNNELS.entries()) {
+    const tunnel = mineTunnels()[index];
     const alongX = t.z0 === t.z1;
     // koniec w osi innego chodnika dociągamy do jego przeciwległej ściany, żeby narożnik był pełny
     const reach = (x: number, z: number): number => {
@@ -481,8 +164,8 @@ function layoutRects(): Rect[] {
     const hw = t.width / 2;
     rects.push(
       alongX
-        ? { minX: ax - ea, maxX: bx + eb, minZ: az - hw, maxZ: az + hw, h: t.height, chamber: null, alongX }
-        : { minX: ax - hw, maxX: ax + hw, minZ: az - ea, maxZ: bz + eb, h: t.height, chamber: null, alongX },
+        ? { minX: ax - ea, maxX: bx + eb, minZ: az - hw, maxZ: az + hw, h: t.height, chamber: null, cave: null, tunnel, alongX }
+        : { minX: ax - hw, maxX: ax + hw, minZ: az - ea, maxZ: bz + eb, h: t.height, chamber: null, cave: null, tunnel, alongX },
     );
   }
   return rects;
@@ -492,6 +175,7 @@ function layoutWalls(rects: Rect[]): WallRun[] {
   const runs: WallRun[] = [];
   const eps = 0.01;
   rects.forEach((r, ri) => {
+    if (r.cave) return;
     const sides: Array<{ alongX: boolean; at: number; a: number; b: number; inward: 1 | -1 }> = [
       { alongX: true, at: r.minZ, a: r.minX, b: r.maxX, inward: 1 },
       { alongX: true, at: r.maxZ, a: r.minX, b: r.maxX, inward: -1 },
@@ -513,10 +197,10 @@ function layoutWalls(rects: Rect[]): WallRun[] {
         const to = Math.min(b, s.b);
         // nadproże: wyższa komora nad niższym chodnikiem
         if (covers && to - from > 0.01 && r.h - q.h > 0.05) {
-          runs.push({ alongX: s.alongX, at: s.at, from, to, inward: s.inward, y0: q.h, y1: r.h });
+          runs.push({ owner: r, alongX: s.alongX, at: s.at, from, to, inward: s.inward, y0: q.h, y1: r.h });
         }
       });
-      for (const [from, to] of open) runs.push({ alongX: s.alongX, at: s.at, from, to, inward: s.inward, y0: 0, y1: r.h });
+      for (const [from, to] of open) runs.push({ owner: r, alongX: s.alongX, at: s.at, from, to, inward: s.inward, y0: 0, y1: r.h });
     }
   });
   return runs;
@@ -526,9 +210,9 @@ function layoutWalls(rects: Rect[]): WallRun[] {
 function clearSpans(r: Rect, rects: Rect[], pad: number, onlyOwned: boolean): Span[] {
   let spans: Span[] = [r.alongX ? [r.minX, r.maxX] : [r.minZ, r.maxZ]];
   for (const q of rects) {
-    if (q === r || (!q.chamber && q.alongX === r.alongX)) continue;
+    if (q === r || (q.tunnel && q.alongX === r.alongX)) continue;
     // przy podłodze i stropie skrzyżowanie należy do chodnika poziomego
-    if (onlyOwned && !q.chamber && r.alongX) continue;
+    if (onlyOwned && q.tunnel && r.alongX) continue;
     const crosses = r.alongX ? q.minZ < r.maxZ && q.maxZ > r.minZ : q.minX < r.maxX && q.maxX > r.minX;
     if (!crosses) continue;
     spans = r.alongX ? subtract(spans, q.minX - pad, q.maxX + pad) : subtract(spans, q.minZ - pad, q.maxZ + pad);
@@ -559,13 +243,6 @@ function rockPanel(seed: number, nx: number, ny: number): THREE.BufferGeometry {
   return g;
 }
 
-/** Słup halitu: sześciokątny graniastosłup z zaostrzonym czubem, podstawa w y = 0, wysokość 1. */
-function crystalGeometry(): THREE.BufferGeometry {
-  const body = new THREE.CylinderGeometry(0.82, 1, 0.74, 6, 1, true).translate(0, 0.37, 0);
-  const tip = new THREE.ConeGeometry(0.82, 0.26, 6, 1, true).translate(0, 0.87, 0);
-  return merge([body, tip]);
-}
-
 function lampGeometry(): THREE.BufferGeometry {
   return merge([
     new THREE.CylinderGeometry(0.1, 0.34, 0.2, 14, 1, true).translate(0, 0.02, 0),
@@ -586,11 +263,48 @@ function barrelGeometry(): THREE.BufferGeometry {
   return merge(parts);
 }
 
+/** Stalowy łuk obudowy: szerokość 1 (−0,5…0,5), wysokość 1; stoi w płaszczyźnie XY. */
+function archGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const at = (i: number): [number, number] => { const a = (i / 14) * Math.PI; return [-Math.sign(Math.cos(a)) * Math.pow(Math.abs(Math.cos(a)), 0.5) * 0.5, Math.pow(Math.sin(a), 0.62)]; };
+  for (let i = 0; i < 14; i++) {
+    const [x0, y0] = at(i), [x1, y1] = at(i + 1);
+    parts.push(new THREE.BoxGeometry(Math.hypot(x1 - x0, y1 - y0) + 0.012, 0.022, 0.16).rotateZ(Math.atan2(y1 - y0, x1 - x0)).translate((x0 + x1) / 2, (y0 + y1) / 2, 0));
+  }
+  return merge(parts);
+}
+
+/** Opinka: pięć dyli jeden nad drugim, długość 1. */
+function laggingGeometry(): THREE.BufferGeometry {
+  return merge([0, 1, 2, 3, 4].map((i) => new THREE.BoxGeometry(1, 0.42, 0.09).rotateX(((i * 7) % 3 - 1) * 0.05).translate(((i * 5) % 3) * 0.012, 0.3 + i * 0.56, 0.05 + ((i * 3) % 4) * 0.02)));
+}
+
+/** Betonowa okładzina ściany z cokołem i żebrem. */
+function liningGeometry(): THREE.BufferGeometry {
+  return merge([
+    new THREE.BoxGeometry(1, 3.3, 0.24).translate(0, 1.6, 0.36),
+    new THREE.BoxGeometry(1, 0.6, 0.42).translate(0, 0.25, 0.4),
+    new THREE.BoxGeometry(1, 0.22, 0.4).translate(0, 3.3, 0.4),
+    new THREE.BoxGeometry(0.05, 3.5, 0.5).translate(-0.475, 1.7, 0.36),
+  ]);
+}
+
 function moduleSet(m: Mats) {
   const bar = (r: number): THREE.BufferGeometry => new THREE.CylinderGeometry(r, r, 1, 8, 1, true).rotateZ(Math.PI / 2);
   return {
     wall: { geo: rockPanel(11, 9, 5), mat: m.rock },
+    wallB: { geo: rockPanel(37, 6, 4), mat: m.rock },
+    wallC: { geo: rockPanel(58, 12, 7), mat: m.rock },
     ceil: { geo: rockPanel(23, 7, 7), mat: m.rock },
+    rib: { geo: archGeometry(), mat: m.rust },
+    lag: { geo: laggingGeometry(), mat: m.woodH },
+    lining: { geo: liningGeometry(), mat: m.concrete },
+    tube: { geo: new THREE.CylinderGeometry(0.05, 0.05, 1.5, 8).rotateZ(Math.PI / 2), mat: m.bulbCold },
+    tubeBox: { geo: new THREE.BoxGeometry(1.7, 0.08, 0.3).translate(0, 0.09, 0), mat: m.steel },
+    boulder: { geo: new THREE.DodecahedronGeometry(1, 0), mat: m.rock },
+    sleepers: { geo: merge(Array.from({ length: 11 }, (_, i) => new THREE.BoxGeometry(0.2, 0.07, 1.5).rotateY(((i * 7) % 5 - 2) * 0.012).translate(-4.55 + i * 0.91, 0.02, ((i * 3) % 4) * 0.02 - 0.03))), mat: m.woodH },
+    bolt: { geo: merge([new THREE.BoxGeometry(0.24, 0.03, 0.24), new THREE.CylinderGeometry(0.035, 0.035, 0.1, 6).translate(0, -0.05, 0)]), mat: m.steel },
+    duct: { geo: new THREE.CylinderGeometry(0.42, 0.42, 1, 14, 1, true).rotateZ(Math.PI / 2), mat: m.yellow },
     floor: { geo: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat: m.floor },
     post: { geo: new THREE.CylinderGeometry(0.14, 0.16, 1, 9).translate(0, 0.5, 0), mat: m.wood },
     beam: { geo: new THREE.BoxGeometry(1, 0.3, 0.28), mat: m.woodH },
@@ -664,61 +378,6 @@ class Sectors {
       zones.push({ group, minX: cell.minX - 12, maxX: cell.maxX + 12, minZ: cell.minZ - 12, maxZ: cell.maxZ + 12 });
     }
     return zones;
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  Warsztat brył: scala nieruchome części po materiale
-// ─────────────────────────────────────────────────────────────────────────────
-
-interface Rot {
-  rx?: number;
-  ry?: number;
-  rz?: number;
-}
-
-class Kit {
-  readonly group = new THREE.Group();
-  private readonly parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
-
-  geo(mat: THREE.Material, g: THREE.BufferGeometry, m?: THREE.Matrix4): void {
-    if (m) g.applyMatrix4(m);
-    const list = this.parts.get(mat);
-    if (list) list.push(g);
-    else this.parts.set(mat, [g]);
-  }
-
-  /** Prostopadłościan stojący na wysokości `y` (spód). */
-  box(mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, r: Rot = {}): void {
-    this.geo(mat, new THREE.BoxGeometry(w, h, d), mat4(x, y + h / 2, z, r.ry, 1, 1, 1, r.rx, r.rz));
-  }
-
-  /** Walec o środku w (x, y, z). */
-  cyl(mat: THREE.Material, rt: number, rb: number, h: number, x: number, y: number, z: number, r: Rot & { seg?: number; open?: boolean } = {}): void {
-    this.geo(mat, new THREE.CylinderGeometry(rt, rb, h, r.seg ?? 14, 1, r.open ?? false), mat4(x, y, z, r.ry, 1, 1, 1, r.rx, r.rz));
-  }
-
-  ball(mat: THREE.Material, rad: number, x: number, y: number, z: number, sy = 1): void {
-    this.geo(mat, new THREE.SphereGeometry(rad, 12, 9), mat4(x, y, z, 0, 1, sy, 1));
-  }
-
-  ring(mat: THREE.Material, rad: number, tube: number, x: number, y: number, z: number, r: Rot = {}): void {
-    this.geo(mat, new THREE.TorusGeometry(rad, tube, 8, 24), mat4(x, y, z, r.ry, 1, 1, 1, r.rx, r.rz));
-  }
-
-  plane(mat: THREE.Material, w: number, h: number, x: number, y: number, z: number, r: Rot = {}): void {
-    this.geo(mat, new THREE.PlaneGeometry(w, h), mat4(x, y, z, r.ry, 1, 1, 1, r.rx, r.rz));
-  }
-
-  finish(): THREE.Group {
-    for (const [mat, list] of this.parts) {
-      const mesh = new THREE.Mesh(merge(list), mat);
-      mesh.matrixAutoUpdate = false;
-      this.group.add(mesh);
-      for (const g of list) g.dispose();
-    }
-    this.parts.clear();
-    return this.group;
   }
 }
 
@@ -917,7 +576,7 @@ function railInfo(): Map<string, RailInfo> {
 }
 
 /** Najbliższa komora, do której prowadzi tor wychodzący z `from` w stronę `via`. */
-function destination(info: Map<string, RailInfo>, from: RailNode, via: RailNode): { chamber: MineChamber; dist: number } | null {
+function destination(info: Map<string, RailInfo>, from: RailNode, via: RailNode): { chamber: { id: string; label: string; sector: string }; dist: number } | null {
   const dist = new Map<string, number>([[from.id, 0]]);
   const queue: Array<{ n: RailNode; d: number }> = [{ n: via, d: Math.abs(via.x - from.x) + Math.abs(via.z - from.z) }];
   while (queue.length > 0) {
@@ -925,7 +584,7 @@ function destination(info: Map<string, RailInfo>, from: RailNode, via: RailNode)
     const { n, d } = queue.shift()!;
     if (dist.has(n.id)) continue;
     dist.set(n.id, d);
-    const chamber = MINE_CHAMBERS.find((c) => c.id === n.id);
+    const chamber = MINE_CHAMBERS.find((c) => c.id === n.id) ?? MINE_HALLS.find((c) => c.id === n.id);
     if (chamber) return { chamber, dist: d };
     for (const next of info.get(n.id)!.exits.values()) queue.push({ n: next, d: d + Math.abs(next.x - n.x) + Math.abs(next.z - n.z) });
   }
@@ -936,23 +595,14 @@ function destination(info: Map<string, RailInfo>, from: RailNode, via: RailNode)
 //  Światła
 // ─────────────────────────────────────────────────────────────────────────────
 
-interface LightPoint {
-  x: number;
-  y: number;
-  z: number;
-  color: number;
-  power: number;
-  range: number;
-  /** > 0: lampa z wadą, miga. */
-  fault: number;
-}
+type LightPoint = MinePoint;
 
 class LightPool {
   private readonly lights: THREE.PointLight[] = [];
   private readonly held: Array<LightPoint | null> = [];
   private readonly level: number[] = [];
 
-  constructor(private readonly points: LightPoint[], parent: THREE.Group) {
+  constructor(readonly points: LightPoint[], parent: THREE.Group) {
     for (let i = 0; i < POOL; i++) {
       const l = new THREE.PointLight(SODIUM, 0, 30, 2);
       l.name = `mine-pool-light-${i}`;
@@ -964,10 +614,10 @@ class LightPool {
   }
 
   /** Przydziela światła ośmiu najbliższym punktom; zasięg wygaszania wyznacza dziewiąty. */
-  assign(px: number, pz: number): void {
+  assign(px: number, pz: number, py: number): void {
     const best: Array<{ p: LightPoint; d: number }> = [];
     for (const p of this.points) {
-      const d = Math.hypot(p.x - px, p.z - pz);
+      const d = Math.hypot(p.x - px, p.z - pz, (p.y - py) * 0.8);
       if (best.length > POOL && d >= best[POOL].d) continue;
       let i = best.length;
       while (i > 0 && best[i - 1].d > d) i--;
@@ -1257,7 +907,7 @@ const FURNISH: Record<MineChamber['kind'], (r: Room) => void> = {
     crates(r, -18.5, 17, 3, 3, 3, null);
     crates(r, 18.8, 18.6, 3, 2, 2, null);
     wallMap(r, false, 4.4, -13.5, 3.6, -r.c.d / 2 + 0.55, 0);
-    sign(r, ['S-47 · 26 KM CHODNIKÓW', 'SÓL ZOSTAJE. CZŁOWIEK WRACA.'], 7, 1.2, 14, 4.6, -r.c.d / 2 + 0.5, 0, { bg: '#6e1d14' });
+    sign(r, ['S-47 · 61 KM CHODNIKÓW', 'SÓL ZOSTAJE. CZŁOWIEK WRACA.'], 7, 1.2, 14, 4.6, -r.c.d / 2 + 0.5, 0, { bg: '#6e1d14' });
   },
 
   dispatch(r) {
@@ -1843,50 +1493,8 @@ const FURNISH: Record<MineChamber['kind'], (r: Room) => void> = {
     sign(r, ['PRÓBKI SPECJALNE', 'NIE ODTWARZAĆ'], 3.2, 0.8, 12, 3.2, -r.c.d / 2 + 0.45, 0, { bg: '#d9d3bc', fg: '#8a1a10', border: '#8a1a10', glow: 0.35 });
   },
 
-  cavern(r) {
-    const { k, m } = r;
-    // wielkie kryształy: gniazda po kątach, wszystkie z dala od toru
-    const nest = (x: number, z: number, n: number, big: number): void => {
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + r.rnd();
-        const lean = i === 0 ? 0.08 : 0.32 + r.rnd() * 0.42;
-        const h = i === 0 ? big : big * (0.35 + r.rnd() * 0.45);
-        const rad = i === 0 ? big * 0.1 : big * (0.035 + r.rnd() * 0.04);
-        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.sin(a), 0, -Math.cos(a)), -lean);
-        const base = new THREE.Vector3(x + Math.cos(a) * (i === 0 ? 0 : 1.1), -0.25, z + Math.sin(a) * (i === 0 ? 0 : 1.1));
-        k.geo(m.crystal, crystalGeometry(), new THREE.Matrix4().compose(base, q, new THREE.Vector3(rad, h, rad)));
-      }
-      r.block(x, z, 4.4, 4.4);
-    };
-    nest(-14, -12, 11, 14.5);
-    nest(15, -13, 10, 12.5);
-    nest(16, 11, 11, 14);
-    nest(-15, 12, 9, 11);
-    nest(-22.5, 0, 7, 7.5);
-    nest(22.5, -1, 7, 8);
-    nest(-8.5, -20.5, 6, 6);
-    nest(9.5, 20.5, 6, 6.5);
-    // stropowe
-    for (let i = 0; i < 26; i++) {
-      const x = (r.rnd() - 0.5) * 46;
-      const z = (r.rnd() - 0.5) * 42;
-      const h = 1.4 + r.rnd() * 3.4;
-      k.geo(m.crystal, crystalGeometry(), mat4(x, r.c.height + 0.1, z, r.rnd() * 6, h * 0.11, h, h * 0.11, Math.PI + (r.rnd() - 0.5) * 0.5));
-    }
-    r.light(-14, 3.2, -7.5, 0xa9e4dc, 90, 30);
-    r.light(15.5, 3.4, 6, 0xffc27a, 110, 32);
-    r.light(14, 4, -8, 0xa9e4dc, 80, 28);
-    r.light(-14, 3, 7.6, 0xffb868, 90, 30);
-    // obóz Wandy po ocaleniu: koc, manierka, bandaże
-    k.box(m.cloth, 2, 0.06, 1.1, 8, 0.01, -16, { ry: 0.3 });
-    k.cyl(m.steel, 0.09, 0.09, 0.24, 9.2, 0.12, -15.6);
-    k.cyl(m.linen, 0.06, 0.06, 0.1, 8.8, 0.05, -15.1, { rx: Math.PI / 2 });
-    // wylot kanału wentylacyjnego
-    k.box(m.void, 1.7, 1.2, 0.06, 12, 0.6, -r.c.d / 2 + 0.42);
-    for (const s of [-0.95, 0.95]) k.box(m.wood, 0.2, 1.5, 0.2, 12 + s, 0.4, -r.c.d / 2 + 0.5);
-    k.box(m.woodH, 2.2, 0.2, 0.22, 12, 1.85, -r.c.d / 2 + 0.5);
-    sign(r, ['POZIOM -120 m', 'DALEJ TYLKO SÓL'], 5, 1.2, -13, 4.6, r.c.d / 2 - 0.5, Math.PI);
-  },
+  /** Wielka grota: patrz `breach` w `mineWorks.ts`. */
+  cavern() {},
 
   vault(r) {
     const { k, m } = r;
@@ -1936,6 +1544,21 @@ const FURNISH: Record<MineChamber['kind'], (r: Room) => void> = {
 //  Kopalnia
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Gęstość mgły w chodnikach. */
+const FOG_TUNNEL = 0.011;
+/** Od takiej odległości grota zaczyna się budować, a bliżej niż druga musi być gotowa. */
+const CAVE_START = 900;
+const CAVE_MUST = 270;
+/** Tyle milisekund na klatkę wolno zająć budowaniem groty. */
+const CAVE_BUDGET = 5;
+
+interface CaveSlot {
+  c: MineCavern;
+  work: Generator<void, BuiltCavern> | null;
+  built: BuiltCavern | null;
+  fog: number;
+}
+
 export function buildGiantMine(def: InteriorDef): GiantMineHandle {
   const group = new THREE.Group();
   group.name = 'interior-kopalnia-s47';
@@ -1944,59 +1567,118 @@ export function buildGiantMine(def: InteriorDef): GiantMineHandle {
   const signs = new Signs();
   const rnd = makeRng(19870911);
   const sectors = new Sectors();
+  /** Przeszkody blisko gracza (tablica podana silnikowi); pełny spis jest w `blocks`. */
   const colliders: InteriorCollider[] = [];
+  const blocks = new Set<MineBlock>();
   const points: LightPoint[] = [];
   const zones: Zone[] = [];
   const rects = layoutRects();
   const rails = railInfo();
-  const block = (minX: number, maxX: number, minZ: number, maxZ: number): void => {
-    colliders.push({ minX, maxX, minZ, maxZ });
+  const block = (minX: number, maxX: number, minZ: number, maxZ: number, y: number): void => {
+    blocks.add({ minX, maxX, minZ, maxZ, y });
+  };
+
+  // ── 0. Układ chodnika ──────────────────────────────────────────────────────
+  /**
+   * Przenosi moduł z prostej osi na krzywą: w obrębie jednego oczka profilu to ścięcie, więc sąsiednie
+   * moduły stykają się co do milimetra. `side` = −1 / +1 trzyma się ściany po tej stronie, `roof` stropu.
+   */
+  const bend = (t: Tunnel, mid: number, M: THREE.Matrix4, side: -1 | 0 | 1, roof = false): THREE.Matrix4 => {
+    const e = M.elements, [A, L] = t.alongX ? [0, 2] : [2, 0];
+    const at = e[12 + A], cell = Math.max(0, Math.min(t.off.length - 2, Math.floor((mid - t.s0) / CELL))), s0 = t.s0 + cell * CELL;
+    const line = (a: Float32Array): [number, number] => { const k = (a[cell + 1] - a[cell]) / CELL; return [a[cell] + k * (at - s0), k]; };
+    let [lat, kl] = line(t.off), [y, ky] = line(t.y);
+    if (side) { const [w, kw] = line(side < 0 ? t.wl : t.wr); lat += side * w; kl += side * kw; }
+    if (roof) { const [h, kh] = line(t.dh); y += h; ky += kh; }
+    for (let c = 0; c < 3; c++) {
+      const a = e[c * 4 + A];
+      e[c * 4 + L] += kl * a;
+      e[c * 4 + 1] += ky * a;
+    }
+    e[12 + L] += lat;
+    e[13] += y;
+    return M;
+  };
+  /** Odcinek pocięty na oczkach profilu (wielokrotności `CELL`). */
+  const cells = (from: number, to: number): Span[] => {
+    const out: Span[] = [];
+    for (let a = from; a < to - 1e-6;) {
+      const b = Math.min(to, (Math.floor(a / CELL + 1e-6) + 1) * CELL);
+      if (b - a > 0.02) out.push([a, b]);
+      a = b;
+    }
+    return out;
   };
 
   // ── 1. Ściany i nadproża ───────────────────────────────────────────────────
+  const WALLS = ['wall', 'wallB', 'wallC'] as const;
   for (const w of layoutWalls(rects)) {
-    const len = w.to - w.from;
-    const n = Math.max(1, Math.round(len / MODULE));
-    const step = len / n;
-    const h = w.y1 - w.y0;
     const ry = w.alongX ? (w.inward === 1 ? 0 : Math.PI) : (w.inward * Math.PI) / 2;
-    for (let i = 0; i < n; i++) {
-      const at = w.from + step * (i + 0.5);
+    const t = w.owner.tunnel;
+    const wallAt = (s: number, len: number, y0: number, y1: number): THREE.Matrix4 => {
       const flip = rnd() > 0.5; // ten sam płat do góry nogami daje inną skałę
-      sectors.add('wall', mat4(w.alongX ? at : w.at, flip ? w.y1 : w.y0, w.alongX ? w.at : at, ry, step, h, 0.75 + rnd() * 0.45, 0, flip ? Math.PI : 0));
+      return mat4(w.alongX ? s : w.at, flip ? y1 : y0, w.alongX ? w.at : s, ry, len, y1 - y0, 0.75 + rnd() * 0.45, 0, flip ? Math.PI : 0);
+    };
+    if (t && t.alongX === w.alongX) {
+      for (const [a, b] of cells(w.from, w.to)) {
+        const mid = (a + b) / 2;
+        // płat wystaje ponad strop, który opada w obrębie oczka
+        const top = w.y1 + Math.max(along(t, t.dh, a), along(t, t.dh, b)) + 0.1;
+        const e = wallAt(mid, b - a, w.y0 > 0 ? w.y0 : -0.05, top);
+        sectors.add(WALLS[Math.floor(rnd() * 3)], bend(t, mid, e, w.inward === 1 ? -1 : 1));
+      }
+      continue;
     }
-    if (w.y0 > 0) continue;
+    // ściana komory albo koniec chodnika: stoi na płaskim
+    const len = w.to - w.from, n = Math.max(1, Math.round(len / MODULE)), step = len / n;
+    const c = w.owner.chamber;
+    const base = c ? stationLevel(c.id) : mineTrack(w.alongX ? (w.from + w.to) / 2 : w.at + w.inward, w.alongX ? w.at + w.inward : (w.from + w.to) / 2);
+    for (let i = 0; i < n; i++) {
+      const M = wallAt(w.from + step * (i + 0.5), step, w.y0, w.y1);
+      M.elements[13] += base;
+      sectors.add(WALLS[Math.floor(rnd() * 3)], M);
+    }
+    if (w.y0 > 0 || !c) continue;
     const a = w.inward === 1 ? w.at - WALL_THICK : w.at - WALL_INSET;
     const b = w.inward === 1 ? w.at + WALL_INSET : w.at + WALL_THICK;
-    if (w.alongX) block(w.from, w.to, a, b);
-    else block(a, b, w.from, w.to);
+    if (w.alongX) block(w.from, w.to, a, b, base);
+    else block(a, b, w.from, w.to, base);
   }
 
   // ── 2. Podłogi i stropy ────────────────────────────────────────────────────
-  const slab = (x0: number, x1: number, z0: number, z1: number, h: number): void => {
-    const nx = Math.max(1, Math.round((x1 - x0) / MODULE));
-    const nz = Math.max(1, Math.round((z1 - z0) / MODULE));
-    const sx = (x1 - x0) / nx;
-    const sz = (z1 - z0) / nz;
-    for (let i = 0; i < nx; i++) {
-      for (let j = 0; j < nz; j++) {
-        const x = x0 + sx * (i + 0.5);
-        const z = z0 + sz * (j + 0.5);
-        sectors.add('floor', mat4(x, 0, z, 0, sx, 1, sz));
-        // płat leży lokalnie w XY z wypukłością +Z; po obrocie o +90° wokół X patrzy w dół
-        const flip = rnd() > 0.5;
-        sectors.add('ceil', mat4(x, h, flip ? z + sz / 2 : z - sz / 2, flip ? Math.PI : 0, sx, sz, 1.1 + rnd() * 0.5, Math.PI / 2));
-      }
-    }
-  };
   for (const r of rects) {
+    if (r.cave) continue;
     if (r.chamber) {
-      slab(r.minX, r.maxX, r.minZ, r.maxZ, r.h);
+      const y = stationLevel(r.chamber.id);
+      const nx = Math.max(1, Math.round((r.maxX - r.minX) / MODULE)), nz = Math.max(1, Math.round((r.maxZ - r.minZ) / MODULE));
+      const sx = (r.maxX - r.minX) / nx, sz = (r.maxZ - r.minZ) / nz;
+      for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+        const x = r.minX + sx * (i + 0.5), z = r.minZ + sz * (j + 0.5), flip = rnd() > 0.5;
+        sectors.add('floor', mat4(x, y, z, 0, sx, 1, sz));
+        // płat leży lokalnie w XY z wypukłością +Z; po obrocie o +90° wokół X patrzy w dół
+        sectors.add('ceil', mat4(x, y + r.h, flip ? z + sz / 2 : z - sz / 2, flip ? Math.PI : 0, sx, sz, 1.1 + rnd() * 0.5, Math.PI / 2));
+      }
       continue;
     }
-    for (const [a, b] of clearSpans(r, rects, 0, true)) {
-      if (r.alongX) slab(a, b, r.minZ, r.maxZ, r.h);
-      else slab(r.minX, r.maxX, a, b, r.h);
+    const t = r.tunnel!;
+    for (const [from, to] of clearSpans(r, rects, 0, true)) for (const [a, b] of cells(from, to)) {
+      const mid = (a + b) / 2, len = b - a;
+      // płyta sięga pod ściany i nad nie, więc zmienna szerokość nie zostawia szpar
+      const L = t.hw + Math.max(along(t, t.wl, a), along(t, t.wl, b)), R = t.hw + Math.max(along(t, t.wr, a), along(t, t.wr, b));
+      const pad = L + R > t.hw * 2 + 0.01 ? 0.3 : 0;
+      const wide = L + R + pad * 2, o = t.at + (R - L) / 2;
+      const F = t.alongX ? mat4(mid, 0, o, 0, len, 1, wide) : mat4(o, 0, mid, 0, wide, 1, len);
+      sectors.add('floor', bend(t, mid, F, 0));
+      const flip = rnd() > 0.5, depth = 0.9 + rnd() * 0.9;
+      // szerokie miejsca dostają po dwa płaty, żeby skała się nie rozciągała
+      const parts = wide > 13 ? 2 : 1, w1 = wide / parts;
+      for (let i = 0; i < parts; i++) {
+        const q = o - wide / 2 + w1 * (i + 0.5);
+        const C = t.alongX
+          ? mat4(mid, r.h, flip ? q + w1 / 2 : q - w1 / 2, flip ? Math.PI : 0, len, w1, depth, Math.PI / 2)
+          : mat4(q, r.h, flip ? mid + len / 2 : mid - len / 2, flip ? Math.PI : 0, w1, len, depth, Math.PI / 2);
+        sectors.add('ceil', bend(t, mid, C, 0, true));
+      }
     }
   }
 
@@ -2006,66 +1688,124 @@ export function buildGiantMine(def: InteriorDef): GiantMineHandle {
     sectors.add('bulb', mat4(x, y - 0.06, z));
   };
   for (const r of rects) {
-    if (r.chamber) continue;
-    const mid = r.alongX ? (r.minZ + r.maxZ) / 2 : (r.minX + r.maxX) / 2;
-    const hw = (r.alongX ? r.maxZ - r.minZ : r.maxX - r.minX) / 2;
-    const ry = r.alongX ? 0 : Math.PI / 2;
-    /** Punkt chodnika: `s` wzdłuż osi, `o` w bok od osi. */
-    const at = (s: number, y: number, o: number, turn = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0): THREE.Matrix4 =>
-      mat4(r.alongX ? s : mid + o, y, r.alongX ? mid + o : s, ry + turn, sx, sy, sz, rx, rz);
-    for (const [a, b] of clearSpans(r, rects, 0.8, false)) {
-      const len = b - a;
-      const n = Math.max(1, Math.round(len / MODULE));
-      const step = len / n;
-      for (let i = 0; i <= n; i++) {
-        const s = a + step * i;
-        for (const e of [-1, 1]) {
-          sectors.add('post', at(s, 0, e * (hw - 0.17), rnd() * 6, 1, r.h - 0.42, 1));
-          // zastrzał pod belką
-          sectors.add('brace', at(s, r.h - 0.86, e * (hw - 0.62), Math.PI / 2, 1, 1, 1, 0, (r.alongX ? 1 : -1) * e * -0.79));
+    const t = r.tunnel;
+    if (!t) continue;
+    const hw = t.hw, ry = t.alongX ? 0 : Math.PI / 2;
+    /**
+     * Element chodnika: `s` wzdłuż osi, `o` w bok (przy `side` ≠ 0 liczone od podstawowej ściany po tej stronie,
+     * dodatnie = do środka), `roof` = wysokość liczona ze stropem.
+     */
+    const put = (kind: ModuleKind, s: number, y: number, o: number, side: -1 | 0 | 1 = 0, q: { turn?: number; sx?: number; sy?: number; sz?: number; rx?: number; rz?: number; roof?: boolean; mid?: number } = {}): void => {
+      const lat = t.at + (side ? side * (hw - o) : o);
+      const M = mat4(t.alongX ? s : lat, y, t.alongX ? lat : s, ry + (q.turn ?? 0), q.sx ?? 1, q.sy ?? 1, q.sz ?? 1, q.rx ?? 0, q.rz ?? 0);
+      sectors.add(kind, bend(t, q.mid ?? s, M, side, q.roof));
+    };
+    /** Zwrot elementu przy ścianie: jego +Z patrzy do środka chodnika. */
+    const inward = (side: -1 | 1): number => (t.alongX ? (side < 0 ? 0 : Math.PI) : (side < 0 ? 0 : Math.PI));
+    /** Rama z dwóch słupów i stropnicy; w szerokich miejscach dochodzi podpora pośrodku. */
+    const frame = (s: number, k: number): void => {
+      const wl = along(t, t.wl, s), wr = along(t, t.wr, s), dh = along(t, t.dh, s), H = r.h + dh, wide = hw * 2 + wl + wr;
+      for (const e of [-1, 1] as const) {
+        put('post', s, 0, 0.17, e, { turn: rnd() * 6, sx: k, sy: H - 0.42, sz: k });
+        if (wide < 12) put('brace', s, H - 0.86, 0.62, e, { turn: Math.PI / 2, rz: (t.alongX ? 1 : -1) * e * -0.79 });
+      }
+      if (wide > 13.5) for (const e of [-1, 1]) if ((e < 0 ? wl : wr) > 2.4) put('post', s, 0, e * (hw - 0.4), 0, { sx: k * 1.15, sy: H - 0.42, sz: k * 1.15 });
+      put('beam', s, H - 0.42, (wr - wl) / 2, 0, { turn: Math.PI / 2, sx: wide - 0.02, sy: 0.9 + k * 0.2 });
+    };
+    for (const [from, to] of clearSpans(r, rects, 0.8, false)) {
+      let duct = false;
+      for (const [a, b] of cells(from, to)) {
+        const mid = (a + b) / 2, len = b - a;
+        const lining = t.lining[Math.max(0, Math.min(t.lining.length - 1, Math.round((mid - 5 - t.s0) / CELL)))] as Lining;
+        const wl = along(t, t.wl, mid), wr = along(t, t.wr, mid);
+        const old = lining === Lining.Old, live = t.live && !old;
+        if (!old || rnd() < 0.5) {
+          put('cable', mid, 3.62, 0.36, 1, { sx: len });
+          put('cable', mid, 3.5, 0.36, 1, { sx: len });
         }
-        sectors.add('beam', at(s, r.h - 0.42, 0, Math.PI / 2, hw * 2 - 0.02, 1, 1));
-        if (i === n) break;
-        sectors.add('cable', at(s + step / 2, 3.62, hw - 0.36, 0, step));
-        sectors.add('cable', at(s + step / 2, 3.5, hw - 0.36, 0, step));
-        sectors.add('pipe', at(s + step / 2, 3.3, -(hw - 0.42), 0, step));
-        // kryształy przy spągu
-        if (rnd() < 0.55) {
-          const side = rnd() > 0.5 ? 1 : -1;
-          const u = s + step * (0.2 + rnd() * 0.6);
-          for (let c = 0; c < 3; c++) {
-            const h = 0.3 + rnd() * 0.75;
-            sectors.add('crystal', at(u + (c - 1) * 0.24, -0.05, side * (hw - 0.12 - rnd() * 0.1), rnd() * 6, h * 0.16, h, h * 0.16, (rnd() - 0.5) * 0.8, (rnd() - 0.5) * 0.8));
+        put('pipe', mid, 3.3, 0.42, -1, { sx: len });
+        // lutniociąg wentylacyjny pod stropem, odcinkami
+        if (rnd() < 0.07) duct = !duct;
+        if (duct && live && lining !== Lining.Arch) put('duct', mid, r.h - 0.62, -hw + 1.3, 0, { sx: len, roof: true });
+        switch (lining) {
+          case Lining.Timber:
+            frame(a + len * (0.1 + rnd() * 0.3), 0.92 + rnd() * 0.3);
+            if (rnd() < 0.6) frame(a + len * (0.6 + rnd() * 0.3), 0.92 + rnd() * 0.3);
+            break;
+          case Lining.Arch:
+            for (let i = 0; i < 4; i++) {
+              const s = a + len * ((i + 0.5) / 4), L = along(t, t.wl, s), R = along(t, t.wr, s);
+              put('rib', s, -0.1, (R - L) / 2, 0, { turn: Math.PI / 2, sx: hw * 2 + L + R - 0.24, sy: r.h + along(t, t.dh, s) + 0.02 });
+            }
+            for (const e of [-1, 1] as const) if ((e < 0 ? wl : wr) < 2 && rnd() < 0.6) put('lag', mid, 0, 0.02, e, { turn: inward(e), sx: len, sy: 0.92 });
+            break;
+          case Lining.Bare:
+            for (let i = 0; i < 5; i++) put('bolt', a + rnd() * len, r.h - 0.3, (rnd() - 0.5) * hw * 1.5, 0, { roof: true });
+            if (rnd() < 0.5) {
+              const e = rnd() < 0.5 ? -1 : 1, q = 0.35 + rnd() * 0.55;
+              put('boulder', a + rnd() * len, q * 0.35, 0.5, e, { turn: rnd() * 6, sx: q, sy: q * 0.8, sz: q, rx: rnd() * 3 });
+            }
+            break;
+          case Lining.Concrete:
+            for (const e of [-1, 1] as const) if ((e < 0 ? wl : wr) < 3) put('lining', mid, 0, 0, e, { turn: inward(e), sx: len });
+            break;
+          case Lining.Lagged:
+            for (const s of [a + len * 0.25, a + len * 0.75]) frame(s, 1.05);
+            for (const e of [-1, 1] as const) put('lag', mid, 0, 0.02, e, { turn: inward(e), sx: len });
+            break;
+          case Lining.Old:
+            if (rnd() < 0.7) frame(a + len * (0.2 + rnd() * 0.6), 0.8 + rnd() * 0.25);
+            if (rnd() < 0.45) {
+              const e = rnd() < 0.5 ? -1 : 1;
+              put('post', a + rnd() * len, 0.05, 1.25, e, { sy: 3.2 + rnd(), rx: (rnd() - 0.5) * 0.3, rz: (rnd() - 0.5) * 0.5 });
+            }
+            for (let i = 0; i < 3; i++) { const e = rnd() < 0.5 ? -1 : 1, q = 0.2 + rnd() * 0.6; put('boulder', a + rnd() * len, q * 0.35, 0.3 + rnd() * 0.9, e, { turn: rnd() * 6, sx: q, sy: q * 0.8, sz: q, rx: rnd() * 3 }); }
+            break;
+        }
+        // kryształy przy spągu; w gołej skale całe gniazda
+        if (lining !== Lining.Concrete && rnd() < (lining === Lining.Bare || old ? 0.85 : 0.4)) {
+          const e = rnd() > 0.5 ? 1 : -1, u = a + len * (0.2 + rnd() * 0.6), big = lining === Lining.Bare ? 1.5 : 1;
+          for (let c = 0; c < 4; c++) {
+            const h = (0.3 + rnd() * 0.75) * big;
+            put('crystal', u + (c - 1.5) * 0.24, -0.05, 0.12 + rnd() * 0.12, e, { turn: rnd() * 6, sx: h * 0.16, sy: h, sz: h * 0.16, rx: (rnd() - 0.5) * 0.8, rz: (rnd() - 0.5) * 0.8 });
           }
+        }
+        // drobiazgi pod ścianą, nieregularnie
+        if (live && wl < 2 && wr < 2 && rnd() < 0.075 && a > from + 6 && b < to - 6) {
+          const e = rnd() > 0.5 ? 1 : -1, u = mid - 1, o = 0.95;
+          if (rnd() > 0.5) {
+            put('crate', u, 0, o, e, { turn: (rnd() - 0.5) * 0.2 });
+            put('crate', u + 0.1, 0.63, o, e, { turn: (rnd() - 0.5) * 0.3 });
+            put('crate', u + 1.3, 0, o, e, { turn: (rnd() - 0.5) * 0.2 });
+          } else {
+            put('barrel', u, 0, o, e);
+            put('barrel', u + 0.72, 0, o - 0.1, e);
+            put('barrel', u + 1.5, 0.3, o, e, { rx: Math.PI / 2 });
+          }
+          const lat = t.at + along(t, t.off, u) + e * (hw + (e < 0 ? wl : wr) - o), y = along(t, t.y, u);
+          if (t.alongX) block(u - 0.6, u + 1.9, lat - 0.45, lat + 0.45, y);
+          else block(lat - 0.45, lat + 0.45, u - 0.6, u + 1.9, y);
         }
       }
-      // lampy: równy rytm, co druga oprawa wygaszona
-      const lamps = Math.max(1, Math.round(len / LAMP_STEP));
-      const gap = len / lamps;
-      for (let i = 0; i < lamps; i++) {
-        const s = a + gap * (i + 0.5);
-        const x = r.alongX ? s : mid;
-        const z = r.alongX ? mid : s;
-        lampAt(x, r.h - 1.1, z);
-        if (i > 0) sectors.add('lamp', at(s - gap / 2, r.h - 1.1, 0));
-        points.push({ x, y: r.h - 1.35, z, color: SODIUM, power: 62, range: 32, fault: rnd() < 0.12 ? 0.2 + rnd() : 0 });
-        // co kilka lamp: skrzynie albo beczki porzucone pod ścianą
-        if (i % 3 === 1) {
-          const side = rnd() > 0.5 ? 1 : -1;
-          const u = s + 3 + rnd() * 5;
-          if (u > b - 4) continue;
-          const o = side * (hw - 0.95);
-          if (rnd() > 0.5) {
-            sectors.add('crate', at(u, 0, o, (rnd() - 0.5) * 0.2));
-            sectors.add('crate', at(u + 0.1, 0.63, o, (rnd() - 0.5) * 0.3));
-            sectors.add('crate', at(u + 1.3, 0, o, (rnd() - 0.5) * 0.2));
-          } else {
-            sectors.add('barrel', at(u, 0, o));
-            sectors.add('barrel', at(u + 0.72, 0, o + side * 0.1));
-            sectors.add('barrel', at(u + 1.5, 0.3, o, 0, 1, 1, 1, Math.PI / 2));
-          }
-          if (r.alongX) block(u - 0.6, u + 1.9, mid + o - 0.4, mid + o + 0.4);
-          else block(mid + o - 0.4, mid + o + 0.4, u - 0.6, u + 1.9);
+      // lampy: rytm i rodzaj zależą od obudowy, w starych chodnikach prawie ich nie ma
+      for (let s = from + 9 + rnd() * 9; s < to - 5;) {
+        const lining = t.lining[Math.max(0, Math.min(t.lining.length - 1, Math.round((s - 5 - t.s0) / CELL)))] as Lining;
+        const y = along(t, t.y, s) + along(t, t.dh, s) + r.h - (lining === Lining.Arch ? 0.95 : 1.1), side = along(t, t.off, s) + t.at;
+        const x = t.alongX ? s : side, z = t.alongX ? side : s;
+        const fault = rnd() < 0.12 ? 0.2 + rnd() : 0;
+        if (lining === Lining.Old) {
+          sectors.add('lamp', mat4(x, y, z));
+          if (rnd() < 0.3) { sectors.add('bulb', mat4(x, y - 0.06, z)); points.push({ x, y: y - 0.25, z, color: 0xff9a4e, power: 40, range: 26, fault: 0.4 + rnd() }); }
+          s += 34 + rnd() * 30;
+        } else if (lining === Lining.Concrete) {
+          put('tubeBox', s, y - along(t, t.y, s) + 0.5, 0);
+          put('tube', s, y - along(t, t.y, s) + 0.5, 0);
+          points.push({ x, y, z, color: 0xe6efdc, power: 120, range: 34, fault });
+          s += 24 + rnd() * 6;
+        } else {
+          lampAt(x, y, z);
+          points.push({ x, y: y - 0.25, z, color: lining === Lining.Bare ? 0xffd19a : SODIUM, power: 92 + rnd() * 34, range: 34, fault });
+          s += 27 + rnd() * 16;
         }
       }
     }
@@ -2075,24 +1815,24 @@ export function buildGiantMine(def: InteriorDef): GiantMineHandle {
   for (const e of MINE_RAIL_EDGES) {
     const a = rails.get(e.from)!;
     const b = rails.get(e.to)!;
-    const d = DIRS[dirOf(a.node, b.node)];
-    const total = Math.abs(b.node.x - a.node.x) + Math.abs(b.node.z - a.node.z);
-    const from = a.turn ? TURN_R - 0.02 : 0;
-    const to = total - (b.turn ? TURN_R - 0.02 : 0);
-    const ry = d.x !== 0 ? 0 : Math.PI / 2;
-    const n = Math.max(1, Math.ceil((to - from) / 30));
-    const step = (to - from) / n;
-    for (let i = 0; i < n; i++) {
-      const s = from + step * (i + 0.5);
-      for (const o of [-GAUGE, GAUGE]) sectors.add('rail', mat4(a.node.x + d.x * s + (d.z ? o : 0), 0, a.node.z + d.z * s + (d.x ? o : 0), ry, step));
+    const t = tunnelOf(a.node.x, a.node.z, b.node.x, b.node.z);
+    if (!t) continue;
+    const pa = t.alongX ? a.node.x : a.node.z, pb = t.alongX ? b.node.x : b.node.z;
+    const [lo, hi] = pa < pb ? [a, b] : [b, a];
+    const from = Math.min(pa, pb) + (lo.turn ? TURN_R - 0.02 : 0), to = Math.max(pa, pb) - (hi.turn ? TURN_R - 0.02 : 0);
+    const ry = t.alongX ? 0 : Math.PI / 2;
+    for (const [c, d] of cells(from, to)) {
+      const mid = (c + d) / 2, k = (d - c) / CELL;
+      for (const o of [-GAUGE, GAUGE]) sectors.add('rail', bend(t, mid, mat4(t.alongX ? mid : t.at + o, 0, t.alongX ? t.at + o : mid, ry, d - c), 0));
+      sectors.add('sleepers', bend(t, mid, mat4(t.alongX ? mid : t.at, 0, t.alongX ? t.at : mid, ry, k), 0));
     }
-    for (let s = from + 0.35; s < to; s += 0.95) sectors.add('sleeper', mat4(a.node.x + d.x * s, 0, a.node.z + d.z * s, ry + (rnd() - 0.5) * 0.05));
   }
   for (const { node, exits, turn } of rails.values()) {
     if (turn) {
-      sectors.add('plate', mat4(node.x, 0, node.z));
-      if (exits.has('n') || exits.has('s')) for (const o of [-GAUGE, GAUGE]) sectors.add('rail', mat4(node.x + o, 0.005, node.z, Math.PI / 2, TURN_R * 2));
-      if (exits.has('e') || exits.has('w')) for (const o of [-GAUGE, GAUGE]) sectors.add('rail', mat4(node.x, 0, node.z + o, 0, TURN_R * 2));
+      const y = stationLevel(node.id);
+      sectors.add('plate', mat4(node.x, y, node.z));
+      if (exits.has('n') || exits.has('s')) for (const o of [-GAUGE, GAUGE]) sectors.add('rail', mat4(node.x + o, y + 0.005, node.z, Math.PI / 2, TURN_R * 2));
+      if (exits.has('e') || exits.has('w')) for (const o of [-GAUGE, GAUGE]) sectors.add('rail', mat4(node.x, y, node.z + o, 0, TURN_R * 2));
     }
   }
 
@@ -2108,38 +1848,45 @@ export function buildGiantMine(def: InteriorDef): GiantMineHandle {
     const to = destination(rails, from, via);
     return to ? [to.chamber.label.split(' — ')[0].toUpperCase(), `${to.chamber.sector.split(' — ')[0]} · ${to.dist} m`] : null;
   };
-  const zoneOf = (g: THREE.Group, x: number, z: number, rx: number, rz: number): Zone => {
-    g.position.set(x, 0, z);
+  const zoneOf = (g: THREE.Group, x: number, y: number, z: number, rx: number, rz: number): Zone => {
+    g.position.set(x, y, z);
     group.add(g);
     const zone = { group: g, minX: x - rx, maxX: x + rx, minZ: z - rz, maxZ: z + rz };
     zones.push(zone);
     return zone;
   };
-  for (const { node, exits } of rails.values()) {
-    if (node.id.startsWith('ch_') || exits.size < 2 || !rails.get(node.id)!.turn) continue;
-    lampAt(node.x, 4.1, node.z);
-    points.push({ x: node.x, y: 3.85, z: node.z, color: SODIUM, power: 78, range: 34, fault: 0 });
+  for (const { node, exits, turn } of rails.values()) {
+    if (/^(ch|cv)_/.test(node.id) || exits.size < 2 || !turn) continue;
+    const y = stationLevel(node.id);
+    lampAt(node.x, y + 4.1, node.z);
+    points.push({ x: node.x, y: y + 3.85, z: node.z, color: SODIUM, power: 78, range: 34, fault: 0 });
     const k = new Kit();
     for (const [dir, via] of exits) {
       const lines = course(node, via);
       if (lines) board(k, lines, DIRS[dir].x * 5.6, 4.2, DIRS[dir].z * 5.6, FACE[dir], 'ROZJAZD — ZWOLNIJ');
     }
-    zoneOf(k.finish(), node.x, node.z, 8, 8);
+    k.plane(signs.of([`POZIOM ${Math.round(y)} m`], 3.4, { bg: '#d8d1b6', fg: '#1b1914', border: '#1b1914', glow: 0.35 }), 1.5, 0.44, 0, 3.55, 0.03);
+    k.plane(signs.of([`POZIOM ${Math.round(y)} m`], 3.4, { bg: '#d8d1b6', fg: '#1b1914', border: '#1b1914', glow: 0.35 }), 1.5, 0.44, 0, 3.55, -0.03, { ry: Math.PI });
+    zoneOf(k.finish(), node.x, y, node.z, 8, 8);
   }
   // słupki kilometrowe Przekopu Głównego
   {
-    const free = clearSpans(rects.find((r) => !r.chamber && !r.alongX && r.minX < 0 && r.maxX > 0)!, rects, 3, false);
+    const main = rects.find((r) => r.tunnel && !r.alongX && r.minX < 0 && r.maxX > 0)!, t = main.tunnel!;
+    const free = clearSpans(main, rects, 3, false);
     for (let km = 250; km < 5300; km += 250) {
-      if (!free.some(([a, b]) => -km > a && -km < b)) continue;
-      const k = new Kit();
-      const mat = signs.of([`KM ${(km / 1000).toFixed(2).replace('.', ',')}`], 2.6, { bg: '#d8d1b6', fg: '#1b1914', border: '#1b1914', glow: 0.3 });
-      k.plane(mat, 1.3, 0.5, 4.52, 2.1, 0, { ry: -Math.PI / 2 });
-      zoneOf(k.finish(), 0, -km, 6, 2);
+      if (!free.some(([a, b]) => -km > a && -km < b) || along(t, t.wr, -km) > 2.2) continue;
+      const k = new Kit(), y = along(t, t.y, -km);
+      const mat = signs.of([`KM ${(km / 1000).toFixed(2).replace('.', ',')}`, `${Math.round(y)} m`], 2, { bg: '#d8d1b6', fg: '#1b1914', border: '#1b1914', glow: 0.3 });
+      k.plane(mat, 1.2, 0.6, 0, 2.1, 0, { ry: -Math.PI / 2 });
+      k.box(m.iron, 0.05, 0.7, 1.3, 0.04, 1.75, 0);
+      zoneOf(k.finish(), t.at + along(t, t.off, -km) + t.hw + along(t, t.wr, -km) - 0.46, y, -km, 6, 2);
     }
   }
 
   // ── 6. Komory ─────────────────────────────────────────────────────────────
   for (const c of MINE_CHAMBERS) {
+    if (c.kind === 'cavern') continue;
+    const level = stationLevel(c.id);
     const k = new Kit();
     const info = rails.get(c.id)!;
     const exits = new Set(info.exits.keys());
@@ -2147,16 +1894,16 @@ export function buildGiantMine(def: InteriorDef): GiantMineHandle {
     const cold = c.kind === 'infirmary' || c.kind === 'lab';
     const room: Room = {
       c, k, m, signs, rnd, exits, def,
-      block: (x, z, w, d) => block(c.x + x - w / 2, c.x + x + w / 2, c.z + z - d / 2, c.z + z + d / 2),
+      block: (x, z, w, d) => block(c.x + x - w / 2, c.x + x + w / 2, c.z + z - d / 2, c.z + z + d / 2, level),
       lamp: (x, z, o = {}) => {
         const y = o.y ?? Math.min(c.height - 1.3, 6.4);
         k.cyl(m.green, 0.14, 0.52, 0.3, x, y, z, { seg: 18, open: true });
         k.cyl(m.green, 0.14, 0.14, 0.18, x, y + 0.22, z, { seg: 12 });
         k.cyl(m.black, 0.02, 0.02, Math.max(0.1, c.height - y - 0.3), x, (c.height + y + 0.3) / 2, z, { seg: 5 });
         k.ball(o.bulb ?? m.bulb, 0.2, x, y - 0.08, z);
-        points.push({ x: c.x + x, y: y - 0.35, z: c.z + z, color: o.color ?? SODIUM, power: o.power ?? 120, range: Math.max(26, c.w * 0.8), fault: 0 });
+        points.push({ x: c.x + x, y: level + y - 0.35, z: c.z + z, color: o.color ?? SODIUM, power: o.power ?? 120, range: Math.max(26, c.w * 0.8), fault: 0 });
       },
-      light: (x, y, z, color, power, range) => points.push({ x: c.x + x, y, z: c.z + z, color, power, range, fault: 0 }),
+      light: (x, y, z, color, power, range) => points.push({ x: c.x + x, y: level + y, z: c.z + z, color, power, range, fault: 0 }),
       tick: (fn) => ticks.push(fn),
     };
 
@@ -2170,9 +1917,7 @@ export function buildGiantMine(def: InteriorDef): GiantMineHandle {
     const style = cold ? { color: 0xffe6c4, bulb: m.bulbCold } : {};
     const dim = c.kind === 'old_workings' || c.kind === 'seal_1962' ? 0.55 : 1;
     const [qx, qz] = [c.w / 4, c.d / 4];
-    if (c.kind !== 'cavern') {
-      for (const [x, z] of [[-qx, -qz], [qx, -qz], [-qx, qz], [qx, qz]] as const) room.lamp(x, z, { ...style, power: (c.height > 9 ? 165 : 120) * dim });
-    }
+    for (const [x, z] of [[-qx, -qz], [qx, -qz], [-qx, qz], [qx, qz]] as const) room.lamp(x, z, { ...style, power: (c.height > 9 ? 165 : 120) * dim });
 
     FURNISH[c.kind](room);
 
@@ -2187,7 +1932,7 @@ export function buildGiantMine(def: InteriorDef): GiantMineHandle {
           const h = 0.4 + rnd() * 1.1;
           const e = 0.15 + rnd() * 0.22;
           const [x, z] = v.x ? [v.x * (c.w / 2 - e), u + (j - 1.5) * 0.3] : [u + (j - 1.5) * 0.3, v.z * (c.d / 2 - e)];
-          sectors.add('crystal', mat4(c.x + x, -0.05, c.z + z, rnd() * 6, h * 0.17, h, h * 0.17, (rnd() - 0.5) * 0.7, (rnd() - 0.5) * 0.7));
+          sectors.add('crystal', mat4(c.x + x, level - 0.05, c.z + z, rnd() * 6, h * 0.17, h, h * 0.17, (rnd() - 0.5) * 0.7, (rnd() - 0.5) * 0.7));
         }
       }
     }
@@ -2214,11 +1959,11 @@ export function buildGiantMine(def: InteriorDef): GiantMineHandle {
 
     const g = k.finish();
     g.name = `mine-${c.id}`;
-    const zone = zoneOf(g, c.x, c.z, c.w / 2 + 3, c.d / 2 + 3);
+    const zone = zoneOf(g, c.x, level, c.z, c.w / 2 + 3, c.d / 2 + 3);
     for (const fn of ticks) updaters.push({ zone, fn });
   }
 
-  // ── 7. Składanie i pętla ──────────────────────────────────────────────────
+  // ── 7. Składanie ──────────────────────────────────────────────────────────
   zones.push(...sectors.build(moduleSet(m), group));
   // bryły stoją w miejscu; ruchome części mają własne macierze lokalne
   for (const z of zones) {
@@ -2226,27 +1971,142 @@ export function buildGiantMine(def: InteriorDef): GiantMineHandle {
     z.group.matrixAutoUpdate = false;
   }
   const pool = new LightPool(points, group);
-  let lastX = Infinity;
-  let lastZ = Infinity;
+  const people = new Workforce(m, group);
+  const attach = (b: BuiltCavern): void => {
+    group.add(b.group);
+    for (const q of b.blocks) blocks.add(q);
+    points.push(...b.points);
+    stale = true;
+  };
+  let stale = true;
 
-  const update = (t: number, playerX?: number, playerZ?: number): void => {
+  // ── 8. Wnęki przy chodnikach ──────────────────────────────────────────────
+  const ticking = new Map<string, BuiltCavern>();
+  const bays = new BayStreamer(m, signs, {
+    open: (key, b, crew) => {
+      attach(b);
+      people.add(key, crew);
+      if (b.ticks.length) ticking.set(key, b);
+    },
+    close: (key, b) => {
+      people.remove(key);
+      ticking.delete(key);
+      group.remove(b.group);
+      b.group.traverse((o) => { if (o instanceof THREE.Mesh) (o.geometry as THREE.BufferGeometry).dispose(); });
+      for (const q of b.blocks) blocks.delete(q);
+      const gone = new Set(b.points);
+      let n = 0;
+      for (const p of points) if (!gone.has(p)) points[n++] = p;
+      points.length = n;
+      stale = true;
+    },
+  });
+
+  // ── 9. Groty ──────────────────────────────────────────────────────────────
+  const caves: CaveSlot[] = mineCaverns().map((c) => ({ c, work: null, built: null, fog: 0.0052 - 0.0032 * smooth(120, 400, Math.max(c.w, c.d)) }));
+  const boxDist = (c: MineCavern, x: number, z: number): number => Math.hypot(Math.max(Math.abs(x - c.x) - c.w / 2, 0), Math.max(Math.abs(z - c.z) - c.d / 2, 0));
+  const dig = (s: CaveSlot, budget: number): void => {
+    s.work ??= buildCavern(s.c, m, signs, makeRng(s.c.seed * 7919 + 13));
+    const t0 = performance.now();
+    do {
+      const r = s.work.next();
+      if (r.done) {
+        s.built = r.value;
+        s.work = null;
+        attach(s.built);
+        return;
+      }
+    } while (performance.now() - t0 < budget);
+  };
+  const staff = (s: CaveSlot): Worker[] => {
+    const { c, built } = s;
+    return built!.miners.map((w) => {
+      const ground = (x: number, z: number): number => c.level + cavernFloor(c, x - c.x, z - c.z);
+      return {
+        x: c.x + w.x, z: c.z + w.z, y: w.y !== undefined ? c.level + w.y : ground(c.x + w.x, c.z + w.z), ry: w.ry, act: w.act, civil: w.civil, female: w.female,
+        to: w.to && ([c.x + w.to[0], c.z + w.to[1]] as const), ground: w.to && w.y === undefined ? ground : undefined,
+      };
+    });
+  };
+  const AMBIENT: Record<MineCavern['kind'], [number, number]> = { pit: [0x3a2c1c, 0x241a10], lake: [0x1d3a40, 0x10403a], chapel: [0x6a4c2c, 0x4a3420], crystal: [0x36444c, 0x2a2c2c], pillars: [0x3a2c1c, 0x2a1e12], town: [0x54402a, 0x32261a], breach: [0x1a3434, 0x14302c] };
+  const tint = new THREE.Color();
+  const lightCave = (s: CaveSlot | null): void => {
+    if (!s?.built) {
+      flood.uFloodMin.value.set(1, 1, 1);
+      flood.uFloodMax.value.set(-1, -1, -1);
+      return;
+    }
+    const { c, built } = s;
+    flood.uFloodMin.value.set(c.x - c.w / 2 - 3, c.level - 120, c.z - c.d / 2 - 3);
+    flood.uFloodMax.value.set(c.x + c.w / 2 + 3, c.level + c.roof + 30, c.z + c.d / 2 + 3);
+    for (let i = 0; i < FLOODS; i++) {
+      const l = built.lamps[i];
+      flood.uFloodPos.value[i].set(l ? c.x + l.x : 0, l ? c.level + l.y : 0, l ? c.z + l.z : 0, l ? l.power : 0);
+      if (l) { tint.setHex(l.color); flood.uFloodCol.value[i].set(tint.r, tint.g, tint.b); }
+    }
+    const [sky, low] = AMBIENT[c.kind];
+    tint.setHex(sky); flood.uFloodSky.value.set(tint.r, tint.g, tint.b).multiplyScalar(2.2);
+    tint.setHex(low); flood.uFloodGround.value.set(tint.r, tint.g, tint.b).multiplyScalar(2.2);
+  };
+
+  // ── 10. Pętla ─────────────────────────────────────────────────────────────
+  let lastX = Infinity, lastY = Infinity, lastZ = Infinity;
+  let nearX = Infinity, nearY = Infinity, nearZ = Infinity;
+  let lastT = 0, fog = FOG_TUNNEL, lit: CaveSlot | null = null;
+
+  const update = (t: number, playerX?: number, playerZ?: number, playerY = 0): void => {
     const known = playerX !== undefined && playerZ !== undefined;
     const px = playerX ?? def.spawnX;
     const pz = playerZ ?? def.spawnZ;
-    if (Math.hypot(px - lastX, pz - lastZ) > 0.4) {
-      lastX = px;
-      lastZ = pz;
-      pool.assign(px, pz);
+    const dt = Math.min(0.1, Math.max(0, t - lastT));
+    lastT = t;
+    const jump = Math.hypot(px - lastX, pz - lastZ) > 40;
+
+    bays.update(px, pz, jump);
+    // groty: najbliższa niegotowa dostaje czas tej klatki; tuż przed graczem kończymy od razu
+    let near: CaveSlot | null = null, nd = Infinity, next: CaveSlot | null = null, wd = CAVE_START;
+    for (const s of caves) {
+      const d = boxDist(s.c, px, pz);
+      if (d < nd) { nd = d; near = s; }
+      if (!s.built && d < wd) { wd = d; next = s; }
+      if (s.built) s.built.group.visible = d < VIEW;
+    }
+    if (next) dig(next, wd < CAVE_MUST ? Infinity : CAVE_BUDGET);
+    if (near?.built) near.built.group.visible = nd < VIEW;
+    const want = near?.built && nd < VIEW ? near : null;
+    if (want !== lit) {
+      if (lit) people.remove(lit.c.id);
+      if (want) people.add(want.c.id, staff(want));
+      lit = want;
+      lightCave(want);
+    }
+    fog = near ? THREE.MathUtils.lerp(near.fog, FOG_TUNNEL, smooth(-6, 55, nd)) : FOG_TUNNEL;
+
+    if (stale || Math.hypot(px - lastX, pz - lastZ, playerY - lastY) > 0.4) {
+      lastX = px; lastY = playerY; lastZ = pz;
+      pool.assign(px, pz, playerY + 2);
       for (const z of zones) {
         const dx = Math.max(z.minX - px, 0, px - z.maxX);
         const dz = Math.max(z.minZ - pz, 0, pz - z.maxZ);
         z.group.visible = !known || dx * dx + dz * dz < VIEW * VIEW;
       }
     }
+    if (stale || Math.hypot(px - nearX, pz - nearZ) > 8 || Math.abs(playerY - nearY) > 0.8) {
+      nearX = px; nearY = playerY; nearZ = pz;
+      colliders.length = 0;
+      for (const b of blocks) {
+        if (b.minX > px + 26 || b.maxX < px - 26 || b.minZ > pz + 26 || b.maxZ < pz - 26 || Math.abs(b.y - playerY) > 2.6) continue;
+        colliders.push(b);
+      }
+    }
+    stale = false;
     pool.flicker(t);
     for (const u of updaters) if (known ? u.zone.group.visible : u.zone.minZ > -40) u.fn(t);
+    if (lit?.built) for (const fn of lit.built.ticks) fn(t, dt);
+    for (const b of ticking.values()) for (const fn of b.ticks) fn(t, dt);
+    people.update(t);
   };
-  update(0, def.spawnX, def.spawnZ);
+  update(0, def.spawnX, def.spawnZ, mineTrack(def.spawnX, def.spawnZ));
 
-  return { group, colliders, bounds: MINE_BOUNDS, update };
+  return { group, colliders, bounds: MINE_BOUNDS, update, fogDensity: () => fog };
 }
