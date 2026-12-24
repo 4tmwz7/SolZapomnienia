@@ -8,6 +8,7 @@
 
 import { B, TYPES, type P, type Part, type TypeFn, type TypeName, type V2 } from './CityTypes';
 import * as story from '../data/capitalStory';
+import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import { MASSIF_ROADS } from '../data/massif';
 import { WILD_ROADS } from '../data/wildlands';
 import { REAL_ESTATE_LIST } from '../data/agriBusiness';
@@ -126,16 +127,16 @@ const squares = CITY_SQUARES;
 const parks = CITY_AREAS.filter((a) => a.style === 'park');
 
 // szybkie „czy tu jest jezdnia, rzeka albo tor”: drobna siatka z odcinkami już poszerzonymi
-interface Seg { ax: number; az: number; dx: number; dz: number; half: number }
+interface Seg { ax: number; az: number; dx: number; dz: number; half: number; road: boolean }
 const LCELL = 32;
 let lanes: Map<number, Seg[]> | null = null;
 function laneGrid(): Map<number, Seg[]> {
   if (lanes) return lanes;
   const grid = (lanes = new Map());
-  const add = (pts: ReadonlyArray<V2>, half: number): void => {
+  const add = (pts: ReadonlyArray<V2>, half: number, road = true): void => {
     for (let k = 1; k < pts.length; k++) {
       const [ax, az] = pts[k - 1], [bx, bz] = pts[k];
-      const seg = { ax, az, dx: bx - ax, dz: bz - az, half };
+      const seg = { ax, az, dx: bx - ax, dz: bz - az, half, road };
       for (let i = Math.floor((Math.min(ax, bx) - half - 2) / LCELL); i <= Math.floor((Math.max(ax, bx) + half + 2) / LCELL); i++) {
         for (let j = Math.floor((Math.min(az, bz) - half - 2) / LCELL); j <= Math.floor((Math.max(az, bz) + half + 2) / LCELL); j++) {
           const list = grid.get(kkey(i, j));
@@ -146,19 +147,24 @@ function laneGrid(): Map<number, Seg[]> {
     }
   };
   for (const s of CITY_STREETS) add(s.pts, s.width / 2);
-  add(CITY_RIVER.pts, CITY_RIVER.width / 2 + 8);
-  add(CITY_RAIL, 8);
+  add(CITY_RIVER.pts, CITY_RIVER.width / 2 + 8, false);
+  add(CITY_RAIL, 8, false);
   // drogi zamiejskie: pas wolny na pół jezdni i 4 m pobocza
   for (const r of WILD_ROADS) add(r.pts, (r.kind === 'szosa' ? 9 : 5) / 2 + 4);
   for (const r of MASSIF_ROADS) add(r.pts, 7.2 / 2 + 4);
+  for (const pts of CAPITAL_LINK_ROADS) add(pts.map(([x, z]): V2 => [x, z]), 6.4 + 4);
   return grid;
 }
 
+/** Czy punkt leży na jezdni (także na skrzyżowaniu z inną ulicą albo na łączniku do A-47). */
+export const onRoadway = (x: number, z: number, clear: number): boolean => onLane(x, z, clear, true);
+
 /** Czy punkt leży bliżej niż `clear` od krawędzi jezdni, nabrzeża lub toru. */
-function onLane(x: number, z: number, clear: number): boolean {
+function onLane(x: number, z: number, clear: number, roadOnly = false): boolean {
   const list = laneGrid().get(kkey(Math.floor(x / LCELL), Math.floor(z / LCELL)));
   if (!list) return false;
   for (const s of list) {
+    if (roadOnly && !s.road) continue;
     const l2 = s.dx * s.dx + s.dz * s.dz || 1;
     let t = ((x - s.ax) * s.dx + (z - s.az) * s.dz) / l2;
     t = t < 0 ? 0 : t > 1 ? 1 : t;

@@ -5,7 +5,7 @@
 import { AIRPORT_MAP } from '../data/airport';
 import { CITY_STREETS } from '../data/cityStreets';
 import { WILD_ROADS } from '../data/wildlands';
-import { CAPITAL_LINK_ROADS } from './CapitalWorldBuilder';
+import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import { HIGHWAY_X, HIGHWAY_Z_END, HIGHWAY_Z_START } from './HighwayZoneBuilder';
 import { MOUNTAIN_ROAD } from './MountainZoneBuilder';
 import { PathFinder, RoadGraph, roadSources, type Nearest, type RoadSource } from './RoadGraph';
@@ -139,10 +139,18 @@ class NavRoute {
       more.push({ id, pts, width: 6, lane: 1.5, lanes: 1, limit, prio: 1, city: false, walk: 0, snap: 40 });
     };
     more.push({ id: 'a47', pts: [[HIGHWAY_X, HIGHWAY_Z_START], [HIGHWAY_X, HIGHWAY_Z_END]], width: 14, lane: 3.5, lanes: 1, limit: 17, prio: 4, city: false, walk: 0, snap: 60 });
+    track('plac_szybu', [[HIGHWAY_X, HIGHWAY_Z_END], [12, -2455], [17, -2466], [24, -2468.5], [34, -2468]], 7);
     track('serpentyna', MOUNTAIN_ROAD.map((p) => [p.x, p.z] as const), 8);
     for (const r of WILD_ROADS) if (r.kind === 'polna') track(`p_${r.id}`, r.pts, 9);
     // szosy doliny: bez nich trasa szła prostą kreską od wsi do zapory, przez murki i drzewa
-    for (const c of TERRAIN_CORRIDORS) if (c.kind === 'road') track(c.id, c.nodes.map((p) => [p.x, p.z] as const), 10);
+    for (const c of TERRAIN_CORRIDORS) {
+      if (c.kind !== 'road') continue;
+      let pts = c.nodes.map((p) => [p.x, p.z] as [number, number]);
+      // w Nowym Brzegu nasyp biegnie środkiem placu; jezdnia omija fontannę od północy
+      if (c.id === 'road_stary_nowy_brzeg') pts = [...pts.filter((p) => p[0] < 220), [240, -265.5], [262, -265.5], [278, -268], [284, -278]];
+      track(c.id, pts, 10);
+    }
+    track('rynek_przyplawia', [[-13, -300], [-11.5, -312], [-10, -324]], 7);
     this.graph = new RoadGraph(roadSources(more));
     this.finder = new PathFinder(this.graph);
     for (const s of CITY_STREETS) this.names.set(s.id, s.name ?? '');

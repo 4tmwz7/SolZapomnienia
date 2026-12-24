@@ -2,7 +2,7 @@
  * Po czym jedzie auto gracza. Tanie zapytanie z danych dróg — silnik woła je ok. 10 razy na sekundę.
  */
 import { CITY_SQUARES, cityAreaAt, inCity, nearestStreet } from '../data/cityStreets';
-import { CAPITAL_LINK_ROADS } from './CapitalWorldBuilder';
+import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import { HIGHWAY_X, HIGHWAY_Z_END, HIGHWAY_Z_START } from './HighwayZoneBuilder';
 import { isInsideMountainBounds, MOUNTAIN_ROAD } from './MountainZoneBuilder';
 import { PROMENADE, townStreetEdge } from './SeasidePlan';

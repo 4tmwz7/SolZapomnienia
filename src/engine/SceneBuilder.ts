@@ -4250,12 +4250,13 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
 
     // ── przystanek PKS ──
     {
-      const sx = -25;
-      const sz = -296.5;
+      // na poboczu, przodem do drogi do Sanatorium
+      const sx = -27;
+      const sz = -289;
       const gy = getTerrainHeight(sx, sz);
       const g = new THREE.Group();
       g.position.set(sx, gy, sz);
-      g.rotation.y = -1.15;
+      g.rotation.y = Math.PI + 0.1;
       root.add(g);
       addBox(g, mats.concrete, 0, 0.09, 0, 3.6, 0.18, 2.0, 0, { cast: false });
       for (const px of [-1.55, 1.55]) addBox(g, mats.woodDark, px, 1.25, -0.72, 0.15, 2.5, 0.15);
@@ -7518,8 +7519,8 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
 
     // ── plac zabaw: rdzewiejąca huśtawka i karuzela ──
     {
-      const sx = -339;
-      const sz = -463;
+      const sx = -343;
+      const sz = -478;
       const sy = getTerrainHeight(sx, sz);
       const f = new THREE.Group();
       f.position.set(sx, sy, sz);
@@ -7688,8 +7689,10 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     }
 
     // ── wieże zasuw i kraty ──
+    // suwnica przechodzi nad A-47 (x 3–17), a krata kończy się przed barierą drogi
     const tz = -583.5;
-    const towers: XZ[] = [[-22, tz], [14, tz]];
+    const towers: XZ[] = [[-22, tz], [22.4, tz]];
+    const grateEnd = 1.6;
     for (const [tx, z] of towers) {
       const g = new THREE.Group();
       g.position.set(tx, crest, z);
@@ -7705,7 +7708,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       addCyl(g, mats.ironPale, 2.4, 15.7, -2.5, 0.06, 0.03, 3.2, 6, { cast: false });
       addCollider(tx - 2.8, tx + 2.8, z - 3.5, z + 3.5);
     }
-    addWarningLamp(16.4, crest + 17.4, tz - 2.5, 5, 3.4, 1.2);
+    addWarningLamp(24.8, crest + 17.4, tz - 2.5, 5, 3.4, 1.2);
     {
       // stalowy pomost suwnicy między wieżami
       const a = towers[0][0] + 2.7;
@@ -7718,13 +7721,15 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
         for (let i = 0; i < n; i++) addBox(root, mats.rustDark, a + ((i + 0.5) / n) * w, crest + 8.3, tz + s * 1.3, Math.hypot(w / n, 1.8), 0.12, 0.1, 0, { rz: (i % 2 ? 1 : -1) * Math.atan2(1.8, w / n), cast: false });
       }
       addBox(root, mats.ironPale, x, crest + 9.36, tz, w, 0.1, 2.8);
-      addBox(root, mats.rustDark, x + 4, crest + 9.9, tz, 2.4, 1.0, 2.2);
-      for (const s of [-1, 1]) addCyl(root, mats.iron, x + 4 + s * 0.3, crest + 6.6, tz, 0.03, 0.03, 5.6, 6, { cast: false });
-      addBox(root, mats.iron, x + 4, crest + 3.6, tz, 0.9, 0.7, 0.5);
+      addBox(root, mats.rustDark, x - 8, crest + 9.9, tz, 2.4, 1.0, 2.2);
+      for (const s of [-1, 1]) addCyl(root, mats.iron, x - 8 + s * 0.3, crest + 6.6, tz, 0.03, 0.03, 5.6, 6, { cast: false });
+      addBox(root, mats.iron, x - 8, crest + 3.6, tz, 0.9, 0.7, 0.5);
       // kraty przelewu
-      for (let i = 0; i <= 40; i++) addBox(root, mats.iron, a + 0.3 + (i / 40) * (w - 0.6), crest + 1.1, tz + 1.4, 0.09, 3.2, 0.09, 0, { rx: -0.16, cast: i % 2 === 0 });
-      for (const y of [0.3, 1.5, 2.6]) addBox(root, mats.rustDark, x, crest + y, tz + 1.4 + (y - 1.1) * -0.16, w, 0.16, 0.18);
-      addCollider(a, b, tz - 1, tz + 2);
+      const gw = grateEnd - a;
+      for (let i = 0; i <= 40; i++) addBox(root, mats.iron, a + 0.3 + (i / 40) * (gw - 0.6), crest + 1.1, tz + 1.4, 0.09, 3.2, 0.09, 0, { rx: -0.16, cast: i % 2 === 0 });
+      for (const y of [0.3, 1.5, 2.6]) addBox(root, mats.rustDark, a + gw / 2, crest + y, tz + 1.4 + (y - 1.1) * -0.16, gw, 0.16, 0.18);
+      addBox(root, mats.concrete, grateEnd, crest + 1.2, tz + 1.2, 0.5, 3.6, 0.6);
+      addCollider(a, grateEnd + 0.25, tz - 1, tz + 2);
     }
 
     // ── hala turbin ──

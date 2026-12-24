@@ -3264,8 +3264,8 @@ export const ECHOES: EchoDef[] = [
     speaker: 'Inżynier Henryk',
     year: '1947',
     region: 'elektrownia_wodna',
-    x: 8,
-    z: -564,
+    x: -2,
+    z: -563,
     accessibleAtWater: 3,
     transcript:
       'Otwieramy dwa metry na przelewie! Sprawdźcie rzędną przy kościele — jeśli woda stanie przy progu, nie zdążymy już cofnąć.',
@@ -4612,8 +4612,8 @@ export const POIS: PoiDef[] = [
     id: 'poi_korona_zapory',
     title: 'Tabliczka pamiątkowa Zapory 47',
     region: 'elektrownia_wodna',
-    x: 10,
-    z: -560,
+    x: -4,
+    z: -543,
     accessibleAtWater: 3,
     category: 'sign',
     inspectionText:
@@ -4634,8 +4634,8 @@ export const POIS: PoiDef[] = [
     id: 'poi_slup_transformatora',
     title: 'Rozdzielnia na betonowej rampie',
     region: 'elektrownia_wodna',
-    x: 30,
-    z: -550,
+    x: 31.6,
+    z: -563.5,
     accessibleAtWater: 3,
     category: 'shortcut',
     inspectionText:

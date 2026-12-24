@@ -1241,13 +1241,13 @@ const RAW_CORRIDORS: CorridorDef[] = [
     ],
   },
   {
-    // Korona Zapory 47 → rozstaj na drodze do Obiektu 04 (sucha przy wodzie 3)
+    // Korona Zapory 47 (między murem a halą turbin) → rozstaj na drodze do Obiektu 04 (sucha przy wodzie 3)
     id: 'road_zapora_bunkier',
     kind: 'road',
     halfWidth: 3.4,
     shoulder: 9,
     nodes: [
-      n(-6, -556, 11.2), n(-60, -558, 11.2), n(-96, -566, 10.4), n(-132, -586, 8.6), n(-176, -606, 7.0),
+      n(-6, -556, 11.2), n(-22, -551, 11.2), n(-36, -546, 11.2), n(-76, -546, 11.2), n(-92, -553, 10.9), n(-108, -569, 9.9), n(-132, -586, 8.6), n(-176, -606, 7.0),
       n(-232, -622, 6.2), n(-300, -632, 5.9), n(-376, -634, 5.8), n(-452, -626, 5.8), n(-528, -610, 5.85), n(-596, -600, 5.9),
     ],
   },

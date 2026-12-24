@@ -3,8 +3,8 @@
  * Podkład (rzeźba, lasy, pola, jeziora) liczy się raz z prawdziwego terenu gry,
  * a drogi, ulice i dzielnice są rysowane wektorowo, więc zostają ostre w każdej skali.
  */
+import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import {
-  CAPITAL_LINK_ROADS,
   CAPITAL_WORLD_HALF,
   PROVINCE_VILLAGES,
 } from '../engine/CapitalWorldBuilder';

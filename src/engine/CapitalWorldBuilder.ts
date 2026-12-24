@@ -23,6 +23,7 @@ import { patchLanes } from './paving';
 import { twoFaced } from './twoFaced';
 import { GROUND, type CollisionWorld, type LiveBox, type Shape } from './Collision';
 import { applyAtmosphere } from './Shaders';
+import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import { getHighwayZoneHeight } from './HighwayZoneBuilder';
 import { mountainSeamHeight } from './MountainZoneBuilder';
 import { getTerrainHeight } from './Terrain';
@@ -39,6 +40,7 @@ import { CITY_RAIL, CITY_RING, CITY_RING_WIDTH, CITY_RIVER, CITY_STREETS, inCity
 import { CITY_AREAS, cityAreaAt, nearestStreet, pointInCityPoly, type CityStyle } from '../data/cityStreets';
 import { plotAt } from '../data/landscape';
 import { patchCityGround } from './CityGround';
+import { onRoadway } from './CityPlan';
 import { treadRect } from './footprints';
 import { cityY, configureUplands, onCityGround, slopeAt, uplandAt } from './uplands';
 import { configureLand, landDeck, landHeight, landPaint, patchFields, waterEdge } from './landTerrain';
@@ -72,12 +74,6 @@ export const CAPITAL_CITY_BOUNDS = { minX: 1500, maxX: 11500, minZ: -7500, maxZ:
 export const CAPITAL_RING = { minX: 1700, maxX: 11300, minZ: -7300, maxZ: 2300 } as const;
 /** Pola rolne pod stolicą: 19,5 × 10,4 km ≈ 203 km². */
 export const CAPITAL_FARM_FIELDS = { minX: -4500, maxX: 15000, minZ: 2600, maxZ: 13000 } as const;
-/** Łączniki obwodnicy z Autostradą A-47 (osie jezdni, [x, z]). */
-export const CAPITAL_LINK_ROADS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
-  // przebieg w pasie autostrady dobrany pod łagodne podejście na jej skarpy
-  [[15, -1500], [28, -1498], [74, -1430], [110, -1456], [250, -1516], [500, -1545], [800, -1525], [1100, -1500], [1700, -1500]],
-  [[21, -2472], [34, -2468], [175, -2468], [200, -2465], [222, -2440], [250, -2457], [340, -2425], [700, -2440], [1000, -2475], [1700, -2475]],
-];
 
 export type CapitalServiceKind = 'cpn' | 'shop' | 'workshop' | 'garage_find' | 'salt_exchange' | 'press_office' | 'cargo_depot' | 'farm_hq';
 
@@ -169,7 +165,7 @@ const rect = (x0: number, x1: number, z0: number, z1: number): Rect => ({ x0, x1
 
 /** Obszary, w których teren rysują istniejące strefy (moje siatki je omijają). */
 const CUT_VALLEY = rect(-1400, 1400, -1400, 1400);
-const CUT_HIGHWAY = rect(-230, 250, -2620, -545);
+const CUT_HIGHWAY = rect(-240, 260, -2620, -545);
 const CUT_MOUNTAIN = rect(-2260, -105, -3560, -1540);
 const CUT_MASSIF = rect(MASSIF_RECT.x0, MASSIF_RECT.x1, MASSIF_RECT.z0, MASSIF_RECT.z1);
 const CUTS = [CUT_VALLEY, CUT_HIGHWAY, CUT_MOUNTAIN, CUT_MASSIF];
@@ -418,7 +414,7 @@ function baseHeight(x: number, z: number): number {
     pull = Math.max(pull, k);
   };
   edge(CUT_VALLEY, 300, getTerrainHeight);
-  edge(CUT_HIGHWAY, 260, (px, pz) => getHighwayZoneHeight(clamp(px, -229, 249), Math.min(pz, -1410)));
+  edge(CUT_HIGHWAY, 260, (px, pz) => getHighwayZoneHeight(clamp(px, -240, 260), Math.min(pz, -1410)));
   edge(CUT_MOUNTAIN, 320, mountainSeamHeight);
   if (weights > 0) h = lerp(h, sum / weights, pull);
   return h;
@@ -439,11 +435,11 @@ function linkProfiles(): Float32Array[] {
         const x = lerp(ax, bx, k / n);
         const z = lerp(az, bz, k / n);
         let y: number;
-        if (x <= 250) y = getHighwayZoneHeight(x, z) ?? FLAT_Y;
+        if (x <= 260) y = getHighwayZoneHeight(x, z) ?? FLAT_Y;
         else {
-          exitY ??= getHighwayZoneHeight(249, z) ?? FLAT_Y;
-          const grade = lerp(exitY, cityY(x, z), smooth((x - 250) / 900));
-          y = lerp(baseHeight(x, z), grade, smooth((x - 250) / 120));
+          exitY ??= getHighwayZoneHeight(260, z) ?? FLAT_Y;
+          const grade = lerp(exitY, cityY(x, z), smooth((x - 260) / 900));
+          y = lerp(baseHeight(x, z), grade, smooth((x - 260) / 120));
         }
         out.push(x, z, y);
       }
@@ -463,7 +459,7 @@ function naturalHeight(x: number, z: number): number {
     seaRoadY ??= seaRoadProfile(baseHeight);
     h = lerp(seaRoadY(x), h, smooth((road - 16) / 90));
   }
-  if (x > 250 && x < 1850 && z > -2620 && z < -1400) {
+  if (x > 260 && x < 1850 && z > -2620 && z < -1400) {
     let best = 100 * 100;
     let y = 0;
     for (const p of linkProfiles()) {
@@ -475,13 +471,18 @@ function naturalHeight(x: number, z: number): number {
         }
       }
     }
-    if (best < 100 * 100) h = lerp(h, y, (1 - smooth((Math.sqrt(best) - 30) / 70)) * smooth((x - 250) / 120));
+    if (best < 100 * 100) h = lerp(h, y, (1 - smooth((Math.sqrt(best) - 30) / 70)) * smooth((x - 260) / 120));
   }
   return h;
 }
 
 /** Wysokość mojego terenu (także na samych krawędziach wycięć). */
 function rawHeight(x: number, z: number): number {
+  // na linii autostrady obie siatki mają te same wysokości
+  if ((x === CUT_HIGHWAY.x0 || x === CUT_HIGHWAY.x1) && z >= CUT_HIGHWAY.z0 && z <= -1400) {
+    const hw = getHighwayZoneHeight(x, z);
+    if (hw !== null) return hw;
+  }
   return landHeight(x, z, wildHeight(x, z, naturalHeight));
 }
 // masyw północno-wschodni dokleja swoją górę do tego terenu
@@ -540,7 +541,7 @@ function meshHeight(x: number, z: number): number {
 export function getCapitalWorldHeight(x: number, z: number): number | null {
   if (Math.abs(x) > HALF || Math.abs(z) > HALF) return null;
   if (Math.abs(x) <= 1400 && Math.abs(z) <= 1400) return null;
-  if (z >= -2620 && z <= -545 && Math.abs(x - 10) < 240) return null;
+  if (z >= -2620 && z <= -545 && Math.abs(x - 10) < 250) return null;
   if (x >= CUT_MOUNTAIN.x0 && x <= CUT_MOUNTAIN.x1 && z >= CUT_MOUNTAIN.z0 && z <= CUT_MOUNTAIN.z1) return null;
   if (x >= MASSIF_RECT.x0 && x <= MASSIF_RECT.x1 && z >= MASSIF_RECT.z0 && z <= MASSIF_RECT.z1) return null;
   const h = meshHeight(x, z);
@@ -582,6 +583,7 @@ function streetLamps(): Map<string, Array<[number, number]>> {
         const x = ax + ((bx - ax) * run) / len - ((bz - az) / len) * off;
         const z = az + ((bz - az) * run) / len + ((bx - ax) / len) * off;
         side = -side;
+        if (onRoadway(x, z, 0.5)) continue;
         const k = `${Math.floor(x / CHUNK_SIZE)}:${Math.floor(z / CHUNK_SIZE)}`;
         const list = lampMap.get(k);
         if (list) list.push([x, z]);
@@ -2457,7 +2459,7 @@ function openHighwayJunctions(collision: CollisionWorld): void {
   const count = collision.shapes.length;
   for (let i = 0; i < count; i++) {
     const s = collision.shapes[i];
-    if (!(s.mask & GROUND) || s.x < -230 || s.x > 250 || s.z < -2630 || s.z > -1410) continue;
+    if (!(s.mask & GROUND) || s.x < -240 || s.x > 260 || s.z < -2630 || s.z > -1410) continue;
     if (s.round) {
       // sosny i głazy na skarpie
       if (s.hx < 2.7 && linkDistance(s.x, s.z) < 5.5 + s.hx) s.mask = 0;

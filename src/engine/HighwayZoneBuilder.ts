@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { tread, treadRect } from './footprints';
 import { patchLanes } from './paving';
 import { furnishSzyb, YARD_SLABS, yardGap, yardTrees } from './szybYard';
+import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import { weatherMaterial } from './weathering';
 import { Kit } from './wildKit';
 import { twoFaced } from './twoFaced';
@@ -63,15 +64,40 @@ const inZone = (x: number, z: number): boolean => {
   return z <= ZONE_SOUTH && z >= ZONE_NORTH && dx <= ZONE_HALF && (z <= CAUSEWAY_END || dx <= CAUSEWAY_HALF);
 };
 
+/** Odległość od łączników do Solnogrodu. */
+function linkGap(x: number, z: number): number {
+  let best = Infinity;
+  if (x < HIGHWAY_X + 16 || z > -1300) return best;
+  for (const road of CAPITAL_LINK_ROADS) {
+    for (let i = 1; i < road.length && road[i - 1][0] < 400; i++) {
+      const [ax, az] = road[i - 1], dx = road[i][0] - ax, dz = road[i][1] - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+    }
+  }
+  return best;
+}
+
 /** Kształt zbocza, z którego powstaje siatka gruntu. */
 function profile(x: number, z: number): number {
   const d = flatDistance(x, z);
   if (d <= 0) return Y;
-  const ridge = Math.sin(x * 0.031 + z * 0.013) * 0.5 + Math.sin(z * 0.047 - x * 0.022) * 0.3 + Math.sin(x * 0.09 + z * 0.071) * 0.2;
-  const rise = smooth01(d / 100) * (28 + ridge * 11) * smooth01((-z + CAUSEWAY_END) / 240);
+  // przy granicy zostaje tylko długa fala: na drobnej rozjeżdżały się siatki o oczkach 12 m i 20 m
+  const fine = smooth01((ZONE_HALF - Math.abs(x - HIGHWAY_X)) / 70);
+  const ridge = Math.sin(x * 0.031 + z * 0.013) * 0.5 + (Math.sin(z * 0.047 - x * 0.022) * 0.3 + Math.sin(x * 0.09 + z * 0.071) * 0.2) * fine;
+  let rise = smooth01(d / 100) * (28 + ridge * 11) * smooth01((-z + CAUSEWAY_END) / 240);
+  // łącznik do miasta wspina się równym wykopem, a nie wprost na skarpę
+  const gap = linkGap(x, z);
+  if (gap < 100) {
+    // z osady jest tylko 75 m do granicy strefy, więc tam wykop wychodzi niżej
+    const ramp = z > -2000 ? 23 * smooth01(d / 234) : 9 * smooth01(d / 75);
+    rise = ramp + (rise - ramp) * smooth01((gap - 22) / 78);
+  }
   // przy zaporze zbocza dopiero wynurzają się z wody, żeby nie stała tam ściana
   const shore = smooth01((-z + CAUSEWAY_END) / 120);
-  return (Y + rise) * (1 - smooth01(d / 14) * (1 - shore));
+  // na samej koronie zapory grobla łączy się z placem na równo, bez rowu w poprzek drogi
+  const apron = smooth01((-z - 572) / 28);
+  return (Y + rise) * (1 - smooth01(d / 14) * (1 - shore) * apron);
 }
 
 /** Linie siatki gruntu: odsunięcia od osi szosy i rzędy z południa na północ. */

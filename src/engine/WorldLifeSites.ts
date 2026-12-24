@@ -2,12 +2,13 @@
  * Deterministyczne sceny „żywego świata”: co stoi i kto co robi w komórce 250 × 250 m
  * (w mieście komórka pokrywa się z kwartałem CapitalWorldBuilder).
  */
+import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import { inAirport } from '../data/airport';
 import * as STORY from '../data/capitalStory';
 import { CITY_RING, CITY_SQUARES, CITY_STREETS, cityAreaAt, inCity, nearestStreet } from '../data/cityStreets';
 import { WILD_LAKES, WILD_PLACES, WILD_RIVERS, WILD_ROADS, type WildPlace } from '../data/wildlands';
 import {
-  CAPITAL_FARM_FIELDS, CAPITAL_LINK_ROADS, CAPITAL_SERVICE_SPOTS, CAPITAL_WORLD_HALF,
+  CAPITAL_FARM_FIELDS, CAPITAL_SERVICE_SPOTS, CAPITAL_WORLD_HALF,
   CITY_PLAZA, PROVINCE_LAKES, PROVINCE_VILLAGES,
 } from './CapitalWorldBuilder';
 import { GROUND, type CollisionWorld } from './Collision';
