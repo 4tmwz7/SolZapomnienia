@@ -5,7 +5,7 @@
 import { cityAreaAt, CITY_RIVER, CITY_WALK, nearestStreet, pavedNear } from '../data/cityStreets';
 import { CAPITAL_SERVICE_SPOTS, CITY_PLAZA } from './CapitalWorldBuilder';
 import { cityTurf } from './CityGround';
-import { cityFootprints, type CityRect } from './CityPlan';
+import { cityFootprints, onRoadway, type CityRect } from './CityPlan';
 
 const BLOCK = 250;
 /** Miejsca, które CapitalWorldBuilder rezerwuje pod swoje obiekty: [x, z, promień]. */
@@ -30,6 +30,8 @@ function riverNear(x: number, z: number, d: number): boolean {
 
 /** Czy koło o promieniu `r` nie zahacza o jezdnię ani chodnik. */
 export function offStreet(x: number, z: number, r: number): boolean {
+  // łączniki do A-47 i szosy nie są ulicami miasta, a też przez nie biegną
+  if (onRoadway(x, z, r)) return false;
   const n = nearestStreet(x, z, 24 + r);
   if (!n) return true;
   const clear = (s: NonNullable<typeof n>): boolean => s.dist > s.street.width / 2 + CITY_WALK[s.street.kind] + r;

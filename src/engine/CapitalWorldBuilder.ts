@@ -416,6 +416,8 @@ function baseHeight(x: number, z: number): number {
   edge(CUT_VALLEY, 300, getTerrainHeight);
   edge(CUT_HIGHWAY, 260, (px, pz) => getHighwayZoneHeight(clamp(px, -240, 260), Math.min(pz, -1410)));
   edge(CUT_MOUNTAIN, 320, mountainSeamHeight);
+  // w granicach miasta domy i ulice stoją na `cityY`; bez tego zbocze doliny zasypywało zachodnie osiedle
+  if (dCity < 100) pull *= smooth(dCity / 100);
   if (weights > 0) h = lerp(h, sum / weights, pull);
   return h;
 }
@@ -471,7 +473,11 @@ function naturalHeight(x: number, z: number): number {
         }
       }
     }
-    if (best < 100 * 100) h = lerp(h, y, (1 - smooth((Math.sqrt(best) - 30) / 70)) * smooth((x - 260) / 120));
+    // w mieście (od x = 1500) rządzi `cityY`; wyrównany pas podnosił tam trawę ponad ulice
+    if (best < 100 * 100) {
+      if (x > 1380) y = lerp(y, cityY(x, z), smooth((x - 1380) / 110));
+      h = lerp(h, y, (1 - smooth((Math.sqrt(best) - 30) / 70)) * smooth((x - 260) / 120));
+    }
   }
   return h;
 }

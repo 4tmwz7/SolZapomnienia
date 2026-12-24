@@ -63,6 +63,12 @@ Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −
 - **Zapis w pliku .json:** `src/systems/saveFile.ts` (format, sprawdzanie, pobieranie, autozapis), przyciski w menu, Kronice i Opcjach, spięcie w `main.ts` (`saveToFile`, `loadSaveText`). Postęp trzymany poza `SaveData` w osobnym kluczu localStorage dopisz do `EXTRA_KEYS`. Przy wczytywaniu najpierw `resetWorldForNewRun`, potem import, bo reset nadpisuje pozycję gracza.
 - **Oddane rzeczy:** `src/data/foundThings.ts`: krótkie sceny, w których gracz oddaje znaleziony dowód właścicielowi (jedna na postać, flaga `gift_<npc>`). Dokłada je `openDialogue`, zdanie trafia do Notatnika. Wybór z `hideWhenLocked` jest ukryty, dopóki brakuje któregokolwiek warunku, także dowodu.
 
+### Drogi i nawigacja
+
+- **Osie dróg** są w kilku miejscach: ulice (`data/cityStreets.ts`), szosy (`data/wildlands.ts`, `data/massif.ts`), łączniki do A-47 (`data/linkRoads.ts`, bez importów), drogi doliny (`TERRAIN_CORRIDORS`, rodzaj `road`). `NavRoute.network()` łączy je w jeden graf; nowa droga musi tam trafić, inaczej GPS poprowadzi na przełaj.
+- **Zanim coś postawisz przy drodze**, sprawdź `onRoadway(x, z, zapas)` w mieście, a w dolinie odległość od osi korytarza. Punkty z `data/world.ts` też mają kolizje: tabliczki, echa i postacie potrafiły zamknąć jezdnię.
+- **W granicach miasta rządzi `cityY`**: domy i ulice stoją na tym wzorze, więc teren nie może być tam niczym podnoszony.
+
 ## Telefon i paczki
 
 - `src/mobile/` działa, gdy urządzenie ma tylko dotyk albo adres ma `?mobile=1` (`IS_MOBILE`). `TouchUi.ts` to cały HUD telefonu, `mobile.css` układ i wygląd okien; nic z tego nie rusza wersji komputerowej.
@@ -87,8 +93,7 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 ## Czego nie sprawdzono
 
 - po przebudowie kopalni: FPS na zwykłym komputerze, dojście pieszo z komory do komory na całej długości (automat sprawdził dojście na dno każdej groty i jazdę wagonikiem na odcinkach),
-- po ostatniej optymalizacji: walka, dłuższa jazda autem,
-- po dodaniu wyżyn i wzgórz: dłuższa jazda autem (krótkie podjazdy działają), lot i lądowanie awionetką, wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
+- po dodaniu wyżyn i wzgórz: jazda autem po Puszczy Solnej i polach (automat dojechał ze wsi do Szybu-7, centrum, warsztatu, na lotnisko, do kurortu i Obiektu 04), lot i lądowanie awionetką, wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
 - w miasteczku nad morzem: FPS na zwykłym komputerze, jazda wszystkimi ulicami po kolei (jezdnie sprawdził test kolizji: zawadzają tylko auta przy krawężnikach),
 - po nocy 23/24 grudnia: przejście fabuł ręcznie, krok po kroku (automat 24 grudnia przeszedł wszystkie trzy według karty CEL, z teleportacją między celami), walka w trybie fabularnym (w Trybie Eksploracji wszyscy przeciwnicy atakują i dają się pokonać), FPS na zwykłym komputerze (testy szły na programowym rasteryzatorze),
 - modele jazdy innych pojazdów niż Fiat 125p i Polonez, jazda w śniegu, obracana minimapa,
