@@ -66,6 +66,7 @@ import { NarratorController } from './ui/NarratorController';
 import { ObjectiveGuide } from './ui/ObjectiveGuide';
 import { PrlClassicsController } from './ui/PrlClassicsController';
 import { PrlFunController } from './ui/PrlFunController';
+import { VillageController } from './ui/VillageController';
 import { PrlBottles } from './engine/prlBottles';
 import type { JobSpot } from './engine/Engine';
 import { RadmorWalkieController } from './ui/RadmorWalkieController';
@@ -122,6 +123,7 @@ function bootstrap(): void {
   let radmor: RadmorWalkieController | undefined;
   let prlClassics: PrlClassicsController | undefined;
   let prlFun: PrlFunController | undefined;
+  let villages: VillageController | undefined;
   let exploration: ExplorationController | undefined;
   let agriEstate: AgriEstateController | undefined;
   let agriTickAccum = 0;
@@ -158,7 +160,8 @@ function bootstrap(): void {
     (narrator ? narrator.isContemplating() : false) ||
     (radmor ? radmor.isOpen() : false) ||
     (prlClassics ? prlClassics.isOpen() : false) ||
-    (prlFun ? prlFun.isOpen() : false);
+    (prlFun ? prlFun.isOpen() : false) ||
+    (villages ? villages.isOpen() : false);
 
   const updateEngineInputGate = (): void => {
     engine.setInputEnabled(!isAnyOverlayOpen() && !touchUi?.isMenuOpen());
@@ -430,6 +433,7 @@ function bootstrap(): void {
     applyAllSettings(save.settings);
     jobs?.reload();
     prlFun?.reload();
+    villages?.reload();
   };
 
   const handleUseHeal = (): void => {
@@ -680,6 +684,10 @@ function bootstrap(): void {
         if (target.id.startsWith('prl:')) {
           audioEngine.playUiClick();
           prlFun?.interact(target.id);
+          return;
+        }
+        if (target.id.startsWith('wies:')) {
+          villages?.interact(target.id);
           return;
         }
         const sp = CAPITAL_SERVICE_SPOTS.find((s) => s.id === target.id);
@@ -1283,6 +1291,7 @@ function bootstrap(): void {
         radmor?.close();
         prlClassics?.close();
         prlFun?.close();
+        villages?.close();
         radmor?.reloadFromStorage();
         prlClassics?.reloadFromStorage();
         engine.setExplorationMode(false);
@@ -1374,6 +1383,7 @@ function bootstrap(): void {
         radmor?.close();
         prlClassics?.close();
         prlFun?.close();
+        villages?.close();
         radmor?.reloadFromStorage();
         prlClassics?.reloadFromStorage();
         engine.resetWorldForNewRun();
@@ -1381,6 +1391,7 @@ function bootstrap(): void {
         syncEngineFromStore();
         jobs?.reload();
         prlFun?.reload();
+        villages?.reload();
         engine.setWaterLevel(3, true);
         if (engine.interiorId) {
           engine.exitInterior(DEFAULT_SPAWN.x, DEFAULT_SPAWN.z);
@@ -1451,6 +1462,7 @@ function bootstrap(): void {
         radmor?.close();
         prlClassics?.close();
         prlFun?.close();
+        villages?.close();
         radmor?.reloadFromStorage();
         prlClassics?.reloadFromStorage();
         engine.setExplorationMode(false);
@@ -1470,6 +1482,7 @@ function bootstrap(): void {
         applyAllSettings(save.settings);
         jobs?.reload();
         prlFun?.reload();
+        villages?.reload();
         guide?.reset();
         tutorial?.resume();
         updateEngineInputGate();
@@ -1497,6 +1510,7 @@ function bootstrap(): void {
         radmor?.close();
         prlClassics?.close();
         prlFun?.close();
+        villages?.close();
         engine.setInputEnabled(false);
         if (gameStore.exploration) {
           if (engine.interiorId) {
@@ -1511,6 +1525,7 @@ function bootstrap(): void {
         }
         jobs?.reload();
         prlFun?.reload();
+        villages?.reload();
       },
       onFastTravel: (stop) => {
         const snap = gameStore.getSnapshot();
@@ -1646,6 +1661,7 @@ function bootstrap(): void {
         radmor?.close();
         prlClassics?.close();
         prlFun?.close();
+        villages?.close();
         gameStore.startNewGamePlus();
         startFreshRun();
         guide?.reset();
@@ -1957,6 +1973,7 @@ function bootstrap(): void {
   // zarobki w Solnogrodzie: klasyki, chatki, zdjęcia, przewozy
   let jobSpots: ReadonlyArray<JobSpot> = [];
   let prlSpots: ReadonlyArray<JobSpot> = [];
+  let villageJobs: ReadonlyArray<JobSpot> = [];
   jobs = new JobsController({
     getJobs: () => gameStore.getJobs(),
     setJobs: (next) => gameStore.setJobs(next),
@@ -1997,7 +2014,7 @@ function bootstrap(): void {
     setGps: (x, z, label) => engine.setGpsWaypoint(x, z, label),
     setSpots: (spots) => {
       jobSpots = spots;
-      engine.setJobSpots([...jobSpots, ...prlSpots]);
+      engine.setJobSpots([...jobSpots, ...prlSpots, ...villageJobs]);
     },
     onState: (state) => jobsWorld?.setState(state),
     toast: (kicker, title, text) => hud?.showToast({ kicker, title, text, variant: 'testimony', duration: 7000 }),
@@ -2012,6 +2029,13 @@ function bootstrap(): void {
   jobs.reload();
 
   const bottles = new PrlBottles(engine.setJobScenery(decorate));
+  const funSound = (kind: 'click' | 'cash' | 'hit' | 'win' | 'tick'): void => {
+    if (kind === 'cash') audioEngine.playCashRegister();
+    else if (kind === 'hit') audioEngine.playCollision(0.25);
+    else if (kind === 'win') audioEngine.playAchievement();
+    else if (kind === 'tick') audioEngine.playHeadlightClick();
+    else audioEngine.playUiClick();
+  };
   prlFun = new PrlFunController({
     getState: () => gameStore.getPrl(),
     setState: (next) => gameStore.setPrl(next),
@@ -2031,20 +2055,30 @@ function bootstrap(): void {
     useSaturator: () => prlClassics?.useSaturator(),
     setSpots: (spots) => {
       prlSpots = spots;
-      engine.setJobSpots([...jobSpots, ...prlSpots]);
+      engine.setJobSpots([...jobSpots, ...prlSpots, ...villageJobs]);
     },
     onBottles: (taken) => bottles.set(taken),
     toast: (kicker, title, text) => hud?.showToast({ kicker, title, text, variant: 'info', duration: 4200 }),
-    sound: (kind) => {
-      if (kind === 'cash') audioEngine.playCashRegister();
-      else if (kind === 'hit') audioEngine.playCollision(0.25);
-      else if (kind === 'win') audioEngine.playAchievement();
-      else if (kind === 'tick') audioEngine.playHeadlightClick();
-      else audioEngine.playUiClick();
-    },
+    sound: funSound,
     onOverlayChange: () => updateEngineInputGate(),
   });
   prlFun.sync();
+
+  villages = new VillageController({
+    flags: () => gameStore.getSnapshot().flags,
+    setFlag: (key) => gameStore.setFlag(key, true),
+    spendCash: (amount) => gameStore.spendCash(amount),
+    setSpots: (spots) => {
+      villageJobs = spots;
+      engine.setJobSpots([...jobSpots, ...prlSpots, ...villageJobs]);
+    },
+    talk: (who) => hud?.openCustomDialogue(who),
+    toast: (kicker, title, text) => hud?.showToast({ kicker, title, text, variant: 'clue', duration: 6000 }),
+    sound: funSound,
+    note: (freq, seconds, voice) => audioEngine.playNote(freq, seconds, voice),
+    onOverlayChange: () => updateEngineInputGate(),
+  });
+  villages.sync();
 
   const toggleScope = (): void => {
     const on = gameStore.getSaveData().settings.oscilloscope ?? true;
@@ -2294,6 +2328,7 @@ function bootstrap(): void {
   window.addEventListener('keydown', onPrlKeyDown);
 
   gameStore.subscribe((snap) => {
+    villages?.sync();
     if (snap.exploration) return;
     for (const tid of snap.solvedTestimonies) {
       if (knownSolvedTestimonies.has(tid)) continue;
@@ -2353,6 +2388,7 @@ function bootstrap(): void {
     radmor?.dispose();
     prlClassics?.dispose();
     prlFun?.dispose();
+    villages?.dispose();
     carRadioPlayer.dispose();
     gamepadManager.dispose();
     gameStore.flushSave();

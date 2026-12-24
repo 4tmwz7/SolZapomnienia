@@ -2685,6 +2685,23 @@ const CINEMATIC_PATHS: Record<CinematicCutsceneId, { pos: Array<[number, number,
   },
 };
 
+/**
+ * Telefon trzymany pionowo: `fov` to kąt w pionie, więc na wąskim ekranie zostałby widok jak przez
+ * lunetę. Macierz dostaje wtedy szerszy kąt (co najmniej 46° w poziomie), a `camera.fov` zostaje bez zmian.
+ */
+function widenForPortrait(cam: THREE.PerspectiveCamera): void {
+  const base = cam.updateProjectionMatrix.bind(cam);
+  cam.updateProjectionMatrix = () => {
+    const fov = cam.fov;
+    if (cam.aspect < 1) {
+      const across = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(Math.min(fov, 60) * 0.42)) / cam.aspect);
+      cam.fov = Math.max(fov, Math.min(88, THREE.MathUtils.radToDeg(across)));
+    }
+    base();
+    cam.fov = fov;
+  };
+}
+
 export class GameEngine {
   // --- zależności
   private readonly data: EngineWorldData;
@@ -3201,6 +3218,7 @@ export class GameEngine {
     this.scene.background = this.outdoorBackground;
 
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.15, 1800);
+    widenForPortrait(this.camera);
     this.camera.position.set(0, 8, 12);
 
     // --- światła zewnętrzne

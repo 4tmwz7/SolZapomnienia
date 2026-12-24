@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { TileLoader } from './arrival';
 import { makeShrub } from './SceneBuilder';
 import { makeTwigs } from './ProceduralTextures';
+import { STREET_HALF, VILLAGES, villageFree, villageLots, villageStreets, type VillageLot, type VillagePlan } from '../data/villages';
 import { leafMaterial, treeKit, type TreeItem, type Wood } from './landTrees';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patchLanes } from './paving';
@@ -48,6 +49,7 @@ import { inlandWater, lakeGeometry, quarryWater } from './InlandWater';
 import { CAR_SHAPES, bodyPaint, carDistance, carModel } from './parkedCars';
 import { buildFarmstead } from './farmstead';
 import { buildHillShops } from './hillShops';
+import { buildVillageSpots } from './villageSpots';
 import { HILL_SHOPS, hillAt } from '../data/hillShops';
 import { buildLandscape } from './LandscapeBuilder';
 import { POIS, ECHOES, ARTIFACTS, SALVAGE_SPOTS } from '../data/world';
@@ -137,17 +139,6 @@ export const CAPITAL_FOREST_CABINS: ReadonlyArray<{ id: string; x: number; z: nu
   [7200, -10400], [12900, -6400], [-10400, 10200], [-7600, 12800], [-6400, 8400], [-9800, 4200],
 ].map(([x, z], i) => ({ id: `cabin_${String(i + 1).padStart(2, '0')}`, x, z }));
 
-const VILLAGES = [
-  { name: 'Kamionka', x: -5200, z: -2000 },
-  { name: 'Lipowiec', x: 2600, z: -10500 },
-  { name: 'Borki', x: -8500, z: 5200 },
-  { name: 'Zarzecze', x: 12800, z: -9000 },
-  { name: 'Brzozówka', x: -6000, z: 5500 },
-  { name: 'Jodłów', x: 7800, z: 14100 },
-  { name: 'Solny Dół', x: -9900, z: -7200 },
-  { name: 'Podgórze', x: 13200, z: -600 },
-] as const;
-
 const LAKES = [
   { name: 'Jezioro Solne', x: -7000, z: 3000, r: 420 },
   { name: 'Jezioro Czarne', x: -7800, z: 11200, r: 350 },
@@ -209,7 +200,7 @@ configureLand({
       // dojazd na lotnisko sięga do północnego łuku obwodnicy
       { pts: [[4500, -9325], [4500, R.minZ], [4500, Math.min(...CITY_RING.filter((p) => Math.abs(p[0] - 4500) < 250).map((p) => p[1]))]] as Array<[number, number]>, half: 7 },
       { pts: [[6120, R.maxZ], [6120, 2850]] as Array<[number, number]>, half: 5 },
-      ...VILLAGES.map((v) => ({ pts: [[v.x - 130, v.z], [v.x + 130, v.z]] as Array<[number, number]>, half: 3.2 })),
+      ...VILLAGES.flatMap((v) => villageStreets(v).map((s) => ({ pts: s.map(([x, z]) => [v.x + x, v.z + z] as [number, number]), half: STREET_HALF }))),
     ];
   },
 });
@@ -1138,7 +1129,7 @@ interface Inst { x: number; y: number; z: number; ry: number; sx: number; sy: nu
 const tilt = { pitch: 0, roll: 0 };
 
 /** Nawierzchnia rozpoznawana po kolorze, którym jest rysowana. */
-const LANE_KIND: Readonly<Record<number, number>> = { 0x3a3937: 6, 0x6f695c: 4, 0x8a8478: 1, 0x8a775a: 7, 0x93805c: 7, 0xe4e0d0: 8 };
+const LANE_KIND: Readonly<Record<number, number>> = { 0x3a3937: 6, 0x6f695c: 4, 0x8a8478: 1, 0x8a775a: 7, 0x93805c: 7, 0x7f7a70: 3, 0xe4e0d0: 8 };
 
 class Surface {
   pos: number[] = [];
@@ -1187,6 +1178,33 @@ class Surface {
       const a = run(t0), b = run(t1), kind = LANE_KIND[hex] ?? 0;
       this.lane.length -= 24;
       for (const [u, s] of [[a, -1], [a, 1], [b, 1], [a, -1], [b, 1], [b, -1]]) this.lane.push(u, off + s * half, half, kind);
+    }
+  }
+
+  /** Ciągła wstęga po łamanej: na zakrętach wspólne brzegi zamiast nakładających się końcówek. */
+  strip(pts: ReadonlyArray<readonly [number, number]>, half: number, hex: number, lift: number, height: (x: number, z: number) => number): void {
+    const kind = LANE_KIND[hex] ?? 0;
+    let run = 0;
+    const row = (i: number, n: number, t: number): { p: number[][]; u: number } => {
+      const [ax, az] = pts[i], [bx, bz] = pts[Math.min(i + 1, pts.length - 1)];
+      const x = lerp(ax, bx, t / n), z = lerp(az, bz, t / n);
+      const dir = (k: number): [number, number] => {
+        const j = Math.max(0, Math.min(pts.length - 2, k)), dx = pts[j + 1][0] - pts[j][0], dz = pts[j + 1][1] - pts[j][1], l = Math.hypot(dx, dz) || 1;
+        return [dx / l, dz / l];
+      };
+      const own = dir(i), other = t === 0 ? dir(i - 1) : t === n ? dir(i + 1) : own;
+      const dx = own[0] + other[0], dz = own[1] + other[1], l = Math.hypot(dx, dz) || 1, wide = half / Math.max(0.5, (own[0] * dx + own[1] * dz) / l);
+      return { u: run + Math.hypot(x - ax, z - az), p: [-1, 1].map((e) => { const px = x - (dz / l) * wide * e, pz = z + (dx / l) * wide * e; return [px, height(px, pz) + lift, pz]; }) };
+    };
+    for (let i = 0; i < pts.length - 1; i++) {
+      const len = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]), n = Math.max(1, Math.ceil(len / 8));
+      for (let t = 0; t < n; t++) {
+        const a = row(i, n, t), b = row(i, n, t + 1);
+        this.quad(a.p[0], a.p[1], b.p[1], b.p[0], hex);
+        this.lane.length -= 24;
+        for (const [u, e] of [[a.u, -1], [a.u, 1], [b.u, 1], [a.u, -1], [b.u, 1], [b.u, -1]]) this.lane.push(u, e * half, half, kind);
+      }
+      run += len;
     }
   }
 
@@ -2129,105 +2147,148 @@ class ChunkBuilder {
     this.saltCluster(x + 4.8, y, z + 0.5, 0.6);
   }
 
-  private village(name: string, x: number, z: number): void {
+  private village(v: VillagePlan): void {
+    const { x, z } = v;
     const h = (px: number, pz: number): number => meshHeight(px, pz);
     const y = h(x, z);
-    this.surf.ribbon(x - 130, z, x + 130, z, 3.2, 0x8a775a, 0.2, h);
-    const walls = [0xf3ead2, 0xe6d3b0, 0xdfe5dc, 0xf0dcc8, 0xd9dde2, 0xe9e0b8];
-    for (let i = -4; i <= 4; i++) {
-      if (i === 0) continue;
-      for (const s of [-1, 1]) {
-        const px = x + i * 24 + (this.rnd() - 0.5) * 5;
-        const pz = z + s * (17 + this.rnd() * 5);
-        const front = s > 0 ? Math.PI : 0;
-        const roll = this.rnd();
-        const brick = roll < 0.34;
-        // drewno zostaje w swoim kolorze, tynk „kostki” bierze jeden z pasteli
-        const tone = 0.88 + this.rnd() * 0.14;
-        const color = brick ? walls[Math.floor(this.rnd() * walls.length)] : new THREE.Color(tone, tone * (0.95 + this.rnd() * 0.05), tone * 0.95).getHex();
-        this.put(brick ? 'kostka' : 'chata', px, h(px, pz), pz, 1, 1, 1, color, front);
-        this.solid(px, pz, brick ? 9.6 : 10.8, brick ? 9.2 : 7.4);
-        this.yard(x, z, i, s, px, pz, h);
+    villageStreets(v).forEach((s, i) => {
+      this.surf.strip(s.map(([lx, lz]) => [x + lx, z + lz] as const), STREET_HALF, 0x8a775a, 0.2 + i * 0.012, h);
+    });
+    for (const lot of villageLots(v)) this.homestead(v, lot, h);
+    for (const [kind, lx, lz, size] of v.trees) {
+      this.trees.push({ x: x + lx, y: h(x + lx, z + lz), z: z + lz, s: size, kind });
+      this.solid(x + lx, z + lz, 0.6 * size, 0.6 * size);
+    }
+    if (v.id === 'kamionka') {
+      // bruk rynku: fugi i łaty dorysowuje shader nawierzchni
+      treadRect(x, z, 27, 19, 0);
+      this.surf.quad([x - 26, y + 0.1, z - 18], [x - 26, y + 0.1, z + 18], [x + 26, y + 0.1, z + 18], [x + 26, y + 0.1, z - 18], 0x7f7a70);
+    }
+    // kapliczka, studnia, tablice wjazdowe
+    const cx = x + v.chapel[0], cz = z + v.chapel[1];
+    this.box(cx, y, cz, 7, 5, 9, 0xe6e2d5);
+    for (const e of [-1, 1]) {
+      this.box(cx + e * 3.55, y, cz, 0.25, 5, 9.3, 0xcfc8b6);
+      for (const dz of [-2.6, 0.4]) this.glow(cx + e * 3.7, y + 1.7, cz + dz, 0.06, 2, 0.9, 0xc99a5a);
+    }
+    this.put('gable', cx, y + 5, cz, 10, 2.8, 8, 0x8a4a38, Math.PI / 2);
+    this.box(cx, y + 5, cz + 3, 2, 4, 2, 0xe6e2d5);
+    this.put('cone', cx, y + 9, cz + 3, 2.8, 3, 2.8, 0x4d5a5e);
+    this.box(cx, y + 12, cz + 3, 0.08, 1.1, 0.08, 0xc9ab52);
+    this.box(cx, y + 12.65, cz + 3, 0.55, 0.08, 0.08, 0xc9ab52);
+    this.box(cx, y, cz + 4.58, 1.5, 2.6, 0.12, 0x5a3a26);
+    this.solid(cx, cz, 7, 9);
+    const wx = x + v.well[0], wz = z + v.well[1];
+    this.put('studnia', wx, h(wx, wz), wz, 1, 1, 1, 0xffffff, 0.3);
+    this.solid(wx, wz, 2.3, 2.3);
+    for (const e of [-1, 1]) {
+      const sx = x + e * 126, sz = z + e * -6, sy = h(sx, sz);
+      this.sign([v.name.toUpperCase()], sx, sy + 2.5, sz, 5, 1.1, (e * Math.PI) / 2, '#f1efe4', '#17171a');
+      this.sign([v.motto], sx, sy + 1.55, sz, 5, 0.6, (e * Math.PI) / 2, '#2f4a24', '#f1efe4');
+      for (const d of [-2.2, 2.2]) {
+        this.box(sx - e * 0.08, sy, sz + d, 0.12, 3.1, 0.12, 0x9a9d98);
+        this.solid(sx, sz + d, 0.2, 0.2);
       }
     }
-    // kapliczka, studnia, tablica
-    this.box(x, y, z - 30, 7, 5, 9, 0xe6e2d5);
-    for (const e of [-1, 1]) {
-      this.box(x + e * 3.55, y, z - 30, 0.25, 5, 9.3, 0xcfc8b6);
-      for (const dz of [-2.6, 0.4]) this.glow(x + e * 3.7, y + 1.7, z - 30 + dz, 0.06, 2, 0.9, 0xc99a5a);
-    }
-    this.put('gable', x, y + 5, z - 30, 10, 2.8, 8, 0x8a4a38, Math.PI / 2);
-    this.box(x, y + 5, z - 27, 2, 4, 2, 0xe6e2d5);
-    this.put('cone', x, y + 9, z - 27, 2.8, 3, 2.8, 0x4d5a5e);
-    this.box(x, y + 12, z - 27, 0.08, 1.1, 0.08, 0xc9ab52);
-    this.box(x, y + 12.65, z - 27, 0.55, 0.08, 0.08, 0xc9ab52);
-    this.box(x, y, z - 25.42, 1.5, 2.6, 0.12, 0x5a3a26);
-    this.solid(x, z - 30, 7, 9);
-    this.put('studnia', x, h(x, z + 14), z + 14, 1, 1, 1, 0xffffff, 0.3);
-    this.solid(x, z + 14, 2.3, 2.3);
-    this.sign([name.toUpperCase()], x - 126, y + 2.4, z + 6, 5, 1.1, -Math.PI / 2, '#f1efe4', '#17171a');
-    this.box(x - 126, y, z + 6, 0.15, 2, 0.15, 0x9a9d98);
-    for (let i = -3; i <= 3; i += 2) this.lamp(x + i * 30, z + 4.4, y, true);
-    // słupy i druty wzdłuż drogi
-    for (let i = -4; i <= 4; i++) {
-      const px = x + i * 30 + 12;
-      this.cyl(px, h(px, z - 5.2), z - 5.2, 0.13, 7, 0x6b5138);
-      this.box(px, h(px, z - 5.2) + 6.4, z - 5.2, 0.1, 0.12, 1.5, 0x5a4530);
-      this.solid(px, z - 5.2, 0.3, 0.3);
-    }
+    // latarnie po jednej stronie ulic, słupy z drutami po drugiej
+    villageStreets(v).forEach((s, si) => {
+      let run = si ? 20 : 8;
+      let k = si;
+      for (let i = 1; i < s.length; i++) {
+        const [ax, az] = s[i - 1], [bx, bz] = s[i];
+        const len = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / len, tz = (bz - az) / len;
+        for (; run < len; run += 17) {
+          const lamp = k++ % 2 === 0, off = lamp ? 4.4 : -5.2;
+          const lx = ax + tx * run - tz * off, lz = az + tz * run + tx * off;
+          if (!villageFree(v, lx, lz, 1) || Math.hypot(lx, lz) > 124) continue;
+          const px = x + lx, pz = z + lz, py = h(px, pz);
+          if (lamp) {
+            this.lamp(px, pz, py, true);
+            continue;
+          }
+          this.cyl(px, py, pz, 0.13, 7, 0x6b5138);
+          this.box(px, py + 6.4, pz, 0.1, 0.12, 1.5, 0x5a4530, Math.atan2(-tz, tx));
+          this.solid(px, pz, 0.3, 0.3);
+        }
+        run -= len;
+      }
+    });
   }
 
-  /** Obejście: sztachety z furtką, sad, warzywnik, drewutnia, a co drugie — stodoła w głębi. */
-  private yard(x: number, z: number, i: number, s: number, px: number, pz: number, h: (x: number, z: number) => number): void {
-    const cx = x + i * 24;
+  /** Zagroda: dom frontem do ulicy, sztachety z furtką, sad, warzywnik, drewutnia, a co drugie stodoła w głębi. */
+  private homestead(v: VillagePlan, lot: VillageLot, h: (x: number, z: number) => number): void {
+    const { nx, nz, k } = lot;
+    const tx = nz, tz = -nx;
+    const flat = Math.atan2(-tz, tx), front = Math.atan2(-nx, -nz);
+    /** `a` wzdłuż ulicy, `b` w głąb działki od osi ulicy; `null` = to już nie nasza ziemia */
+    const at = (a: number, b: number, r = 0.2): [number, number] | null => {
+      const lx = lot.sx + tx * a + nx * b, lz = lot.sz + tz * a + nz * b;
+      if (Math.hypot(lx, lz) > 130 - r || !villageFree(v, lx, lz, r, lot)) return null;
+      const own = Math.hypot(lx - lot.x, lz - lot.z);
+      if (villageLots(v).some((o) => o !== lot && Math.hypot(o.x - lx, o.z - lz) < own - 2.5)) return null;
+      return [v.x + lx, v.z + lz];
+    };
+    const deep = 17 + this.rnd() * 2.2;
+    const home = at((this.rnd() - 0.5) * 2, deep, 0) ?? [v.x + lot.x, v.z + lot.z];
+    const [px, pz] = home;
+    const roll = this.rnd(), brick = roll < 0.34;
+    const walls = [0xf3ead2, 0xe6d3b0, 0xdfe5dc, 0xf0dcc8, 0xd9dde2, 0xe9e0b8];
+    // drewno zostaje w swoim kolorze, tynk „kostki” bierze jeden z pasteli
+    const tone = 0.88 + this.rnd() * 0.14;
+    const paintWall = brick ? walls[Math.floor(this.rnd() * walls.length)] : new THREE.Color(tone, tone * (0.95 + this.rnd() * 0.05), tone * 0.95).getHex();
+    this.put(brick ? 'kostka' : 'chata', px, h(px, pz), pz, 1, 1, 1, paintWall, front);
+    this.solidAlong(px, pz, tx, tz, brick ? 4.8 : 5.4, brick ? 4.6 : 3.7);
+
     const paintHex = [0xe8e2d2, 0x5f7f5a, 0x8a6a44, 0xb9c4c6][Math.floor(this.rnd() * 4)];
-    const fence = (fx: number, fz: number, ry: number): void => this.put('plot', fx, h(fx, fz) - 0.04, fz, 1, 1, 1, paintHex, ry);
-    const line = z + s * 6.6;
-    // front z przerwą na furtkę, po bokach płot sięga za dom
-    for (let k = -3; k <= 3; k++) {
-      if (k === 0) continue;
-      fence(cx + k * 3.05, line, 0);
-      this.solid(cx + k * 3.05, line, 3, 0.2);
+    // front z przerwą na furtkę, po jednym boku płot sięga za dom
+    for (const i of [-3, -2, -1, 1, 2, 3]) {
+      const p = at(i * 3.05, 6.6, 1.4);
+      if (!p) continue;
+      this.put('plot', p[0], h(p[0], p[1]) - 0.04, p[1], 1, 1, 1, paintHex, flat);
+      this.solidAlong(p[0], p[1], tx, tz, 1.5, 0.1);
     }
-    const back = z + s * 34;
-    if (i !== 4 && i !== -1) {
-      const side = cx + 12;
-      for (let k = 0; k < 9; k++) fence(side, line + s * (1.5 + k * 3.05), Math.PI / 2);
-      this.solid(side, (line + back) / 2, 0.2, Math.abs(back - line));
+    for (let i = 0; i < 9; i++) {
+      const p = at(10.8, 8.1 + i * 3.05, 1.2);
+      if (!p) continue;
+      this.put('plot', p[0], h(p[0], p[1]) - 0.04, p[1], 1, 1, 1, paintHex, flat + Math.PI / 2);
+      this.solidAlong(p[0], p[1], nx, nz, 1.5, 0.1);
     }
-    // sad za domem
-    for (let k = 0; k < 4; k++) {
-      const tx = cx - 8 + (k % 2) * 6 + this.rnd() * 2, tz = pz + s * (11 + Math.floor(k / 2) * 6 + this.rnd() * 2);
-      this.tree('oak', tx, h(tx, tz), tz, 0.42 + this.rnd() * 0.16);
+    for (let i = 0; i < 4; i++) {
+      const p = at(-8 + (i % 2) * 6 + this.rnd() * 2, deep + 11 + Math.floor(i / 2) * 6 + this.rnd() * 2, 2.2);
+      if (p) this.tree('oak', p[0], h(p[0], p[1]), p[1], 0.42 + this.rnd() * 0.16);
     }
     // warzywnik: grządki kapusty i pomidorów przy palikach
-    const gx = cx + 6.5, gz = pz + s * 11.5;
-    for (let r = 0; r < 4; r++) {
-      const bz = gz + s * r * 1.35;
-      this.put('deco', gx, h(gx, bz) - 0.02, bz, 6.4, 0.16, 0.85, 0x4f3a28);
-      for (let k = 0; k < 9; k++) {
-        const vx = gx - 2.8 + k * 0.7;
-        const tall = r === 3;
-        this.put('bush', vx, h(vx, bz) + 0.05, bz, tall ? 0.26 : 0.3, tall ? 0.95 : 0.34, tall ? 0.26 : 0.3, [0xbfe08a, 0x9fd0a0, 0xd8f090, 0xa8c878][r], k);
+    if (at(6.5, deep + 13.5, 3.6)) for (let r = 0; r < 4; r++) {
+      const bed = at(6.5, deep + 11.5 + r * 1.35)!;
+      if (!bed) continue;
+      this.put('deco', bed[0], h(bed[0], bed[1]) - 0.02, bed[1], 6.4, 0.16, 0.85, 0x4f3a28, flat);
+      for (let i = 0; i < 9; i++) {
+        const o = -2.8 + i * 0.7, gx = bed[0] + tx * o, gz = bed[1] + tz * o, tall = r === 3;
+        this.put('bush', gx, h(gx, gz) + 0.05, gz, tall ? 0.26 : 0.3, tall ? 0.95 : 0.34, tall ? 0.26 : 0.3, [0xbfe08a, 0x9fd0a0, 0xd8f090, 0xa8c878][r], i);
       }
     }
-    if ((i + (s > 0 ? 1 : 0)) % 2 === 0) {
-      const bx = cx - 1, bz = pz + s * 26;
-      this.put('stodola', bx, h(bx, bz) - 0.1, bz, 1, 1, 1, 0xf4ece0, s > 0 ? Math.PI : 0);
-      this.solid(bx, bz, 13.2, 7.8);
+    const barn = k % 2 ? null : at(-1, deep + 26, 7.6);
+    if (barn) {
+      this.put('stodola', barn[0], h(barn[0], barn[1]) - 0.1, barn[1], 1, 1, 1, 0xf4ece0, front);
+      this.solidAlong(barn[0], barn[1], tx, tz, 6.6, 3.9);
     } else {
       // drewutnia i kurnik
-      const bx = cx + 8.8, bz = pz + s * 2;
-      this.box(bx, h(bx, bz), bz, 3, 2, 2.4, 0x7b6248);
-      this.put('gable', bx, h(bx, bz) + 2, bz, 3.5, 0.9, 3, 0x6b6a62);
-      this.solid(bx, bz, 3, 2.4);
-      for (let k = 0; k < 9; k++) this.put('cyl', bx - 1.9, h(bx, bz) + Math.floor(k / 3) * 0.3, bz - 0.5 + (k % 3) * 0.33, 0.3, 0.28, 0.3, 0xb08a5a);
+      const shed = at(8.4, deep + 3, 1.9);
+      if (shed) {
+        const [bx, bz] = shed, by = h(bx, bz);
+        this.box(bx, by, bz, 3, 2, 2.4, 0x7b6248, flat);
+        this.put('gable', bx, by + 2, bz, 3.5, 0.9, 3, 0x6b6a62, flat);
+        this.solidAlong(bx, bz, tx, tz, 1.5, 1.2);
+        for (let i = 0; i < 9; i++) {
+          const o = -1.9, q = -0.5 + (i % 3) * 0.33;
+          this.put('cyl', bx + tx * o + nx * q, by + Math.floor(i / 3) * 0.3, bz + tz * o + nz * q, 0.3, 0.28, 0.3, 0xb08a5a);
+        }
+      }
     }
     // ścieżka od furtki do drzwi
-    const steps = Math.floor((Math.abs(pz - line) - 5) / 0.9);
-    for (let k = 0; k < steps; k++) {
-      const sz = line + s * (0.4 + k * 0.9), sx = cx + ((px - cx) * k) / Math.max(1, steps);
-      this.put('deco', sx, h(sx, sz) - 0.02, sz, 0.85, 0.07, 0.62, 0x9a948a, (this.rnd() - 0.5) * 0.3);
+    for (let b = 4; b < deep - 5; b += 0.9) {
+      const p = at((this.rnd() - 0.5) * 0.2, b, 0);
+      if (p) this.put('deco', p[0], h(p[0], p[1]) - 0.02, p[1], 0.85, 0.07, 0.62, 0x9a948a, flat + (this.rnd() - 0.5) * 0.3);
     }
   }
 
@@ -2354,7 +2415,7 @@ class ChunkBuilder {
     yield* this.terrain();
     yield;
     for (const s of CAPITAL_FOREST_CABINS) if (this.here(s.x, s.z)) this.cabin(s.x, s.z);
-    for (const v of VILLAGES) if (this.here(v.x, v.z)) this.village(v.name, v.x, v.z);
+    for (const v of VILLAGES) if (this.here(v.x, v.z)) this.village(v);
     this.services();
     this.landmarks();
     yield;
@@ -2583,6 +2644,8 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
   group.add(farmstead.group);
   const hillShops = buildHillShops(collision);
   group.add(hillShops.group);
+  const villageSpots = buildVillageSpots(collision);
+  group.add(villageSpots.group);
   const city = buildCityArchitecture();
   group.add(city.group);
   const landscape = buildLandscape(collision);
@@ -2679,6 +2742,7 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
     airport.update(t, playerX, playerZ);
     farmstead.update(playerX, playerZ);
     hillShops.update(t, playerX, playerZ);
+    villageSpots.update(t, playerX, playerZ);
 
     city.update(playerX, playerZ);
     landscape.update(t, playerX, playerZ);

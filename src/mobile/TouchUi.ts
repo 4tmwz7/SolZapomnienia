@@ -9,7 +9,7 @@ import { REGIONS, INTERIORS } from '../data/world';
 import { formatZloty, VEHICLES, WEAPONS } from '../data/combat';
 import type { Objective } from '../data/objectives';
 import { WATER_LABELS, WEATHER_LABELS, type GameSnapshot, type InteractableTarget } from '../types/game';
-import { androidBridge, buzz, sendKey, tapKey, type ControlMode } from './device';
+import { androidBridge, applyScreenTurn, buzz, nextScreenTurn, screenTurn, SCREEN_TURN_LABEL, sendKey, tapKey, type ControlMode } from './device';
 import { ICONS, type IconName } from './icons';
 import { touchText } from './touchText';
 import './mobile.css';
@@ -59,7 +59,6 @@ export class TouchUi {
   private readonly look = document.createElement('div');
   private readonly root = document.createElement('div');
   private readonly menuEl = document.createElement('div');
-  private readonly rotateEl = document.createElement('div');
 
   private mode: ControlMode | null = null;
   private buttons: Button[] = [];
@@ -123,9 +122,7 @@ export class TouchUi {
     this.menuEl.setAttribute('aria-label', 'Menu');
     document.body.append(this.menuEl);
 
-    this.rotateEl.className = 'mui-rotate';
-    this.rotateEl.innerHTML = `<div>${ICONS.reverse}<b>Obróć telefon</b><span>Gra działa w poziomie.</span></div>`;
-    document.body.append(this.rotateEl);
+    applyScreenTurn();
 
     this.bindStick();
     this.bindLook();
@@ -535,6 +532,7 @@ export class TouchUi {
         </div>
         <div class="mui-menu__foot">
           <button type="button" data-do="mute">${s.muted ? ICONS.mute : ICONS.sound}<span>${s.muted ? 'Włącz dźwięk' : 'Wycisz'}</span></button>
+          ${androidBridge()?.setOrientation ? `<button type="button" data-do="turn">${ICONS.turn}<span>Ekran: ${SCREEN_TURN_LABEL[screenTurn()]}</span></button>` : ''}
           <button type="button" data-key="KeyO">${ICONS.settings}<span>Opcje</span></button>
           <button type="button" data-key="F1">${ICONS.help}<span>Pomoc</span></button>
           <button type="button" data-do="title">${ICONS.home}<span>${s.exploration ? 'Do menu' : 'Zapisz i wyjdź'}</span></button>
@@ -556,6 +554,11 @@ export class TouchUi {
   private readonly onMenuClick = (e: Event): void => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('button');
     if (!b) return;
+    if (b.dataset.do === 'turn') {
+      nextScreenTurn();
+      b.querySelector('span')!.textContent = `Ekran: ${SCREEN_TURN_LABEL[screenTurn()]}`;
+      return;
+    }
     this.closeMenu();
     if (b.dataset.key) tapKey(b.dataset.key);
     else if (b.dataset.do === 'mute') document.querySelector<HTMLElement>('#ui-root [data-action="hud-mute"]')?.click();

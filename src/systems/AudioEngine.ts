@@ -535,6 +535,33 @@ export class AudioEngine {
     return { ctx: this.ctx, out: this.master, noise: this.noiseBuffer };
   }
 
+  /** Pojedynczy dźwięk instrumentu dla zabaw we wsiach: harmonia, bas i dzwonek. */
+  playNote(freq: number, seconds: number, voice: 'harmonia' | 'bas' | 'dzwon'): void {
+    const bus = this.sfxBus();
+    if (!bus) return;
+    const { ctx, out } = bus, t = ctx.currentTime, end = t + seconds;
+    const gain = ctx.createGain(), tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.frequency.value = voice === 'bas' ? 700 : voice === 'dzwon' ? 9000 : 2600;
+    const loud = (voice === 'bas' ? 0.16 : voice === 'dzwon' ? 0.1 : 0.055) * this.sfxVolume;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(loud, t + (voice === 'dzwon' ? 0.004 : 0.022));
+    gain.gain.exponentialRampToValueAtTime(voice === 'harmonia' ? Math.max(0.0001, loud * 0.7) : 0.0001, end);
+    gain.gain.linearRampToValueAtTime(0.0001, end + 0.05);
+    tone.connect(gain).connect(out);
+    const parts: ReadonlyArray<readonly [OscillatorType, number, number]> =
+      voice === 'harmonia' ? [['sawtooth', 1, -7], ['sawtooth', 1, 8], ['square', 0.5, 0]] : voice === 'bas' ? [['triangle', 1, 0]] : [['sine', 1, 0], ['sine', 2.76, 0], ['sine', 5.4, 0]];
+    for (const [type, ratio, detune] of parts) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = freq * ratio;
+      osc.detune.value = detune;
+      osc.connect(tone);
+      osc.start(t);
+      osc.stop(end + 0.08);
+    }
+  }
+
   /** Ustawia niezależne mnożniki głośności (0..1) dla ambientu, efektów SFX i radia. */
   applyVolumes(ambient: number, sfx: number, radio: number): void {
     this.ambientVolume = clamp(Number.isFinite(ambient) ? ambient : 1, 0, 1);

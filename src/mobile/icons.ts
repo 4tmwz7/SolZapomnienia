@@ -22,6 +22,7 @@ export const ICONS = {
   up: svg('<path d="M5 15l7-7 7 7"/>'),
   down: svg('<path d="M5 9l7 7 7-7"/>'),
   reverse: svg('<path d="M7 20V9a5 5 0 0 1 10 0v11M4 17l3 3 3-3"/>'),
+  turn: svg('<rect x="7.5" y="3" width="9" height="15" rx="1.500"/><path d="M3 16a9 6 0 0 0 13 4.500M16 18l.500 3-3 .800"/>'),
   view: svg('<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>'),
   brake: svg('<circle cx="12" cy="12" r="8"/><path d="M8 12h8"/>'),
   codex: svg('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8h6"/>'),

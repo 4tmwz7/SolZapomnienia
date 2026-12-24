@@ -2,6 +2,7 @@
  * NavRoute.ts — nawigacja po drogach (bez THREE): trasa od auta do celu GPS, najbliższy zakręt i to,
  * ile zostało. Jeden egzemplarz (`navRoute`) prowadzi silnik; minimapa i mapa [M] tylko czytają.
  */
+import { villageStreets } from '../data/villages';
 import { AIRPORT_MAP } from '../data/airport';
 import { CITY_STREETS } from '../data/cityStreets';
 import { WILD_ROADS } from '../data/wildlands';
@@ -143,8 +144,8 @@ class NavRoute {
     track('plac_szybu', [[HIGHWAY_X, HIGHWAY_Z_END], [12, -2455], [17, -2466], [24, -2468.5], [34, -2468]], 7);
     track('serpentyna', MOUNTAIN_ROAD.map((p) => [p.x, p.z] as const), 8);
     for (const r of WILD_ROADS) if (r.kind === 'polna') track(`p_${r.id}`, r.pts, 9);
-    // ulica wsi spina drogi polne, które kończą się na jej dwóch końcach
-    for (const v of PROVINCE_VILLAGES) track(`wies_${v.name}`, [[v.x - 130, v.z], [v.x + 130, v.z]], 8);
+    // ulice wsi; główna spina drogi polne, które kończą się na jej dwóch końcach
+    for (const v of PROVINCE_VILLAGES) villageStreets(v).forEach((s, i) => track(`wies_${v.id}_${i}`, s.map(([x, z]) => [v.x + x, v.z + z] as const), 8));
     // Jodłów: jedyny dojazd to polne drogi z siatki `wilderness()` w CapitalWorldBuilder (te same wzory),
     // skrajem pól „Złotego Kłosa”, bo na samych polach ta siatka nie jest rysowana
     const alongX = (k: number, z: number): [number, number] => [k * 1000 + 300 + 70 * Math.sin(z / 310 + k), z];

@@ -51,6 +51,35 @@ export const MOBILE_SETTINGS: Partial<GameSettings> = {
 export interface AndroidBridge {
   saveFile(name: string, text: string): void;
   exitApp(): void;
+  /** od 1.4.0; `auto` idzie za czujnikiem i blokadą obrotu w telefonie */
+  setOrientation?(mode: ScreenTurn): void;
+}
+
+export type ScreenTurn = 'auto' | 'pion' | 'poziom';
+export const SCREEN_TURN_LABEL: Record<ScreenTurn, string> = { auto: 'jak telefon', pion: 'pion', poziom: 'poziom' };
+const TURN_KEY = 'sol_ekran_obrot';
+
+export function screenTurn(): ScreenTurn {
+  try {
+    const v = localStorage.getItem(TURN_KEY);
+    return v === 'pion' || v === 'poziom' ? v : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function applyScreenTurn(): void {
+  androidBridge()?.setOrientation?.(screenTurn());
+}
+
+export function nextScreenTurn(): void {
+  const order: ScreenTurn[] = ['auto', 'pion', 'poziom'];
+  try {
+    localStorage.setItem(TURN_KEY, order[(order.indexOf(screenTurn()) + 1) % 3]);
+  } catch {
+    /* bez pamięci wybór działa do zamknięcia */
+  }
+  applyScreenTurn();
 }
 
 export const androidBridge = (): AndroidBridge | undefined =>

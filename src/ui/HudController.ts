@@ -1168,6 +1168,20 @@ export class HudController {
     this.syncOverlay();
   }
 
+  /** Rozmowa złożona z gotowych węzłów, bez postaci z fabuły (mieszkańcy wsi, finał). */
+  openCustomDialogue(who: { name: string; role: string; coatColor: string; accentColor: string; nodes: Record<string, DialogueNode>; start: string }): void {
+    if (this.screen !== 'game' || !who.nodes[who.start]) return;
+    this.photoMode = false;
+    this.codexTab = null;
+    this.journalEl.innerHTML = '';
+    if (this.radioOpen) this.shutdownRadio();
+    const { start, ...rest } = who;
+    this.dialogue = { ...rest, nodeId: start };
+    this.audio.playUiClick();
+    this.renderDialogue();
+    this.syncOverlay();
+  }
+
   closeDialogue(silent = false): void {
     if (!this.dialogue) return;
     voiceSynth.stop();

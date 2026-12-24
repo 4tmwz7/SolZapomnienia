@@ -2,6 +2,7 @@
  * Deterministyczne sceny „żywego świata”: co stoi i kto co robi w komórce 250 × 250 m
  * (w mieście komórka pokrywa się z kwartałem CapitalWorldBuilder).
  */
+import { villageFree, villageLots, type VillagePlan } from '../data/villages';
 import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import { inAirport } from '../data/airport';
 import * as STORY from '../data/capitalStory';
@@ -600,46 +601,132 @@ class Scene {
 
   // ── wieś, pola, las, woda ────────────────────────────────────────────────
 
-  private village(x: number, z: number): void {
-    const y = groundAt(x, z);
-    for (const i of [-3, -1, 1, 3]) {
-      for (const s of [-1, 1]) {
-        const hx = x + i * 24, yard = z + s * 10.5;
-        const roll = this.rnd();
-        if (roll < 0.3) {
-          this.prop('kennel', hx - 6, yard, s > 0 ? Math.PI : 0, 0xffffff, 1);
-          this.critter('dog', hx - 4.5, yard - s, 'graze', { r: 2.5 });
-          this.flock('hen', hx + 4, yard, 5, 3, 'graze', { r: 1.5, when: 'long' });
-        } else if (roll < 0.55) {
-          this.bench(hx + 3, z + s * 11.5, s > 0 ? Math.PI : 0, 2);
-          this.critter('cat', hx - 3, yard, 'idle');
-        } else if (roll < 0.8) {
-          this.person(hx + 2, yard, this.rnd() * 6, CROWD_STAND, { when: 'day', tool: 'shovel' });
-          this.flock('hen', hx - 4, yard, 4, 2.5, 'graze', { r: 1.2, when: 'long' });
-        } else {
-          this.prop('washline', hx, z + s * 9.5, 0);
-          this.kid(hx + 4, yard);
-          this.kid(hx + 6, yard + s);
-        }
-        if (i === -3 || i === 1) this.cell.smoke.push({ x: hx, y: y + 6, z: z + s * 19, k: this.rnd() });
+  private village(v: VillagePlan): void {
+    const X = v.x, Z = v.z, r = this.rnd;
+    const free = (lx: number, lz: number, pad: number): boolean => villageFree(v, lx, lz, pad);
+    for (const lot of villageLots(v)) {
+      const { nx, nz, k } = lot, tx = nz, tz = -nx, yaw = Math.atan2(-nx, -nz);
+      const at = (a: number, b: number): [number, number] => [X + lot.sx + tx * a + nx * b, Z + lot.sz + tz * a + nz * b];
+      if (k % 3 === 0) this.cell.smoke.push({ x: X + lot.x, y: groundAt(X + lot.x, Z + lot.z) + 6, z: Z + lot.z, k: r() });
+      if (k % 5 > 2) continue;
+      const [yx, yz] = at(-6, 9.4), [qx, qz] = at(3.4, 9.6);
+      const roll = r();
+      if (roll < 0.3) {
+        this.prop('kennel', yx, yz, yaw + Math.PI, 0xffffff, 1);
+        this.critter('dog', yx + tx * 1.5, yz + tz * 1.5, 'graze', { r: 2 });
+        this.flock('hen', qx, qz, 5, 2.2, 'graze', { r: 1.2, when: 'long' });
+      } else if (roll < 0.55) {
+        this.bench(qx, qz, yaw, 2);
+        this.critter('cat', yx, yz, 'idle');
+      } else if (roll < 0.8) {
+        this.person(qx, qz, r() * 6, CROWD_STAND, { when: 'day', tool: 'shovel' });
+        this.flock('hen', yx, yz, 4, 2, 'graze', { r: 1.2, when: 'long' });
+      } else {
+        this.prop('washline', yx + tx * 2, yz + tz * 2, Math.atan2(-tz, tx));
+        this.kid(qx, qz);
+        this.kid(qx + tx * 2, qz + tz * 2);
       }
     }
-    this.prop('churns', x - 12, z - 5.5, 0);
-    this.talk(x + 6, z + 8, 3);
-    this.person(x - 2, z + 12, 2.6, CROWD_STAND, { when: 'long' });
-    this.flock('goose', x + 40, z + 4.6, 7, 3, 'graze', { r: 2, when: 'day' });
-    this.walker(x - 110, z + 1.6, x + 110, z + 1.6, { when: 'long' });
-    this.walker(x - 120, z - 1.6, x + 120, z - 1.6, { bike: true, speed: 3.6, when: 'all' });
-    this.critter('dog', x + 20, z + 2, 'graze', { r: 12 });
-    // pastwisko za domami
-    for (const s of [-1, 1]) {
-      for (let i = 0; i < 5; i++) this.critter('cow', x - 40 + i * 14 + this.rnd() * 6, z + s * (48 + this.rnd() * 24), 'graze', { r: 4 });
-      this.person(x + 34, z + s * 52, this.rnd() * 6, CROWD_STAND, { when: 'day' });
-      for (let i = 0; i < 3; i++) this.prop('hay', x - 70 - i * 6, z + s * (40 + (i % 2) * 7), i, 0xffffff, 0.85 + this.rnd() * 0.3);
+    // ruch na ulicach: piesi i rowery wzdłuż odcinków, bokiem jezdni
+    v.streets.forEach((s, si) => {
+      for (let i = 1; i < s.length; i++) {
+        const [ax, az] = s[i - 1], [bx, bz] = s[i], len = Math.hypot(bx - ax, bz - az);
+        if (len < 34) continue;
+        const ox = (-(bz - az) / len) * 1.7, oz = ((bx - ax) / len) * 1.7, bike = (i + si) % 2 === 0;
+        this.walker(X + ax + ox, Z + az + oz, X + bx + ox, Z + bz + oz, { when: bike ? 'all' : 'long', bike, speed: bike ? 3.4 : 1.1 });
+      }
+    });
+    const [wx, wz] = v.well;
+    this.prop('churns', X + wx - 2.6, Z + wz - 1, 0);
+    this.talk(X + wx + 2.4, Z + wz + 1.4, 3);
+    // bohaterowie wsi: zawsze na swoim miejscu, w płaszczach z danych
+    for (const q of v.people) {
+      const kid = q.id === 'krzys' || q.id === 'ola', female = /a$/.test(q.name.split(' ')[0]);
+      const look = { ...cityLook(r), female, top: parseInt(q.coat.slice(1), 16), hat: parseInt(q.accent.slice(1), 16), hasHat: !kid, legs: female ? 3 : 2, sleeves: 2 };
+      const x = X + q.at[0], z = Z + q.at[1];
+      this.person(x, z, q.yaw, q.sit ? CROWD_SIT : CROWD_STAND, { look, when: 'all', wet: 'stay', scale: kid ? 0.68 : 1 });
+      if (q.id === 'genowefa' || q.id === 'florian' || q.id === 'ten') this.critter('cat', x + 1.6, z + 0.5, 'idle');
     }
-    this.critter('stork', x + 60, z + 55, 'graze', { r: 6, when: 'day' });
-    this.critter('stork', x + 66, z + 50, 'graze', { r: 5, when: 'day' });
-    this.flock('crow', x - 50, z - 60, 6, 8, 'flock', { when: 'day' });
+    const P = (lx: number, lz: number): [number, number] => [X + lx, Z + lz];
+    const stand = (lx: number, lz: number, yaw: number, when: When = 'day', more: Partial<Person> = {}): void => void this.person(...P(lx, lz), yaw, CROWD_STAND, { when, ...more });
+    const sit = (lx: number, lz: number, yaw: number, when: When = 'long'): void => void this.person(...P(lx, lz), yaw, CROWD_SIT, { when });
+    switch (v.id) {
+      case 'kamionka':
+        for (const [lx, lz, a] of [[-15, 5.6, 0], [-15, -8.4, 0], [3, 6.6, 0], [-4, -8.5, Math.PI], [19, -8.5, Math.PI], [22.5, 4, -Math.PI / 2]] as const) stand(lx, lz, a, 'day', { wet: 'stay' });
+        for (const [lx, lz] of [[-15, 9.4], [-13, -4.6], [3.4, 10.4], [-3, -12.4], [18, -12.6], [18.4, 4.6]]) this.talk(...P(lx, lz), 2 + Math.floor(r() * 2), 'day');
+        this.walker(...P(-22, 11), ...P(20, 11.6), { when: 'day' });
+        this.walker(...P(-20, -13), ...P(22, -14), { when: 'long' });
+        this.flock('pigeon', ...P(6, -2), 14, 4, 'flock', { when: 'long' });
+        this.kid(...P(8, -3));
+        this.kid(...P(13.6, -5));
+        stand(33, -41.4, 0.6, 'day', { tool: 'shovel' });
+        break;
+      case 'lipowiec':
+        // potańcówka: pary na parkiecie wieczorem, w dzień próba
+        for (let i = 0; i < 6; i++) {
+          const x = 26 + (i % 3) * 4, z = -15.8 + Math.floor(i / 3) * 4.6, a = i * 1.3;
+          for (const e of [0, Math.PI]) this.person(...P(x + Math.sin(a + e) * 0.32, z + Math.cos(a + e) * 0.32), a + e + Math.PI, i % 2 ? CROWD_WAVE : CROWD_PLAY, { when: i < 2 ? 'long' : 'eve', wet: 'hide', y: groundAt(...P(x, z)) + 0.14 });
+        }
+        for (const lz of [-11.6, -10.4, -14.8, -13.8]) sit(22.4, lz, Math.PI / 2, 'eve');
+        stand(41.2, -12.4, -1.5, 'eve');
+        stand(41.1, -10.6, -1.7, 'eve');
+        this.talk(...P(44, -16.5), 3, 'long');
+        this.critter('dog', ...P(46, -7), 'idle');
+        break;
+      case 'borki':
+        this.flock('goose', ...P(-20, 35.6), 9, 3, 'graze', { r: 2, when: 'day' });
+        this.flock('goose', ...P(-6, -8), 6, 5, 'graze', { r: 3, when: 'day', y: groundAt(X, Z) + 0.14 });
+        this.critter('stork', ...P(-29.5, -6), 'graze', { r: 2, when: 'day' });
+        this.flock('butterfly', ...P(-64, -36), 7, 6, 'flutter', { when: 'day' });
+        this.kid(...P(30, 14));
+        this.kid(...P(31, 11));
+        this.bench(...P(-31, 3), Math.PI / 2, 2);
+        this.bench(...P(31, -5), -Math.PI / 2, 2, 'eve');
+        break;
+      case 'zarzecze':
+        for (const [lx, lz, a] of [[-21.5, 30.2, 0], [-20.5, 31.8, Math.PI], [-9, 30.2, 0], [-8, 31.8, Math.PI]] as const) sit(lx, lz, a, 'eve');
+        this.talk(...P(-20.4, 27.4), 3, 'long');
+        this.person(...P(-10.4, 28.2), 2.6, CROWD_SIT_GROUND, { when: 'eve', tool: 'guitar', wet: 'hide' });
+        this.cell.smoke.push({ x: X - 14.4, y: groundAt(X, Z) + 11, z: Z + 43.5, k: 0.3 }, { x: X - 14.2, y: groundAt(X, Z) + 11.6, z: Z + 43.5, k: 0.8 });
+        this.critter('dog', ...P(-3, 32), 'idle');
+        break;
+      case 'brzozowka':
+        for (const [lx, lz] of [[-6, 40], [4, 44], [9, 52], [-9, 55], [2, 60], [-3, 48]]) this.kid(...P(lx, lz));
+        for (let i = 0; i < 7; i++) sit(21.4, 53 + i * 1.9, -Math.PI / 2, i % 2 ? 'long' : 'day');
+        for (const lz of [57.4, 59, 60.8]) sit(-20.5, lz, Math.PI / 2, 'day');
+        this.talk(...P(5.6, 24.4), 3, 'long');
+        break;
+      case 'jodlow':
+        for (let i = 0; i < 6; i++) this.person(...P(-7 + i * 1.7, -25.2 + (i % 2) * 0.9), Math.PI + (i - 2.5) * -0.12, i % 3 ? CROWD_STAND : CROWD_WAVE, { when: 'eve' });
+        for (const [lx, lz, a] of [[38, 40, 0.6], [44, 42.6, -0.4], [52, 52, 2.4], [40, 52.4, 2.9]] as const) stand(lx, lz, a, 'day', { tool: 'shovel', wet: 'stay' });
+        this.critter('dog', ...P(-9, -27), 'idle');
+        this.flock('deer', ...P(-96, -58), 3, 6, 'flee');
+        this.cell.smoke.push({ x: X + 52, y: groundAt(X, Z) + 5, z: Z + 40, k: 0.5 });
+        break;
+      case 'solny_dol':
+        for (const [lx, lz, a] of [[-3.6, 9.6, 0], [4.4, 9.4, 0.3], [-10, 5, 1.6], [10, 5, 0]] as const) stand(lx, lz, a, 'all', { tool: 'shovel', wet: 'stay' });
+        for (const lx of [-0.6, 0.6, 7.4, 8.6]) sit(lx, 28.7, 0, 'long');
+        this.walker(...P(-9, 35.4), ...P(16, 35.4), { when: 'long' });
+        for (let i = 0; i < 4; i++) this.cell.smoke.push({ x: X + (i < 2 ? 11.6 : 0.6 + i), y: groundAt(X, Z) + (i < 2 ? 15.6 : 9), z: Z + (i < 2 ? 18.4 : 16), k: i * 0.27 });
+        break;
+      case 'podgorze':
+        for (let i = 0; i < 9; i++) this.talk(...P(-13 + (i % 5) * 6.6, -31.5 - Math.floor(i / 5) * 16 - (i % 2) * 2), 2 + (i % 2), i % 3 ? 'long' : 'eve');
+        this.queue(X + 8.4, Z - 37.8, -0.5, 0.86, 4);
+        for (const [lx, lz] of [[-3, -41], [2, -44], [18, -40], [-22, 33], [-21, 35]]) this.kid(...P(lx, lz));
+        stand(17.8, -45.7, -0.7, 'long', { wet: 'stay' });
+        this.queue(X - 23.4, Z + 35.6, 0.7, -0.7, 5);
+        this.walker(...P(-14, -34.6), ...P(16, -35.4), { when: 'long' });
+        break;
+    }
+    // pastwisko za ostatnimi domami
+    let herd = 0;
+    for (let i = 0; i < 24 && herd < 9; i++) {
+      const a = r() * 6.28, d = 60 + r() * 50, lx = Math.cos(a) * d, lz = Math.sin(a) * d;
+      if (!free(lx, lz, 9) || villageLots(v).some((o) => Math.hypot(o.x - lx, o.z - lz) < 24)) continue;
+      if (herd++ % 3 === 2) this.prop('hay', X + lx, Z + lz, i, 0xffffff, 0.85 + r() * 0.3);
+      else this.critter('cow', X + lx, Z + lz, 'graze', { r: 4 });
+    }
+    this.flock('crow', X - 70, Z - 70, 6, 8, 'flock', { when: 'day' });
   }
 
   private farm(): void {
@@ -961,7 +1048,7 @@ class Scene {
     }
     const lake = PROVINCE_LAKES.find((l) => Math.hypot(mx - l.x, mz - l.z) < l.r + CELL * 0.75);
     if (lake) this.lake(lake);
-    for (const v of PROVINCE_VILLAGES) if (this.here(v.x, v.z)) this.village(v.x, v.z);
+    for (const v of PROVINCE_VILLAGES) if (this.here(v.x, v.z)) this.village(v);
     const M = MOUNTAIN_BOUNDS;
     if (Math.abs(mx) < 1400 && Math.abs(mz) < 1400) this.valley();
     else if (mx > M.minX && mx < M.maxX && mz > M.minZ && mz < M.maxZ) this.mountain();

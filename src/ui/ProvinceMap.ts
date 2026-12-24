@@ -3,6 +3,7 @@
  * Podkład (rzeźba, lasy, pola, jeziora) liczy się raz z prawdziwego terenu gry,
  * a drogi, ulice i dzielnice są rysowane wektorowo, więc zostają ostre w każdej skali.
  */
+import { villageLots, villageStreets } from '../data/villages';
 import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import {
   CAPITAL_WORLD_HALF,
@@ -198,7 +199,20 @@ export function drawProvince(
   const half = Math.max(rw.width / 2, 1.5 / k);
   box(rw.x0, rw.z0 - half, rw.x1, rw.z0 + half, '#55534e');
 
-  for (const v of PROVINCE_VILLAGES) box(v.x - 110, v.z - 70, v.x + 110, v.z + 70, ground ? '#b98f6c' : 'rgba(185,143,108,.38)');
+  for (const v of PROVINCE_VILLAGES) {
+    ctx.fillStyle = ground ? '#b98f6c' : 'rgba(185,143,108,.38)';
+    ctx.beginPath();
+    ctx.arc(px(v.x), pz(v.z), Math.max(1.5, 118 * k), 0, Math.PI * 2);
+    ctx.fill();
+    if (k < 0.03) continue;
+    ctx.strokeStyle = '#e8d9b0';
+    ctx.lineWidth = Math.max(0.8, 6.4 * k);
+    for (const s of villageStreets(v)) {
+      path(s.map(([x, z]) => [v.x + x, v.z + z] as [number, number]));
+      ctx.stroke();
+    }
+    if (k > 0.08) for (const l of villageLots(v)) box(v.x + l.x - 4.6, v.z + l.z - 4, v.x + l.x + 4.6, v.z + l.z + 4, '#8a4a38');
+  }
 
   // ── Solnogród: prawdziwy obrys, dzielnice, rzeka i ulice ──
   const near = k > 0.15;

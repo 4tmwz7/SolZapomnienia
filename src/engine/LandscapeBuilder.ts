@@ -32,6 +32,7 @@ import { cityLawn } from './cityLawn';
 import { cityY } from './uplands';
 import { flowGeometry, inlandWater, lakeGeometry } from './InlandWater';
 import { townPaved } from './SeasidePlan';
+import { villageStreetDist } from '../data/villages';
 import { PROVINCE_VILLAGES, provinceHills } from './CapitalWorldBuilder';
 import { BUSH_TINT, FAR_TINT, GROUP, GROUPS, LEAF_TINT, TRUNK, V, leafMaterial, treeKit, ranged, underwood, type Quality, type Range } from './landTrees';
 
@@ -44,7 +45,7 @@ const HALF = 15000;
 /** klucz kafla runa i trawy */
 const ckey = (i: number, j: number): number => (i + 2000) * 5000 + (j + 2000);
 /** Trawniki wsi: cała wieś poza drogą i placem przy studni. */
-const villageLawn = (x: number, z: number): boolean => PROVINCE_VILLAGES.some((v) => Math.abs(z - v.z) > 3.9 && (x - v.x) ** 2 + (z - v.z) ** 2 < 125 ** 2);
+const villageLawn = (x: number, z: number): boolean => PROVINCE_VILLAGES.some((v) => (x - v.x) ** 2 + (z - v.z) ** 2 < 125 ** 2 && villageStreetDist(v, x - v.x, z - v.z) > 3.9);
 /** Miejsca, w których między budynkami rośnie zwykła trawa (reszta to baseny, pasy i wyrobiska). */
 const GRASSY = WILD_PLACES.filter((p) => !['poligon', 'kamieniolom'].includes(p.kind));
 const placeLawn = (x: number, z: number): boolean => GRASSY.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.r + 90) ** 2);

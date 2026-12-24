@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
@@ -199,6 +200,15 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void exitApp() {
             runOnUiThread(MainActivity.this::finish);
+        }
+
+        /** Wybór gracza z menu telefonu: `pion`, `poziom` albo `auto` (czujnik i blokada obrotu). */
+        @JavascriptInterface
+        public void setOrientation(String mode) {
+            int turn = "pion".equals(mode) ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    : "poziom".equals(mode) ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    : ActivityInfo.SCREEN_ORIENTATION_FULL_USER;
+            runOnUiThread(() -> setRequestedOrientation(turn));
         }
     }
 
