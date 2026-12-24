@@ -1,6 +1,6 @@
 # Stan projektu i zasady
 
-Stan na 23 grudnia 2026.
+Stan na 24 grudnia 2026.
 
 ## Na co uważać w kodzie
 
@@ -15,7 +15,29 @@ Stan na 23 grudnia 2026.
 - **Nawigacja i minimapa:** trasę po drogach liczy `NavRoute.ts` na grafie z `RoadGraph.ts`; nową drogę dopisz w `extraRoads()`. Kafle rzeźby terenu na mapach robi `ReliefTiles.ts`, przyczepność i opory podłoża `VehicleSurface.ts`.
 - **Liczba świateł w scenie jest stała.** Ukrycie lampy zmienia ich liczbę i wymusza przebudowę shaderów (przycięcie). Zmieniaj jasność, nie widoczność.
 
+### Wspólne klocki świata
+
+Zanim coś zbudujesz od nowa, sprawdź te moduły; dają od razu fakturę, kolizje i poziomy szczegółów.
+
+- **Bryły i miejsca:** `Kit` w `wildKit.ts` (bryły z kolizją, `boulder()` to głaz), `placeProps`, `szybYard.ts` (obejścia Osady Szyb-7), `farmstead.ts` (Złoty Kłos), `parkedCars.ts` (wszystkie parkingi).
+- **Faktury:** `weathering.ts` (`weatherMaterial`, `Skin.Rock`, `boulderSkin`, `leafySkin` dla żywopłotów), `shopDisplay.ts` (wystawy i firanki, wspólne dla stolicy i miasteczka nad morzem), `creatureSkin.ts` (przeciwnicy: skała, tkanina, szlam; wzór liczony z położenia w bryle, więc nie pływa).
+- **Nawierzchnie:** `paving.ts`, rodzaje w `SURF`, deszcz w `rainOnRoads`. Plac bez osi podaje połówkę 1e5, inaczej punkty z |z| > 1000 wpadają w „pobocze”. Droga polna (`TRACK`) ma brzeg wycinany w pikselu.
+- **Roślinność:** `treeKit()` to jedyne drzewa w województwie. Runo ma rodzaje 0–10 w `COVERS` i `coverPools` (8 = wrzos według `heathAt`, 9 i 10 = grzyby). Podszyt: `underwood()`. Udział trawy w dolinie daje `valleyTurf`, w mieście `cityLawn.ts`.
+- **Postacie:** twarze i dłonie `Head.ts`, zwierzęta `critterModels.ts`, tłum z dwoma poziomami `CrowdKit.ts`. `twoFaced.ts` robi szyldy czytelne z obu stron.
+
+### Pułapki znalezione przy pracy nad mapą
+
+- Łatki na `#include <color_fragment>`: późniejsza łatka wykonuje się WCZEŚNIEJ. Miasto kończy kolor dopiero przy `<roughnessmap_fragment>` (`cgHard`).
+- Panorama w granicach mapy leży na −60 m; wyżej zalewa doliny rzek czarną taflą. Wzgórza za mapą rosną od krawędzi kwadratu, nie od promienia.
+- Tafla rozlewiska idzie za graczem, a poza doliną staje w środku i się rozciąga (`overlook` w SceneBuilder), żeby było ją widać w całości z góry.
+- `nearestStreet` przy remisie na skrzyżowaniu może wskazać dowolny z dwóch odcinków.
+- Pomiar klatek ze sztucznym zegarem: zegar musi iść także w trakcie klatki, inaczej budżety na `performance.now()` nie działają i wychodzą fałszywe skoki.
+- Kamera z pochyleniem dokładnie 0 gubi grunt w programowym rasteryzatorze testów. To błąd testu, nie gry.
+
 ## Wydajność
+
+- **Drobnica z daleka:** paczki brył mają `piece` (największa bryła w metrach). Poza 700 m znikają, gdy ta bryła ma niecałe dwa piksele; przeciwnicy znikają po 260 własnych wysokościach. Widok z Góry Solnej: 740 → 316 wywołań rysowania.
+- Miasteczko nad morzem buduje się dopiero w pobliżu, a siatki są pakowane (`packGeometry.ts`).
 
 - `SceneMatrices.ts` przelicza macierze tylko widocznych i poruszonych obiektów. Gdy ręcznie zmieniasz `object.matrix` przy `matrixAutoUpdate = false`, ustaw `matrixWorldNeedsUpdate = true`.
 - `InstanceCulling.ts` rysuje tylko egzemplarze w kadrze i **przestawia je w buforze**. Indeks w takiej siatce nie jest stały; po przepisaniu bufora wywołaj `instancesChanged`.
@@ -29,15 +51,16 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 - po ostatniej optymalizacji: walka, dłuższa jazda autem,
 - po dodaniu wyżyn i wzgórz: dłuższa jazda autem (krótkie podjazdy działają), lot i lądowanie awionetką, wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
 - w miasteczku nad morzem: FPS na zwykłym komputerze, jazda wszystkimi ulicami po kolei (jezdnie sprawdził test kolizji: zawadzają tylko auta przy krawężnikach),
+- po nocy 23/24 grudnia: pełne przejście fabuł, walka z każdym przeciwnikiem po zmianie faktur, FPS na zwykłym komputerze (testy szły na programowym rasteryzatorze),
 - modele jazdy innych pojazdów niż Fiat 125p i Polonez, jazda w śniegu, obracana minimapa,
 - wcześniej: pościg wrogów, śmierć w trybie fabularnym, pad, dźwięki, HDR, kolej linowa, wejście szlakiem na szczyt 2000 m.
 
 ## Pomysły na dalszą pracę
 
-- mniej osobnych wywołań rysowania w dolinie (ok. 1170 na klatkę, w stolicy ok. 240),
+- mokra nawierzchnia także na bruku i drogach w dolinie,
+- pierwsza chwila po teleportacji potrafi przyciąć na 100–300 ms (wczytywanie kafli),
 - wsie poza miastem stoją wzdłuż prostych dróg,
-- niektóre aleje są nocą za ciemne,
-- ładniejsze modele przeciwników.
+- niektóre aleje są nocą za ciemne.
 
 ## Dokumenty robocze
 
