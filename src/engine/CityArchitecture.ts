@@ -489,6 +489,20 @@ const FRAG_COLOR = /* glsl */ `
       float grain = 1.0 - smoothstep(0.02, 0.09, fwidth(u) + fwidth(v));
       c *= mix(1.0, 0.86 + 0.18 * cN(vec2(u, v) * 9.0 + seed) + 0.1 * cN(vec2(u, v) * 31.0), grain);
       c *= 1.0 - 0.2 * grain * smoothstep(0.7, 0.76, cN(vec2(u, v) * 1.7 + seed * 2.0) * 0.8 + cN(vec2(u, v) * 7.0) * 0.2);
+      if (st == ${S.BLANK} && w > 1.7) {
+        // ślepa ściana: płaty odpadłego tynku, pod nimi cegła w wiązaniu
+        float peel = cN(vec2(u, v) * 0.55 + seed * 5.0) * 0.72 + cN(vec2(u, v) * 2.6 + seed) * 0.2 + cN(vec2(u, v) * 9.0) * 0.08;
+        float bare = smoothstep(0.585, 0.60 + fwidth(u), peel);
+        if (peel > 0.54) {
+          float row = floor(v / 0.085), px = clamp(fwidth(u) * 14.0, 0.0, 1.0);
+          vec2 bq = vec2(fract(u / 0.27 + mod(row, 2.0) * 0.5), fract(v / 0.085));
+          float mortar = mix(max(step(bq.x, 0.05), step(bq.y, 0.14)), 0.18, px);
+          vec3 brick = vec3(0.24, 0.085, 0.05) * (0.7 + 0.6 * mix(cH(vec2(floor(u / 0.27 + mod(row, 2.0) * 0.5), row)), 0.5, px));
+          brick = mix(brick, vec3(0.26, 0.24, 0.20), mortar);
+          c *= 1.0 - 0.35 * smoothstep(0.54, 0.585, peel) * (1.0 - far);
+          c = mix(c, brick, bare);
+        }
+      }
       float yg = vCity.z;
       c *= 0.72 + 0.28 * smoothstep(0.0, 2.6, yg);
       float salt = smoothstep(0.56, 0.92, cN(vec2(vCity.w * 0.9, yg * 1.7)) * 0.7 + cN(vec2(vCity.w * 4.0, yg * 5.0)) * 0.3) * (1.0 - smoothstep(0.3, 1.9, yg));

@@ -945,6 +945,14 @@ export const TYPES = {
     pitched(b, 0, 0, 5, 4, 3, 1.2, 0x5a3a34, 0x9a8a70);
     b.door(0, 2, 0x6d6f6a, 1.4);
     b.deco(1.6, 2.06, 0.6, 0.04, 1.6, 0.5, 0xd9b32a);
+    // żaluzje wentylacyjne i tablice ostrzegawcze na ślepych ścianach
+    for (const e of [-1, 1]) {
+      b.deco(e * 2.53, -0.7, 0.07, 1.5, 1.75, 0.8, 0x4c5054);
+      for (let i = 0; i < 4; i++) b.deco(e * 2.57, -0.7, 0.08, 1.4, 1.83 + i * 0.18, 0.05, 0x8a8f92);
+      b.deco(e * 2.53, 0.9, 0.05, 0.5, 1.6, 0.42, 0xd9b32a);
+    }
+    b.deco(0, -2.03, 2.2, 0.07, 1.75, 0.8, 0x4c5054);
+    for (let i = 0; i < 4; i++) b.deco(0, -2.07, 2.1, 0.08, 1.83 + i * 0.18, 0.05, 0x8a8f92);
   },
   przedszkole(b, p) {
     const c = p.c ?? b.pick([0xe0b060, 0x8ab4c4, 0xd98a6a, 0xa8c080]);
