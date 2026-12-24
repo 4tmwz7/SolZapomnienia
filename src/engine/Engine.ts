@@ -145,7 +145,7 @@ import { PlaneSystem } from './PlaneSystem';
 import { ATMOSPHERE, FOG_COLOR, FOG_DENSITY, PALETTE, SUN_DIRECTION } from './Shaders';
 import { buildInteriorScene, type InteriorSceneHandle } from './InteriorBuilder';
 import { MinecartSystem } from './MinecartSystem';
-import { mineCameraClamp, mineCanStep, mineCeiling, mineGround, mineSafeSpot, mineSlide } from './mineLevels';
+import { mineCameraClamp, mineCanStep, mineCaverns, mineCeiling, mineGround, mineSafeSpot, mineSlide } from './mineLevels';
 import { addSceneShapes, CollisionWorld, DECK, GROUND, pushFromBox, pushFromCircle, ShapeGenerator, WATER_MASKS } from './Collision';
 import type { LiveBox } from './Collision';
 import { newSteer, steerTo, type Steer } from './LocalSteer';
@@ -2420,6 +2420,13 @@ type CinematicCutsceneId =
   | 'cap_klarowka'
   | 'cap_noc';
 
+/** Przelot kamery spoza przerywników: test wydajności i finał. */
+export interface FlightPath {
+  pos: Array<[number, number, number]>;
+  look: Array<[number, number, number]>;
+  hour: number;
+  weather: WeatherKind;
+}
 const CINEMATIC_PATHS: Record<CinematicCutsceneId, { pos: Array<[number, number, number]>; look: Array<[number, number, number]> }> = {
   intro: {
     pos: [
@@ -3638,10 +3645,10 @@ export class GameEngine {
    * Zapisuje pełny poprzedni stan świata (pogoda, pora dnia, woda, wnętrze, widoczności),
    * ustawia klimat scenki i buduje płynne krzywe Catmull-Rom nad prawdziwymi landmarkami.
    */
-  startCinematicCutscene(id: CinematicCutsceneId, durationSec: number): void {
+  startCinematicCutscene(id: CinematicCutsceneId, durationSec: number, own?: FlightPath): void {
     if (this.disposed) return;
     if (this.cinematicActive) this.stopCinematicCutscene();
-    const path = CINEMATIC_PATHS[id];
+    const path = own ?? CINEMATIC_PATHS[id];
     if (!path) return;
     const dur = Number.isFinite(durationSec) && durationSec > 0.1 ? durationSec : 28;
 
@@ -3779,6 +3786,7 @@ export class GameEngine {
         weather = 'stillness';
         break;
     }
+    if (own) { hour = own.hour; weather = own.weather; }
     this.hour = ((hour % 24) + 24) % 24;
     this.hourShown = this.hour;
     this.computeTimeOfDay();
@@ -3809,6 +3817,44 @@ export class GameEngine {
     this.builtX = sx;
     this.builtZ = sz;
     this.applyCinematicFrame(0);
+  }
+
+  /** Czasy klatek (ms) od włączenia pomiaru; pod planszą nic się nie zapisuje. */
+  private frameLog: number[] | null = null;
+
+  /** Zaczyna nowy pomiar i oddaje poprzedni; `false` kończy. */
+  measureFrames(on: boolean): number[] {
+    const done = this.frameLog ?? [];
+    this.frameLog = on ? [] : null;
+    return done;
+  }
+
+  /** Grota pod Szybem Siódmym dla testu wydajności: kamera stoi i powoli się obraca. */
+  setBenchMine(on: boolean): void {
+    if (on === this.benchMine) return;
+    this.benchMine = on;
+    if (on) {
+      this.benchReturn = [this.playerX, this.playerZ, this.camYaw];
+      this.enterInterior('kopalnia_s47');
+      const cave = mineCaverns().find((c) => c.id === 'cv_osada');
+      if (cave) this.teleportInterior(cave.x, cave.z);
+    } else {
+      this.exitInterior(this.benchReturn[0], this.benchReturn[1]);
+      this.camYaw = this.benchReturn[2];
+    }
+  }
+  private benchMine = false;
+  private benchReturn: [number, number, number] = [0, 0, 0];
+
+  /** Nazwa karty graficznej i rozmiar obrazu do raportu z testu. */
+  describeOutput(): { gpu: string; canvas: string; scene: string } {
+    const gl = this.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const px = (r: number): string => `${Math.round(this.sizeW * r)}×${Math.round(this.sizeH * r)}`;
+    return {
+      gpu: String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)),
+      canvas: px(this.baseDpr),
+      scene: px(this.postEnabled ? this.dpr : this.baseDpr),
+    };
   }
 
   /** Czy świat wokół nowego miejsca jeszcze powstaje pod planszą. */
@@ -5853,6 +5899,8 @@ export class GameEngine {
     const dt = this.lastTime > 0 ? clamp(rawMs / 1000, 0, 0.05) : 0.016;
     this.lastTime = now;
     this.elapsed += dt;
+    if (this.frameLog && !arrival.on) this.frameLog.push(rawMs);
+    if (this.benchMine) this.camYaw += dt * 0.35;
     // Wygładzona średnia czasu klatki (EMA) + adaptacyjne skalowanie rozdzielczości.
     if (rawMs > 0 && rawMs < 500 && !this.pausedFlag) {
       this.emaFrameMs += (rawMs - this.emaFrameMs) * 0.08;

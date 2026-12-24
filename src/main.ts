@@ -67,6 +67,8 @@ import { ObjectiveGuide } from './ui/ObjectiveGuide';
 import { PrlClassicsController } from './ui/PrlClassicsController';
 import { PrlFunController } from './ui/PrlFunController';
 import { VillageController } from './ui/VillageController';
+import { FinaleController } from './ui/FinaleController';
+import { BenchmarkController } from './ui/BenchmarkController';
 import { PrlBottles } from './engine/prlBottles';
 import type { JobSpot } from './engine/Engine';
 import { RadmorWalkieController } from './ui/RadmorWalkieController';
@@ -124,6 +126,8 @@ function bootstrap(): void {
   let prlClassics: PrlClassicsController | undefined;
   let prlFun: PrlFunController | undefined;
   let villages: VillageController | undefined;
+  let benchmark: BenchmarkController | undefined;
+  let finale: FinaleController | undefined;
   let exploration: ExplorationController | undefined;
   let agriEstate: AgriEstateController | undefined;
   let agriTickAccum = 0;
@@ -161,7 +165,8 @@ function bootstrap(): void {
     (radmor ? radmor.isOpen() : false) ||
     (prlClassics ? prlClassics.isOpen() : false) ||
     (prlFun ? prlFun.isOpen() : false) ||
-    (villages ? villages.isOpen() : false);
+    (villages ? villages.isOpen() : false) ||
+    (benchmark ? benchmark.isOpen() : false);
 
   const updateEngineInputGate = (): void => {
     engine.setInputEnabled(!isAnyOverlayOpen() && !touchUi?.isMenuOpen());
@@ -322,18 +327,20 @@ function bootstrap(): void {
   cutscenes = new CutscenePlayer({
     onStart: (id, duration) => {
       narrator?.clearQueue();
-      engine.startCinematicCutscene(id, duration);
+      if (finale?.isFinale(id)) finale.begin(duration);
+      else engine.startCinematicCutscene(id as Parameters<typeof engine.startCinematicCutscene>[0], duration);
       updateEngineInputGate();
       document.body.dataset.cutscene = '1';
     },
-    onTick: (_id, elapsed) => {
-      engine.setCinematicTime(elapsed);
+    onTick: (id, elapsed, duration) => {
+      engine.setCinematicTime(finale?.isFinale(id) ? finale.shotTime(elapsed, duration) : elapsed);
     },
     hold: () => engine.isWorldArriving(),
     onEnd: (id) => {
       engine.stopCinematicCutscene();
       delete document.body.dataset.cutscene;
       if (id === 'monolith') hud?.openMonolithDialogue();
+      if (finale?.isFinale(id)) finale.end();
       if (pendingStoryToast) {
         hud?.showToast(pendingStoryToast);
         pendingStoryToast = null;
@@ -434,6 +441,7 @@ function bootstrap(): void {
     jobs?.reload();
     prlFun?.reload();
     villages?.reload();
+    finale?.reload();
   };
 
   const handleUseHeal = (): void => {
@@ -684,6 +692,10 @@ function bootstrap(): void {
         if (target.id.startsWith('prl:')) {
           audioEngine.playUiClick();
           prlFun?.interact(target.id);
+          return;
+        }
+        if (target.id === 'final:maszt') {
+          finale?.interact();
           return;
         }
         if (target.id.startsWith('wies:')) {
@@ -1225,6 +1237,7 @@ function bootstrap(): void {
         dt,
       }) => {
         const onTitleOrEnding = hud?.getOverlay() === 'title' || hud?.getOverlay() === 'ending';
+        if (!onTitleOrEnding) finale?.tick(dt);
         if (!isAnyOverlayOpen()) {
           gameStore.addPlayTime(dt);
           if (!onTitleOrEnding) {
@@ -1392,6 +1405,7 @@ function bootstrap(): void {
         jobs?.reload();
         prlFun?.reload();
         villages?.reload();
+        finale?.reload();
         engine.setWaterLevel(3, true);
         if (engine.interiorId) {
           engine.exitInterior(DEFAULT_SPAWN.x, DEFAULT_SPAWN.z);
@@ -1483,6 +1497,7 @@ function bootstrap(): void {
         jobs?.reload();
         prlFun?.reload();
         villages?.reload();
+        finale?.reload();
         guide?.reset();
         tutorial?.resume();
         updateEngineInputGate();
@@ -1499,6 +1514,7 @@ function bootstrap(): void {
         }
       },
       onOpenHelp: () => help.open(),
+    onOpenBenchmark: () => benchmark?.open(),
       onReturnToMenu: () => {
         if (minigames.isOpen()) minigames.close();
         if (extras?.isOpen()) extras.closeAll();
@@ -1526,6 +1542,7 @@ function bootstrap(): void {
         jobs?.reload();
         prlFun?.reload();
         villages?.reload();
+        finale?.reload();
       },
       onFastTravel: (stop) => {
         const snap = gameStore.getSnapshot();
@@ -1974,6 +1991,7 @@ function bootstrap(): void {
   let jobSpots: ReadonlyArray<JobSpot> = [];
   let prlSpots: ReadonlyArray<JobSpot> = [];
   let villageJobs: ReadonlyArray<JobSpot> = [];
+  let finaleJobs: ReadonlyArray<JobSpot> = [];
   jobs = new JobsController({
     getJobs: () => gameStore.getJobs(),
     setJobs: (next) => gameStore.setJobs(next),
@@ -2014,7 +2032,7 @@ function bootstrap(): void {
     setGps: (x, z, label) => engine.setGpsWaypoint(x, z, label),
     setSpots: (spots) => {
       jobSpots = spots;
-      engine.setJobSpots([...jobSpots, ...prlSpots, ...villageJobs]);
+      engine.setJobSpots([...jobSpots, ...prlSpots, ...villageJobs, ...finaleJobs]);
     },
     onState: (state) => jobsWorld?.setState(state),
     toast: (kicker, title, text) => hud?.showToast({ kicker, title, text, variant: 'testimony', duration: 7000 }),
@@ -2055,7 +2073,7 @@ function bootstrap(): void {
     useSaturator: () => prlClassics?.useSaturator(),
     setSpots: (spots) => {
       prlSpots = spots;
-      engine.setJobSpots([...jobSpots, ...prlSpots, ...villageJobs]);
+      engine.setJobSpots([...jobSpots, ...prlSpots, ...villageJobs, ...finaleJobs]);
     },
     onBottles: (taken) => bottles.set(taken),
     toast: (kicker, title, text) => hud?.showToast({ kicker, title, text, variant: 'info', duration: 4200 }),
@@ -2064,13 +2082,24 @@ function bootstrap(): void {
   });
   prlFun.sync();
 
+  benchmark = new BenchmarkController({
+    engine,
+    getSettings: () => gameStore.getSaveData().settings,
+    preview: (patch) => engine.applySettings({ ...gameStore.getSaveData().settings, ...patch }),
+    keep: (patch) => {
+      gameStore.updateSettings(patch);
+      applyAllSettings(gameStore.getSaveData().settings);
+    },
+    onOverlayChange: () => updateEngineInputGate(),
+  });
+
   villages = new VillageController({
     flags: () => gameStore.getSnapshot().flags,
     setFlag: (key) => gameStore.setFlag(key, true),
     spendCash: (amount) => gameStore.spendCash(amount),
     setSpots: (spots) => {
       villageJobs = spots;
-      engine.setJobSpots([...jobSpots, ...prlSpots, ...villageJobs]);
+      engine.setJobSpots([...jobSpots, ...prlSpots, ...villageJobs, ...finaleJobs]);
     },
     talk: (who) => hud?.openCustomDialogue(who),
     toast: (kicker, title, text) => hud?.showToast({ kicker, title, text, variant: 'clue', duration: 6000 }),
@@ -2079,6 +2108,22 @@ function bootstrap(): void {
     onOverlayChange: () => updateEngineInputGate(),
   });
   villages.sync();
+
+  finale = new FinaleController({
+    snapshot: () => gameStore.getSnapshot(),
+    setFlag: (key) => gameStore.setFlag(key, true),
+    talk: (who) => hud?.openCustomDialogue(who),
+    free: () => !isAnyOverlayOpen() && !touchUi?.isMenuOpen() && engine.interiorId === null && !engine.isWorldArriving() && !engine.driving.boarded,
+    ring: () => audioEngine.playPhoneRing(),
+    setSpots: (spots) => {
+      finaleJobs = spots;
+      engine.setJobSpots([...jobSpots, ...prlSpots, ...villageJobs, ...finaleJobs]);
+    },
+    play: (id) => cutscenes?.play(id),
+    fly: (path, seconds) => engine.startCinematicCutscene('intro', seconds, path),
+    showEnding: () => hud?.showFinale(),
+  });
+  finale.sync();
 
   const toggleScope = (): void => {
     const on = gameStore.getSaveData().settings.oscilloscope ?? true;
@@ -2329,6 +2374,7 @@ function bootstrap(): void {
 
   gameStore.subscribe((snap) => {
     villages?.sync();
+    finale?.sync();
     if (snap.exploration) return;
     for (const tid of snap.solvedTestimonies) {
       if (knownSolvedTestimonies.has(tid)) continue;
@@ -2389,6 +2435,7 @@ function bootstrap(): void {
     prlClassics?.dispose();
     prlFun?.dispose();
     villages?.dispose();
+    benchmark?.dispose();
     carRadioPlayer.dispose();
     gamepadManager.dispose();
     gameStore.flushSave();

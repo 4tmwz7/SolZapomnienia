@@ -238,7 +238,7 @@ const MOBILE_PRESETS: typeof GRAPHICS_PRESETS = [
     patch: { fpsLimit: 60, resolutionMode: 'fsr_quality', rayTracing: 'off', shadowQuality: 'medium', postProcessing: true, bloomEnabled: true, filmGrainEnabled: false, vignetteEnabled: true, crowdDensity: 'medium' },
   },
 ];
-const PRESETS = IS_MOBILE ? MOBILE_PRESETS : GRAPHICS_PRESETS;
+export const PRESETS = IS_MOBILE ? MOBILE_PRESETS : GRAPHICS_PRESETS;
 
 const fullscreenLabel = (): string =>
   document.fullscreenElement ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran';

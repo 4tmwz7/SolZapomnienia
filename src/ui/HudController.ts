@@ -24,6 +24,7 @@
  * (callback `onOverlayChange`).
  */
 
+import { addFinaleTape, finaleEnd, resolveFinale } from '../data/finale';
 import { IS_MOBILE } from '../mobile/device';
 import {
   WATER_HEIGHTS,
@@ -215,6 +216,7 @@ export interface HudCallbacks {
   /** `none` = można sterować postacią; każda inna wartość = UI przejęło sterowanie. */
   onOverlayChange?: (overlay: OverlayKind) => void;
   onOpenHelp?: () => void;
+  onOpenBenchmark?: () => void;
 }
 
 export interface HudData {
@@ -973,7 +975,15 @@ export class HudController {
 
   /** Karta końcowa Historii II lub III (Historia I ma własne finały w ENDINGS). */
   private showStoryEnding(flag: string): void {
-    const end = resolveStoryEnding(flag, this.store.getSnapshot().flags);
+    this.showEndingCard(resolveStoryEnding(flag, this.store.getSnapshot().flags));
+  }
+
+  /** Karta wspólnego finału trzech historii. */
+  showFinale(): void {
+    this.showEndingCard(resolveFinale(this.store.getSnapshot()));
+  }
+
+  private showEndingCard(end: StoryEnding | null): void {
     if (!end || this.screen !== 'game') return;
     this.screen = 'ending';
     this.currentEnding = null;
@@ -1091,6 +1101,7 @@ export class HudController {
     }
 
     addFoundThing(nodes, npc.id, npc.name, nodeId, this.latest.flags);
+    addFinaleTape(nodes, npc.id, npc.name, after ? 'po_finale' : nodeId, this.latest);
 
     this.photoMode = false;
     this.codexTab = null;
@@ -2093,6 +2104,7 @@ export class HudController {
           <p class="mt-premise">Wracasz do wsi, w której rzeka zabrała imiona mieszkańców. I imię twojej matki.</p>
           <div class="mt-tools">
             <button type="button" data-action="open-help">Jak grać</button>
+            <button type="button" data-action="open-bench">Test płynności</button>
             <button type="button" data-action="hud-mute" aria-pressed="${muted}">${muted ? 'Dźwięk wył.' : 'Dźwięk wł.'}</button>
           </div>
         </div>
@@ -2184,6 +2196,10 @@ export class HudController {
               <button type="button" class="title-btn title-btn--ghost" data-action="open-help">
                 <span class="title-btn__label">Pomoc</span>
                 <span class="title-btn__meta">klawisze i cel wyprawy · F1</span>
+              </button>
+              <button type="button" class="title-btn title-btn--ghost title-btn--file" data-action="open-bench">
+                <span class="title-btn__label">Test płynności</span>
+                <span class="title-btn__meta">minuta przelotu, potem gra dobiera grafikę</span>
               </button>
             </nav>
             <p class="title-screen__note" role="status">${escapeHtml(this.titleNotice)}</p>
@@ -6180,8 +6196,9 @@ export class HudController {
     const cases = this.data.testimonies.filter((t) => (prefix ? t.id.startsWith(prefix) : !/^(mine|cap)_test_/.test(t.id)));
     const body = [...(ending.epilogue ?? [])];
     for (const v of ending.epilogueVariants ?? []) if (s.flags[v.flag]) body[v.index] = v.text;
-    const endings = story ? (story.series === 'Wybory w Cieniu' ? 4 : 3) : this.data.endings.length;
-    const seenPrefix = story ? (story.series === 'Wybory w Cieniu' ? 'seen_capital_ending_' : 'seen_case2_ending_') : 'seen_ending_';
+    const last = story?.series === 'Noc Obecności';
+    const endings = story ? (last || story.series === 'Wybory w Cieniu' ? 4 : 3) : this.data.endings.length;
+    const seenPrefix = last ? 'seen_final_end_' : story ? (story.series === 'Wybory w Cieniu' ? 'seen_capital_ending_' : 'seen_case2_ending_') : 'seen_ending_';
     const seen = Math.max(1, Object.keys(s.flags).filter((k) => k.startsWith(seenPrefix) && s.flags[k]).length);
     const paragraphs = body
       .map((p) => `<p>${escapeHtml(p)}</p>`)
@@ -6210,7 +6227,7 @@ export class HudController {
           <div><dt>Czas wyprawy</dt><dd>${escapeHtml(formatDuration(s.playTimeSec))}</dd></div>
         </dl>
         <div class="ending-sheet__actions">
-          <button type="button" class="ink-btn ink-btn--primary" data-action="ending-next-story">Przejdź do: ${escapeHtml(STORY_TITLES[next])} (zachowaj ekwipunek)</button>
+          ${last ? '' : `<button type="button" class="ink-btn ink-btn--primary" data-action="ending-next-story">Przejdź do: ${escapeHtml(STORY_TITLES[next])} (zachowaj ekwipunek)</button>`}
           ${
             story
               ? '<button type="button" class="ink-btn" data-action="ending-stay">Zostań i zwiedzaj dalej</button>'
@@ -6312,6 +6329,9 @@ export class HudController {
         break;
       case 'open-help':
         this.callbacks.onOpenHelp?.();
+        break;
+      case 'open-bench':
+        this.callbacks.onOpenBenchmark?.();
         break;
       case 'hud-codex':
         this.toggleCodex();

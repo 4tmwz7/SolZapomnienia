@@ -20,6 +20,8 @@
 import { audioEngine } from '../systems/AudioEngine';
 import { voiceSynth } from '../systems/VoiceSynth';
 
+import { FINALE_LINES, type FinaleEnd } from '../data/finale';
+
 export type CutsceneId =
   | 'intro'
   | 'dom_matki'
@@ -37,7 +39,11 @@ export type CutsceneId =
   | 'cap_intro'
   | 'cap_nina'
   | 'cap_klarowka'
-  | 'cap_noc';
+  | 'cap_noc'
+  | 'final_imiona'
+  | 'final_mikrofon'
+  | 'final_cisza'
+  | 'final_centrala';
 
 export interface CutsceneCallbacks {
   onStart?: (id: CutsceneId, duration: number) => void;
@@ -117,7 +123,14 @@ function defineScene(spec: {
   };
 }
 
+const finaleScene = (end: FinaleEnd): SceneDef =>
+  defineScene({ id: `final_${end}`, rollNumber: 18, kicker: 'NOC OBECNOŚCI · FINAŁ TRZECH HISTORII', title: FINALE_LINES[end].title, subtitle: 'GODZINA 22:00', drone: 34, texts: FINALE_LINES[end].texts });
+
 const SCENES: Record<CutsceneId, SceneDef> = {
+  final_imiona: finaleScene('imiona'),
+  final_mikrofon: finaleScene('mikrofon'),
+  final_cisza: finaleScene('cisza'),
+  final_centrala: finaleScene('centrala'),
   intro: defineScene({
     id: 'intro',
     rollNumber: 1,
@@ -848,7 +861,8 @@ export class CutscenePlayer {
     } else if (this.paused) {
       t = this.currentTime;
     } else {
-      if (this.currentTime < 0.2 && this.callbacks.hold?.()) this.startTime = now;
+      // okolica następnego ujęcia jeszcze powstaje pod planszą: zegar sceny stoi
+      if (this.callbacks.hold?.()) this.startTime = now - this.currentTime * 1000;
       t = Math.max(0, (now - this.startTime) / 1000);
       if (t >= scene.duration) t = scene.duration;
     }

@@ -7,6 +7,7 @@
 
 import { WADE_DEPTH, getTerrainHeight } from '../engine/Terrain';
 import { WATER_HEIGHTS, type GameSnapshot, type InteriorId, type TestimonyDef, type WaterLevel } from '../types/game';
+import { FINALE_START, MAST, TAPES, allStoriesFinished, finaleEnd, tapeFlag, voiceCount } from './finale';
 import { NPCS, SIDE_QUESTS, TESTIMONIES } from './narrative';
 import { ARTIFACTS, ECHOES, INTERIORS, REGIONS, SLUICES } from './world';
 
@@ -365,6 +366,23 @@ export function getCurrentObjective(s: ObjectiveSnapshot, keepTestimonyId?: stri
         };
       }
     }
+  }
+
+  // ── 0. Noc Obecności: po trzech historiach zostaje jeden telefon ──
+  if (allStoriesFinished(s) && !finaleEnd(s.flags)) {
+    const label = 'Noc Obecności';
+    if (!s.flags[FINALE_START]) {
+      return { id: 'final-call', title: 'W całym województwie dzwonią telefony', detail: 'Zaraz któryś zadzwoni do ciebie. Wyjdź na zewnątrz i odbierz.', actLabel: label };
+    }
+    const done = TAPES.filter((t) => s.flags[tapeFlag(t.id)]).length;
+    const progress = { done, total: TAPES.length, label: 'Taśmy' };
+    const next = TAPES.find((t) => !s.flags[tapeFlag(t.id)]);
+    const voices = `Głosy ze wsi: ${voiceCount(s.flags)}/8.`;
+    if (next) return build({ ...npcGoal(next.npc, next.label, `${next.where} ${voices}`), id: `final:${next.id}` }, { progress, actLabel: label });
+    return build(
+      { id: 'final:maszt', title: 'Wejdź na antenę', detail: `Maszt RTCN na północ od Solnogrodu, dyżurna emisji czeka przy wejściu. ${voices}`, key: 'E', label: 'Maszt RTCN', x: MAST.x, z: MAST.z },
+      { progress, actLabel: label },
+    );
   }
 
   // ── 0a. Historia III: Solnogród — Wybory w Cieniu (10×10 km stolica + 203 km² pól) ──

@@ -2,6 +2,7 @@
  * Deterministyczne sceny „żywego świata”: co stoi i kto co robi w komórce 250 × 250 m
  * (w mieście komórka pokrywa się z kwartałem CapitalWorldBuilder).
  */
+import { MAST } from '../data/finale';
 import { villageFree, villageLots, type VillagePlan } from '../data/villages';
 import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import { inAirport } from '../data/airport';
@@ -1017,6 +1018,8 @@ class Scene {
     else if (p.kind === 'skansen') { this.flock('goose', ax, az, 7, 5, 'graze', { r: 2 }); this.flock('hen', ax + 9, az, 6, 4, 'graze', { r: 2 }); }
     else if (p.kind === 'kamieniolom' || p.kind === 'maszt' || p.kind === 'radioteleskop' || p.kind === 'kurhany') this.flock('raven', p.x, p.z, 6, 20, 'soar', { r: 40 });
     else this.flock('deer', ax, az, 3, 8, 'flee');
+    // dyżurna emisji pali przed wejściem także w nocy: u niej zaczyna się finał
+    if (p.kind === 'maszt') this.person(MAST.x, MAST.z, 0, CROWD_STAND, { look: { ...cityLook(r), female: true, top: 0x4a5a6a, legs: 3, sleeves: 2, hasHat: false }, when: 'all', wet: 'stay' });
     this.critter('dog', ax - 4, az + 3, 'graze', { r: 6 });
     this.flock('butterfly', ax, az, 4, 10, 'flutter', { when: 'day' });
   }

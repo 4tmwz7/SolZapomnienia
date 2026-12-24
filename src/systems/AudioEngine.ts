@@ -535,6 +535,33 @@ export class AudioEngine {
     return { ctx: this.ctx, out: this.master, noise: this.noiseBuffer };
   }
 
+  /** Dzwonek starego telefonu z tarczą, gdzieś blisko i pod gołym niebem. */
+  playPhoneRing(): void {
+    const bus = this.sfxBus();
+    if (!bus) return;
+    const { ctx, out } = bus, t = ctx.currentTime, len = 1.15, loud = 0.075 * this.sfxVolume;
+    const gain = ctx.createGain(), tremolo = ctx.createOscillator(), depth = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(loud, t + 0.02);
+    gain.gain.setValueAtTime(loud, t + len);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.45);
+    tremolo.type = 'square';
+    tremolo.frequency.value = 23;
+    depth.gain.value = loud * 0.55;
+    tremolo.connect(depth).connect(gain.gain);
+    tremolo.start(t);
+    tremolo.stop(t + len);
+    gain.connect(out);
+    for (const [freq, level] of [[1180, 0.6], [1490, 0.5], [3120, 0.18], [4700, 0.08]] as const) {
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.frequency.value = freq;
+      g.gain.value = level;
+      osc.connect(g).connect(gain);
+      osc.start(t);
+      osc.stop(t + len + 0.5);
+    }
+  }
+
   /** Pojedynczy dźwięk instrumentu dla zabaw we wsiach: harmonia, bas i dzwonek. */
   playNote(freq: number, seconds: number, voice: 'harmonia' | 'bas' | 'dzwon'): void {
     const bus = this.sfxBus();

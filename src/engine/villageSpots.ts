@@ -4,6 +4,7 @@
  * Jedna wieś to jedna siatka i kilka szyldów; rzeczy zależne od fabuły stoją w grupach `before` / `after`.
  */
 
+import { treadRect } from './footprints';
 import * as THREE from 'three';
 import type { CollisionWorld } from './Collision';
 import { BAUBLES, villageById, villageFlag, VILLAGES, type VillageId, type VillagePlan } from '../data/villages';
@@ -68,6 +69,9 @@ const heaps = (hexes: readonly number[]) => (p: Spot): void => {
   }
 };
 
+/** Zdeptany prostokąt: pod posadzką i deskami nie rośnie trawa. */
+const bare = (p: Spot, lx: number, lz: number, w: number, d: number): void => treadRect(...p.at(lx, lz), w / 2, d / 2, p.ry);
+
 /** Drewniana ława. */
 function form(p: Spot, lx: number, lz: number, w = 2, turn = 0): void {
   const q = sub(p, lx, lz, turn);
@@ -122,6 +126,7 @@ function kamionka(s: Scene): void {
 
   // zakład kamieniarski
   const q = sub(p, 31, -46, 0.1);
+  bare(q, 0, 1, 17, 15);
   k.as(Skin.Concrete, () => q.box(17, 0.1, 15, 0, -0.03, 1, 0x8a8578));
   k.as(Skin.Plank, () => {
     q.box(9, 2.9, 0.12, 0, 0, -5.8, PLANK);
@@ -365,6 +370,7 @@ function zarzecze(s: Scene): void {
   q.solid(7.8, 4.8);
   q.solid(1.7, 1.1, 0, 5.8);
   // taras z ławami: tu się gra w kości
+  bare(p, -18, 29.4, 13.4, 5.4);
   k.as(Skin.Plank, () => {
     for (let i = 0; i < 22; i++) p.box(0.58, 0.1, 5.2, -24.3 + i * 0.6, 0.01, 29.4, i % 3 ? 0x8a6a48 : 0x7a5c3c);
   });
@@ -571,7 +577,7 @@ function solnyDol(s: Scene): void {
   glow(q, 6.4, 0.05, 0.2, 0, 2.2, -1.2, 0xffd0a0);
   for (const e of [-1.7, 1.7]) q.beam(e, 2.2, 3.4, e + 0.4, 2.6, 6.4, 0.03, WOOD, 6);
   q.solid(8, 4.8);
-  sign(['WARZELNIA SOLI', 'SOLNY DÓŁ · 1604'], 2, 4.15, 11.3, 6, 0.95, '#f1ead2', '#24354a', Math.PI);
+  sign(['WARZELNIA SOLI', 'SOLNY DÓŁ · 1604'], 2, 3.4, 10.4, 6, 0.95, '#f1ead2', '#24354a', Math.PI);
   // worki, wiklinowe kosze i pryzma soli
   for (let i = 0; i < 9; i++) p.round(0.75, 0.32, 0.5, 9.4 + (i % 3) * 0.8, Math.floor(i / 3) * 0.3, 6.4 + (i % 2) * 0.06, 0xd8ccb0, 0.14);
   p.solid(1.3, 0.35, 10.2, 6.4);
@@ -579,9 +585,13 @@ function solnyDol(s: Scene): void {
   p.k.round_block(...p.at(-11.4, 7), 1.5);
   // tężnia: ściana tarniny, po której ścieka solanka
   const t = sub(p, 4, 32);
-  k.as(Skin.Thatch, () => {
-    for (let i = 0; i < 40; i++) for (let j = 0; j < 7; j++) t.geo(blob(0.52, 0, 0.55, i * 7 + j).scale(1, 0.8, 0.9 - j * 0.05), (i + j) % 4 ? 0x6a5a44 : 0x8f8a78, -11.7 + i * 0.6, 0.7 + j * 0.62, 0);
-  });
+  k.as(Skin.Thatch, () => t.box(24, 4.7, 1.1, 0, 0.35, 0, 0x4a3c2c));
+  // wiązki tarniny ułożone warstwami, końcami na zewnątrz; niżej osiada na nich sól
+  for (let i = 0; i < 96; i++) for (let j = 0; j < 9; j++) for (const e of [-1, 1]) {
+    const r = (n: number): number => ((i * 73 + j * 151 + (e + 1) * 37 + n * 97) % 101) / 101;
+    const x = -11.9 + i * 0.249, y = 0.55 + j * 0.5 + r(1) * 0.3;
+    t.beam(x, y, e * 0.35, x + (r(2) - 0.5) * 0.7, y - 0.16 - r(3) * 0.28, e * (0.78 + r(4) * 0.3), 0.035, j < 3 && r(5) < 0.5 ? 0xb9b2a0 : [0x5c4a36, 0x6f5a40, 0x4b3d2e][i % 3], 3);
+  }
   for (let i = 0; i < 9; i++) {
     const x = -12 + i * 3;
     for (const e of [-1, 1]) t.beam(x, 0, e * 1.7, x, 5.3, e * 0.5, 0.1, DARK, 6);
