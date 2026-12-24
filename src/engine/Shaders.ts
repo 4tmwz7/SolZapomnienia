@@ -25,6 +25,7 @@
  */
 
 import * as THREE from 'three';
+import { rainOnRoads } from './paving';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Paleta, słońce, mgła
@@ -249,7 +250,11 @@ export function applyAtmosphere<T extends THREE.Material>(material: T, options: 
       shader.uniforms.uAtGrime = { value: options.grime };
       shader.uniforms.uAtGrimeK = { value: options.grimeStrength ?? 1 };
     }
-    if (options.ground) shader.uniforms.uAtGround = { value: options.ground };
+    if (options.ground) {
+      shader.uniforms.uAtGround = { value: options.ground };
+      shader.uniforms.uRoadWet = rainOnRoads.wet;
+      shader.uniforms.uRoadSky = rainOnRoads.sky;
+    }
 
     shader.vertexShader =
       head +
@@ -347,6 +352,9 @@ uniform float uAtGrimeK;
 #ifdef AT_GROUND
 varying vec4 vAtSplat;
 uniform sampler2D uAtGround;
+uniform float uRoadWet;
+uniform vec3 uRoadSky;
+float atPool = 0.0;
 vec2 atHash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
   q += dot(q, q.yzx + 33.33);
@@ -475,6 +483,15 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
       diffuseColor.rgb *= 1.0 + k * (ridge * 0.34 - 0.13);
       atHeight += k * ridge * 0.09 * (1.0 - smoothstep(12.0, 60.0, dist));
     }
+    // deszcz: na bruku i ubitej ziemi stoja kaluze, reszta tylko ciemnieje
+    if (uRoadWet > 0.01) {
+      float hard = level * smoothstep(0.34, 0.72, w.z + w.y * 0.5);
+      float pit = atNoise(vAtPos.xz / 3.4 + 71.0) * 0.62 + atNoise(vAtPos.xz / 0.9 + 13.0) * 0.38;
+      atPool = smoothstep(0.60, 0.68, pit) * hard * uRoadWet;
+      diffuseColor.rgb *= 1.0 - uRoadWet * mix(0.16 + 0.14 * hard, 0.58, atPool);
+      atRough -= uRoadWet * mix(0.26 * hard, 0.80, atPool);
+      atHeight *= 1.0 - 0.94 * atPool;
+    }
   }
   #endif
   #ifdef AT_GRIME
@@ -558,6 +575,9 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
       vec3 rimCol = mix(vec3(0.20, 0.27, 0.34), uAtSunColor * 1.25, smoothstep(-0.3, 0.8, dot(inverseTransformDirection(normal, viewMatrix), uAtSunDir)));
       outgoingLight += rimCol * fr * uAtRim;
     }
+    #ifdef AT_GROUND
+    if (atPool > 0.01) outgoingLight = mix(outgoingLight, uRoadSky, atPool * (0.06 + 0.82 * pow(1.0 - clamp(dot(normal, vn), 0.0, 1.0), 4.0)));
+    #endif
     #ifdef AT_FOLIAGE
       outgoingLight += diffuseColor.rgb * uAtSunColor * (pow(sunView, 5.0) * 1.7 + 0.10) * uAtClear;
     #endif

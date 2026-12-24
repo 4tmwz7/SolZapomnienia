@@ -21,7 +21,7 @@ Zanim coś zbudujesz od nowa, sprawdź te moduły; dają od razu fakturę, koliz
 
 - **Bryły i miejsca:** `Kit` w `wildKit.ts` (bryły z kolizją, `boulder()` to głaz), `placeProps`, `szybYard.ts` (obejścia Osady Szyb-7), `farmstead.ts` (Złoty Kłos), `parkedCars.ts` (wszystkie parkingi).
 - **Faktury:** `weathering.ts` (`weatherMaterial`, `Skin.Rock`, `boulderSkin`, `leafySkin` dla żywopłotów), `shopDisplay.ts` (wystawy i firanki, wspólne dla stolicy i miasteczka nad morzem), `creatureSkin.ts` (przeciwnicy: skała, tkanina, szlam; wzór liczony z położenia w bryle, więc nie pływa).
-- **Nawierzchnie:** `paving.ts`, rodzaje w `SURF`, deszcz w `rainOnRoads`. Plac bez osi podaje połówkę 1e5, inaczej punkty z |z| > 1000 wpadają w „pobocze”. Droga polna (`TRACK`) ma brzeg wycinany w pikselu.
+- **Nawierzchnie:** `paving.ts`, rodzaje w `SURF`, deszcz w `rainOnRoads` (bruk doliny bierze go w Shaders.ts). Plac bez osi podaje połówkę 1e5, inaczej punkty z |z| > 1000 wpadają w „pobocze”. Droga polna (`TRACK`) ma brzeg wycinany w pikselu.
 - **Roślinność:** `treeKit()` to jedyne drzewa w województwie. Runo ma rodzaje 0–10 w `COVERS` i `coverPools` (8 = wrzos według `heathAt`, 9 i 10 = grzyby). Podszyt: `underwood()`. Udział trawy w dolinie daje `valleyTurf`, w mieście `cityLawn.ts`.
 - **Postacie:** twarze i dłonie `Head.ts`, zwierzęta `critterModels.ts`, tłum z dwoma poziomami `CrowdKit.ts`. `twoFaced.ts` robi szyldy czytelne z obu stron.
 
@@ -51,13 +51,12 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 - po ostatniej optymalizacji: walka, dłuższa jazda autem,
 - po dodaniu wyżyn i wzgórz: dłuższa jazda autem (krótkie podjazdy działają), lot i lądowanie awionetką, wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
 - w miasteczku nad morzem: FPS na zwykłym komputerze, jazda wszystkimi ulicami po kolei (jezdnie sprawdził test kolizji: zawadzają tylko auta przy krawężnikach),
-- po nocy 23/24 grudnia: pełne przejście fabuł, walka z każdym przeciwnikiem po zmianie faktur, FPS na zwykłym komputerze (testy szły na programowym rasteryzatorze),
+- po nocy 23/24 grudnia: pełne przejście fabuł, walka w trybie fabularnym (w Trybie Eksploracji wszyscy przeciwnicy atakują i dają się pokonać), FPS na zwykłym komputerze (testy szły na programowym rasteryzatorze),
 - modele jazdy innych pojazdów niż Fiat 125p i Polonez, jazda w śniegu, obracana minimapa,
 - wcześniej: pościg wrogów, śmierć w trybie fabularnym, pad, dźwięki, HDR, kolej linowa, wejście szlakiem na szczyt 2000 m.
 
 ## Pomysły na dalszą pracę
 
-- mokra nawierzchnia także na bruku i drogach w dolinie,
 - pierwsza chwila po teleportacji potrafi przyciąć na 100–300 ms (wczytywanie kafli),
 - wsie poza miastem stoją wzdłuż prostych dróg,
 - niektóre aleje są nocą za ciemne.
