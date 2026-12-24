@@ -336,6 +336,7 @@ button:disabled {
 .title-btn--ghost {
   flex-direction: row;
   align-items: baseline;
+  gap: 12px;
   margin-top: 0;
   padding: 8px 12px 8px 46px;
 }
@@ -1682,4 +1683,22 @@ body.scope-off .scope__toggle-off {
   border-top: 1px dotted rgba(43, 38, 32, 0.35);
   font-style: italic;
   color: var(--ink-soft);
+}
+
+/* zapis w pliku: pozycje pod spisem spraw i komunikat */
+.title-btn--file::before {
+  content: '↧';
+}
+
+.title-btn--file[data-action='file-load']::before {
+  content: '↥';
+}
+
+.title-screen__note {
+  max-width: 560px;
+  min-height: 1.5em;
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--rust);
 }

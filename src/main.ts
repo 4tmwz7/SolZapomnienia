@@ -1,6 +1,7 @@
 import { WILD_CACHES } from './data/wildlands';
 import { storyRecap } from './data/recap';
 import { STORY_TITLES, isStoryFinished } from './data/storyEndings';
+import { autosaveFile, buildSaveFile, canAutosave, downloadSave, parseSaveFile, pickSaveText, restoreExtras, startAutosave, stopAutosave, writeAutosave } from './systems/saveFile';
 import { MASSIF_CACHES } from './data/massif';
 import './styles/main.css';
 import './styles/humanCraftOverhaul.css';
@@ -350,6 +351,38 @@ function bootstrap(): void {
       audioEngine.playMorseTick(0.05);
     },
   });
+
+  // ── Zapis w pliku .json ──
+  const saveToFile = (): string => {
+    if (gameStore.exploration) return 'Tryb Eksploracji nie ma czego zapisać.';
+    gameStore.flushSave();
+    return `Zapisano plik „${downloadSave(buildSaveFile(gameStore.getSaveData()))}”.`;
+  };
+  const loadSaveText = (text: string): { ok: boolean; text: string } => {
+    if (gameStore.exploration) return { ok: false, text: 'W Trybie Eksploracji nie można wczytać zapisu.' };
+    const parsed = parseSaveFile(text);
+    if (!parsed.ok) return { ok: false, text: `${parsed.error} Nic nie zmieniono.` };
+    const now = gameStore.getSaveData();
+    if (gameStore.hasSave() && now.playTimeSec > 300 && !window.confirm(`Wczytać zapis: ${parsed.label}?\n\nZastąpi obecny postęp. Jeśli chcesz go zachować, najpierw zapisz go do pliku.`)) {
+      return { ok: false, text: 'Nie wczytano pliku. Postęp bez zmian.' };
+    }
+    // plik autozapisu należał do poprzedniej gry
+    stopAutosave();
+    storyCutscenes.length = 0;
+    cutscenes?.stop();
+    // najpierw świat: reset stawia gracza na punkcie startowym i ta pozycja trafiłaby do wczytanego zapisu
+    engine.resetWorldForNewRun(); // obejmuje exitEpilogueMode()
+    if (!gameStore.importSaveJson(parsed.save)) return { ok: false, text: 'Nie udało się odczytać tego zapisu.' };
+    restoreExtras(parsed.extras);
+    hud?.resumeLoadedSave();
+    return { ok: true, text: parsed.label };
+  };
+  window.setInterval(() => {
+    if (!autosaveFile() || gameStore.exploration || hud?.getOverlay() === 'title') return;
+    void writeAutosave(buildSaveFile(gameStore.getSaveData())).then((ok) => {
+      if (!ok) hud?.showToast({ kicker: 'Autozapis', title: 'Plik jest niedostępny', text: 'Autozapis do pliku został wyłączony. Postęp dalej zapisuje się w przeglądarce.', duration: 7000 });
+    });
+  }, 60_000);
 
   const contemplationMap = new Map(CONTEMPLATION_SPOTS.map((s) => [s.id, s]));
 
@@ -1375,6 +1408,20 @@ function bootstrap(): void {
           duration: 2800,
         });
       },
+      onSaveToFile: () => saveToFile(),
+      onLoadFromFile: async () => {
+        const text = await pickSaveText();
+        return text === null ? null : loadSaveText(text);
+      },
+      getAutosave: () => ({ available: canAutosave(), file: autosaveFile() }),
+      onToggleAutosave: async () => {
+        if (autosaveFile()) {
+          stopAutosave();
+          return 'Autozapis do pliku wyłączony.';
+        }
+        const name = await startAutosave(buildSaveFile(gameStore.getSaveData()));
+        return name ? `Gra zapisuje się teraz sama do pliku „${name}”.` : null;
+      },
       onContinue: () => {
         void audioEngine.init();
         if (minigames.isOpen()) minigames.close();
@@ -1820,28 +1867,9 @@ function bootstrap(): void {
       gameStore.updateSettings(patch);
       applyAllSettings(gameStore.getSaveData().settings);
     },
-    onExportSave: () => gameStore.exportSaveJson(),
-    onImportSave: (json) => {
-      const ok = gameStore.importSaveJson(json);
-      if (ok) {
-        engine.resetWorldForNewRun(); // obejmuje exitEpilogueMode()
-        const save = gameStore.getSaveData();
-        syncEngineFromStore();
-        engine.setWaterLevel(save.waterLevel, true);
-        if (save.currentInterior && INTERIORS[save.currentInterior]) {
-          engine.enterInterior(save.currentInterior);
-        } else if (engine.interiorId) {
-          engine.exitInterior(save.playerX, save.playerZ);
-        } else {
-          engine.teleportExterior(save.playerX, save.playerZ);
-        }
-        engine.setPlayerHp(computeDerivedStats(save.progression).maxHp);
-        applyAllSettings(save.settings);
-        guide?.reset();
-        tutorial?.resume();
-      }
-      return ok;
-    },
+    onExportSave: () => buildSaveFile(gameStore.getSaveData()),
+    onSaveToFile: () => saveToFile(),
+    onImportSave: (json) => loadSaveText(json),
     onAdvanceTime: () => {
       const next = engine.advanceTimeOfDay(3);
       gameStore.setTimeOfDay(next);

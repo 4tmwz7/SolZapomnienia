@@ -169,6 +169,14 @@ export interface HudCallbacks {
   onMineChamberTeleport?: (x: number, z: number, label: string) => void;
   /** „Kontynuuj” — gra ma odtworzyć stan z save'a. */
   onContinue?: () => void;
+  /** Zapis postępu do pliku .json; zwraca komunikat dla gracza. */
+  onSaveToFile?: () => string;
+  /** Wybór pliku i wczytanie; `null`, gdy gracz się rozmyślił. */
+  onLoadFromFile?: () => Promise<{ ok: boolean; text: string } | null>;
+  /** Włącza albo wyłącza autozapis do wskazanego pliku. */
+  onToggleAutosave?: () => Promise<string | null>;
+  /** Stan autozapisu: czy przeglądarka go umie i do jakiego pliku pisze. */
+  getAutosave?: () => { available: boolean; file: string | null };
   /** Powrót do menu z Kodeksu / Epilogu. */
   onReturnToMenu?: () => void;
   /** Kliknięto przystanek szybkiej podróży (store już przeniósł gracza). */
@@ -557,6 +565,9 @@ export class HudController {
   private mapExploreAction: 'teleport' | 'gps' = 'teleport';
   private currentEnding: EndingId | null = null;
   private chronicleNotice = '';
+  /** Komunikat pod menu tytułowym (plik zapisu, ostrzeżenie przed nową grą). */
+  private titleNotice = '';
+  private armedNew: StorylineId | null = null;
   private lastOverlayNotified: OverlayKind | null = null;
   private lastEndingSeen: EndingId | null = null;
 
@@ -733,6 +744,8 @@ export class HudController {
 
   showTitle(): void {
     this.screen = 'title';
+    this.titleNotice = '';
+    this.armedNew = null;
     this.dialogue = null;
     this.codexTab = null;
     this.photoMode = false;
@@ -2095,11 +2108,24 @@ export class HudController {
                 <span class="title-btn__label">Tryb Eksploracji</span>
                 <span class="title-btn__meta">wszystko odblokowane · bez zapisu</span>
               </button>
+              ${
+                hasSave
+                  ? `<button type="button" class="title-btn title-btn--ghost title-btn--file" data-action="file-save">
+                      <span class="title-btn__label">Zapisz do pliku</span>
+                      <span class="title-btn__meta">kopia postępu w pliku .json</span>
+                    </button>`
+                  : ''
+              }
+              <button type="button" class="title-btn title-btn--ghost title-btn--file" data-action="file-load">
+                <span class="title-btn__label">Wczytaj z pliku</span>
+                <span class="title-btn__meta">${hasSave ? 'zastąpi obecny zapis' : 'dalszy ciąg gry z pliku .json'}</span>
+              </button>
               <button type="button" class="title-btn title-btn--ghost" data-action="open-help">
                 <span class="title-btn__label">Pomoc</span>
                 <span class="title-btn__meta">klawisze i cel wyprawy · F1</span>
               </button>
             </nav>
+            <p class="title-screen__note" role="status">${escapeHtml(this.titleNotice)}</p>
           </div>
 
           <aside class="title-screen__plate" aria-hidden="true">
@@ -5309,6 +5335,7 @@ export class HudController {
           <button type="button" class="ink-btn ink-btn--primary" data-action="chronicle-save">Zapisz szkicownik</button>
           <button type="button" class="ink-btn" data-action="chronicle-menu">Powrót do menu</button>
         </div>
+        ${this.saveFileHtml()}
         ${this.chronicleNotice ? `<p class="deduction-feedback deduction-feedback--ok" role="status">${escapeHtml(this.chronicleNotice)}</p>` : ''}
         <p class="page-footnote">Nowa ekspedycja jest dostępna z menu głównego.</p>
       </section>
@@ -5627,6 +5654,19 @@ export class HudController {
     } else {
       this.store.respawnAtCamp();
     }
+  }
+
+  private saveFileHtml(): string {
+    if (this.store.exploration) return '';
+    const auto = this.callbacks.getAutosave?.();
+    return `<h4 class="section-label">Zapis w pliku</h4>
+        <p class="page-intro">Plik .json zawiera cały postęp. Przyda się jako kopia albo do przeniesienia gry na inny komputer.</p>
+        <div class="chronicle-actions">
+          <button type="button" class="ink-btn" data-action="file-save">Zapisz do pliku</button>
+          <button type="button" class="ink-btn" data-action="file-load">Wczytaj z pliku</button>
+          ${auto?.available ? `<button type="button" class="ink-btn" data-action="file-autosave">${auto.file ? 'Wyłącz autozapis' : 'Autozapis do pliku'}</button>` : ''}
+        </div>
+        ${auto?.file ? `<p class="page-footnote">Gra co minutę zapisuje się do „${escapeHtml(auto.file)}”, dopóki nie zamkniesz karty.</p>` : ''}`;
   }
 
   private saveChronicle(): void {
@@ -6106,13 +6146,31 @@ export class HudController {
 
     switch (action) {
       case 'title-new':
-        this.startNewExpedition('main');
+        this.askNewExpedition('main', el);
         break;
       case 'title-new-case2':
-        this.startNewExpedition('case2');
+        this.askNewExpedition('case2', el);
         break;
       case 'title-new-capital':
-        this.startNewExpedition('capital');
+        this.askNewExpedition('capital', el);
+        break;
+      case 'file-save':
+        this.audio.playUiClick();
+        this.fileNotice(this.callbacks.onSaveToFile?.() ?? '');
+        break;
+      case 'file-load':
+        this.audio.playUiClick();
+        void this.callbacks.onLoadFromFile?.().then((r) => {
+          if (!r) return;
+          if (!r.ok) this.fileNotice(r.text);
+          else this.showToast({ kicker: 'Zapis z pliku', title: 'Postęp wczytany', text: r.text, duration: 6000 });
+        });
+        break;
+      case 'file-autosave':
+        this.audio.playUiClick();
+        void this.callbacks.onToggleAutosave?.().then((text) => {
+          if (text) this.fileNotice(text);
+        });
         break;
       case 'ending-next-story': {
         this.switchStory(this.nextStoryline());
@@ -6395,6 +6453,50 @@ export class HudController {
       this.mapCanvas.style.cursor = hit?.active ? 'pointer' : 'default';
     }
   };
+
+  /** Komunikat o pliku: na ekranie tytułowym pod menu, w grze w Kronice. */
+  private fileNotice(text: string): void {
+    if (this.screen === 'title') {
+      this.titleNotice = text;
+      this.renderTitle();
+    } else {
+      this.chronicleNotice = text;
+      this.renderJournal();
+    }
+  }
+
+  /** Nowa gra kasuje jedyny zapis, więc przy większym postępie trzeba kliknąć dwa razy. */
+  private askNewExpedition(storyline: StorylineId, button: HTMLElement): void {
+    const save = this.store.hasSave() ? this.store.getSaveData() : null;
+    const worth = save && (save.playTimeSec > 300 || save.solvedTestimonies.length > 0);
+    if (!worth || this.armedNew === storyline) {
+      this.armedNew = null;
+      this.titleNotice = '';
+      this.startNewExpedition(storyline);
+      return;
+    }
+    this.audio.playUiClick();
+    this.armedNew = storyline;
+    this.titleNotice = `Nowa gra skasuje obecny postęp (${formatDuration(save.playTimeSec)}). Kliknij jeszcze raz, żeby zacząć od nowa, albo najpierw zapisz go do pliku.`;
+    const action = button.dataset.action;
+    this.renderTitle();
+    this.titleEl.querySelector<HTMLElement>(`[data-action="${action}"]`)?.focus();
+  }
+
+  /** Wejście do gry ze stanu, który store właśnie dostał z pliku. */
+  resumeLoadedSave(): void {
+    this.dialogue = null;
+    this.codexTab = null;
+    this.currentEnding = null;
+    this.deduction = { a: null, b: null, feedback: null };
+    this.chronicleNotice = '';
+    this.titleNotice = '';
+    this.armedNew = null;
+    this.dialogueEl.innerHTML = '';
+    this.journalEl.innerHTML = '';
+    this.endingEl.innerHTML = '';
+    this.continueExpedition();
+  }
 
   private startNewExpedition(storyline: StorylineId = 'main'): void {
     this.audio.playUiClick();

@@ -62,7 +62,8 @@ export interface ExtrasCallbacks {
   onStartRallyStage?: (stageId: string) => void;
   onUpdateSettings?: (patch: Partial<GameSettings>) => void;
   onExportSave?: () => string;
-  onImportSave?: (json: string) => boolean;
+  onImportSave?: (json: string) => { ok: boolean; text: string };
+  onSaveToFile?: () => string;
   onAdvanceTime?: () => void;
   onOpenRadmor?: () => void;
   onOpenNewspaper?: () => void;
@@ -1621,14 +1622,14 @@ export class ExtrasController {
          ${check('voiceWhispers', 'Głosowe szepty taśmy i radia (pl-PL)')}
        </section>
        <div class="szx-actions">
-         <button type="button" data-act="export" ${this.snapshot?.exploration ? 'disabled' : ''}>Eksportuj Zapis (JSON)</button>
-         <button type="button" data-act="import" ${this.snapshot?.exploration ? 'disabled' : ''}>Importuj Zapis (JSON)</button>
+         <button type="button" data-act="export" ${this.snapshot?.exploration ? 'disabled' : ''}>Zapisz do pliku .json</button>
+         <button type="button" data-act="import" ${this.snapshot?.exploration ? 'disabled' : ''}>Wczytaj wklejony zapis</button>
          <button type="button" data-act="import-file" ${this.snapshot?.exploration ? 'disabled' : ''}>Wczytaj z pliku…</button>
          <button type="button" data-act="time"><kbd>[T]</kbd> Przesuń porę dnia</button>
          <input type="file" accept="application/json,.json" data-file hidden>
        </div>
        ${this.snapshot?.exploration ? '<p class="szx-group-note">Tryb Eksploracji nie zapisuje ani nie nadpisuje zapisów gry.</p>' : ''}
-       <textarea data-json aria-label="Zapis gry w formacie JSON" placeholder="Tu pojawi się eksport. Aby importować, wklej zapis i naciśnij „Importuj”."></textarea>`,
+       <textarea data-json aria-label="Zapis gry w formacie JSON" placeholder="Tu pojawi się eksport. Aby wczytać, wklej zapis i naciśnij „Wczytaj wklejony zapis”."></textarea>`,
     );
   }
 
@@ -1683,13 +1684,7 @@ export class ExtrasController {
     }
     const area = this.overlay.querySelector<HTMLTextAreaElement>('[data-json]');
     if (area) area.value = json;
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'sol-zapomnienia-zapis.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    this.setMessage('Zapis wyeksportowany do pliku.');
+    this.setMessage(this.callbacks.onSaveToFile?.() ?? 'Zapis gotowy do skopiowania.');
   }
 
   private importSave(json: string): void {
@@ -1701,8 +1696,9 @@ export class ExtrasController {
       this.setMessage('Najpierw wklej zapis w pole poniżej.');
       return;
     }
-    if (!this.callbacks.onImportSave?.(json)) {
-      this.setMessage('Ten zapis jest nieczytelny — nic nie zmieniono.');
+    const result = this.callbacks.onImportSave?.(json);
+    if (!result?.ok) {
+      this.setMessage(result?.text ?? 'Nie udało się wczytać zapisu.');
       return;
     }
     this.pendingPhotos = [];
