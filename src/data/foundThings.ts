@@ -2,14 +2,18 @@
  * Rzeczy znalezione: gracz pokazuje mieszkańcowi przedmiot albo echo, które do niego należy.
  * Jedna krótka scena na osobę; po niej ustawiona jest flaga `gift_<npc>`.
  */
-import type { DialogueNode, NpcId } from '../types/game';
+import type { DialogueNode, NpcId, StorylineId } from '../types/game';
 
 export interface FoundThing {
   npc: NpcId;
+  /** Historia, do której notatnika trafia wpis; domyślnie Historia I. */
+  story?: StorylineId;
   /** Wpis w Notatniku śledztwa: co i komu. */
   note: string;
-  /** Znaleziony przedmiot albo wysłuchane echo. */
-  clue: string;
+  /** Znaleziony przedmiot albo wysłuchane echo; bez niego scenę otwierają same `flags`. */
+  clue?: string;
+  /** Rozmowy, które muszą się wcześniej odbyć (wszystkie). */
+  flags?: readonly string[];
   /** Zeznanie, bez którego scena zdradzałaby za dużo. */
   after?: string;
   offer: string;
@@ -188,6 +192,158 @@ export const FOUND_THINGS: readonly FoundThing[] = [
       { text: '[Załóż medalik.]', answer: 'Za krótki. No tak. Rósłeś, a sznurek nie. …Daj, zdejmę ci. Dowiążę kawałek. Ten jeden raz nowy węzeł obok starego, chyba się nie pogniewa.' },
     ],
   },
+  {
+    npc: 'wanda',
+    story: 'case2',
+    note: 'zwitek z lampy doktor Lis',
+    clue: 'art_mine_lampa',
+    after: 'mine_test_5',
+    offer: '[Pokaż zwitek spod reflektora.] Był w lampie pani ojca.',
+    text:
+      'Papier śniadaniowy, ołówek kopiowy. Rozwijany wiele razy przez kogoś, kto miał mokre palce. …Przepraszam. Zawsze najpierw opisuję. „Ciemne jest tylko niezapalone”. Mówił to co wieczór, przy wyłączniku, a ja płakałam, bo myślałam, że to zagadka i nie umiem jej zgadnąć.',
+    replies: [
+      { text: 'Dlatego pracuje pani bez okien?', answer: 'W kadrach spytali, czy nie boję się pod ziemią. Powiedziałam, że nie, i zapaliłam lampkę na biurku. Pali się szósty rok. Dyspozytor co miesiąc upomina mnie za prąd. Teraz przynajmniej wiem, co mu odpisać.' },
+      { text: 'Ktoś go rozwijał co wieczór.', answer: 'Dwadzieścia pięć lat czytał cudzy list, żeby nie zginął. Jeżeli go pan spotka, proszę powiedzieć, że doszedł. Opóźnienie w normie. Kartki z Krakowa idą podobnie.' },
+    ],
+  },
+  {
+    npc: 'zieba',
+    story: 'case2',
+    note: 'stary żart Ziębie',
+    clue: 'echo_mine_wylom',
+    after: 'mine_test_3',
+    offer: 'Przy wyłomie słychać was obu. To o goleniu też.',
+    text:
+      '„Zarost jak drut”… To się nagrało? Tak się wtedy śmiałem, że mi hełm spadł. Ręka rozcięta do kości, za ścianą Bóg wie co, a my rżymy jak uczniaki. Od pogrzebu próbuję sobie przypomnieć, co mi powiedział na końcu, i ciągle wychodziło mi coś poważnego.',
+    replies: [
+      { text: 'Na końcu był żart.', answer: 'No to się nie bał. …Nie golę się, odkąd go pochowali. Myślałem, że z żalu. A ja mu po prostu trzymam dowód rzeczowy.' },
+      { text: 'Może pan tam pójść i posłuchać.', answer: 'Nie. Raz wystarczy, od pana. Jak pójdę drugi raz, to usiądę, a jak usiądę, to pójdę i trzeci. Sól lubi takich, co siadają. Za trzy lata, na emeryturze. Wtedy wezmę kanapki.' },
+    ],
+  },
+  {
+    npc: 'kret',
+    story: 'case2',
+    note: 'imię Wrony Kretowi',
+    clue: 'echo_mine_przebicie',
+    after: 'mine_test_6',
+    offer: 'Ten od kryształów ma na imię Kazimierz.',
+    text:
+      'Kazimierz. …Wrona? Ten z samego dołu listy? Panie, ja mu osiemnaście lat dawałem smalec bez cebuli, bo myślałem, że to duch, a duchom cebula szkodzi. Czterdzieści kryształów stoi u mnie na parapecie. Żona pyta, od kogo, a ja mówię, że od Skarbnika.',
+    replies: [
+      { text: 'Co mu przekazać?', answer: 'Że od jutra z cebulą. I niech powie, czy dosolone, jak trzeba. Przez osiemnaście lat nikt mi nie powiedział. W domu jedzą i milczą.' },
+      { text: 'To on wyniósł doktor Lis z Hali Pomp.', answer: 'Czyli mój dynamit huknął, a on po nim posprzątał. To my jesteśmy spółka. Bez umowy, na smalcu. Jedyna, w jakiej byłem, gdzie nikt nie kazał mi poprawiać rachunku.' },
+    ],
+  },
+  {
+    npc: 'jadwiga',
+    story: 'case2',
+    note: 'wiadomość Jadwidze',
+    clue: 'echo_mine_przebicie',
+    after: 'mine_test_6',
+    offer: 'Wiktor nie był tam sam. Ktoś zamknął mu oczy.',
+    text:
+      'Kto? …Nie, niech pan jeszcze nie mówi. Oddali mi go w zamkniętej trumnie i nikt nie umiał powiedzieć, czy miał oczy otwarte. Zapytałam kaprala. Zajrzał do papierów, jakby była na to rubryka. Od pogrzebu kładę się i patrzę w sufit za niego.',
+    replies: [
+      { text: 'Stary górnik z dołu. Kazimierz.', answer: 'Niech mu pan zaniesie ten słoik. Ogórki, tegoroczne. I niech pan powie, że słoik jest do zwrotu. Wtedy będzie musiał przyjść.' },
+      { text: 'Mówił o tym cicho. Jak o dziecku.', answer: 'Ja z głosów żyję, proszę pana, pół życia na kablu. Jak pan mówi, że cicho, to wierzę. …Dzisiaj zgaszę światło wcześniej.' },
+    ],
+  },
+  {
+    npc: 'kazimierz',
+    story: 'case2',
+    note: 'kartkę Wiktora Kazimierzowi',
+    clue: 'art_mine_strony',
+    after: 'mine_test_4',
+    offer: '[Pokaż kartkę Wiktora.] „Lamp jest dziesięć, nazwisk jedenaście”.',
+    text:
+      'Siódemki z kreską. To ten, co pukał. Chodził po Zrobach i zanim gdzieś wszedł, stukał dwa razy w obudowę, jak do pokoju. Raz mu odpukałem. Zapisał godzinę i poszedł. Nie krzyczał, nie świecił po kątach. Zostawił termos.',
+    replies: [
+      { text: 'Czemu się pan nie odezwał?', answer: 'Odwykłem. Jak człowiek trzy dni puka i nikt nie otwiera, to potem, kiedy pukają do niego, nie wie, co się mówi. „Proszę” się mówi. Przypomniało mi się dopiero wieczorem.' },
+      { text: 'Szukał pana, a nie dowodu.', answer: 'Wiem. Dowodu się nie częstuje herbatą. Z miętą była. Termos umyłem, stoi za trzecią lampą. Jak będziesz szedł na górę, oddaj wdowie. Powiedz, że szczelny.' },
+    ],
+  },
+  {
+    npc: 'kowal',
+    story: 'capital',
+    note: 'kasztany burmistrzowi',
+    clue: 'art_cap_kasztany',
+    after: 'cap_test_3',
+    offer: '[Oddaj torebkę.] Została na ławce. Numer sto pięćdziesiąt siedem.',
+    text:
+      'Zwykle zabiera je dozorca, dla wiewiórek. Melduje mi potem, że przytyły. Wie pan, że nacinam je w pracy? Na sesjach. Rada myśli, że notuję. Nożyk do map, krzyżyk, dwa milimetry. Głębiej nie wolno, bo środek wysycha.',
+    replies: [
+      { text: 'Po co numery?', answer: 'Słupek bez numeru to kamień, a czwartek bez numeru to starszy pan na ławce. Poza tym ona kiedyś zapyta: „Długo czekałeś?”. Nie powiem, że długo, bo to brzmi jak pretensja. Podam liczbę.' },
+      { text: '[Zjedz jednego. Jest zimny.]', answer: 'I jak? …Niech pan nie kłamie, widzę. Jak kreda. Zimnego jeszcze nikt ze mną nie jadł. Ona by się nie gniewała, kazałaby panu tylko popić.' },
+    ],
+  },
+  {
+    npc: 'maja',
+    story: 'capital',
+    note: 'nazwisko do rękawic Mai',
+    flags: ['bond_maja_3', 'bond_radecki_2'],
+    offer: 'Wiem, kto pożyczył twojemu ojcu rękawice.',
+    text:
+      'Nie mów. …Dobra, ja powiem, a ty kiwnij. Numer siedem, cztery, zero, dwa, dziewięć. Służbowe. Wielka łapa, lewa wytarta od smyczy. A na każdej konferencji stoi przede mną facet z czerwonymi, popękanymi rękami i ja o nim piszę „szafa w mundurze”. Kiwnij, Hydro.',
+    replies: [
+      { text: '[Kiwnij głową.]', answer: 'Cholera. Czyli dał rękawice i zamknął drzwi. Tymi samymi rękami. Nie podziękuję mu i nie dam mu w zęby. Kupię włóczkę. Zrobię mu najbrzydsze rękawiczki w województwie i niech w nich, drań, chodzi.' },
+      { text: 'Nie upomina się o nie.', answer: 'I dobrze, bo są moje. Jedna jest twoja, do kwietnia. Ale sprostowanie dam. Dwa wiersze, drobnym drukiem: „Szafa ma na imię Wiktor”. Reszta zostaje w druku tak, jak była. Zapracował.' },
+    ],
+  },
+  {
+    npc: 'helena',
+    story: 'capital',
+    note: 'cztery minuty z Wiednia Helenie',
+    clue: 'echo_cap_wieden',
+    after: 'cap_test_9',
+    offer: 'Słyszałem pani rozmowę z Wiedniem. Razem z altówką.',
+    text:
+      'Miałam monet na cztery minuty. Punkt pierwszy: fałszował. Punkt drugi: fałszuje od siedemdziesiątego czwartego, zawsze w tym samym miejscu, i doskonale o tym wie. Zapytałam kiedyś, dlaczego tego nie poprawi. Odpowiedział, że wtedy nie miałabym po co się odzywać.',
+    replies: [
+      { text: 'Wie, do czego służą jego guziki?', answer: 'Powiedziałam, że do teatru. Do każdego dołączył karteczkę, jak dbać o kryształ. Zrobiłam z tego podsłuch. Karteczki mam w szufladzie, wszystkie. Po niedzieli napiszę mu prawdę. Długo będę szukała znaczka.' },
+      { text: '[Podaj jej garść drobnych.]', answer: 'To jest… siedem minut. Gdyby mówić szybko. Z nim nie umiem szybko. Proszę się odwrócić, szukam chusteczki. …Dziękuję. Już.' },
+    ],
+  },
+  {
+    npc: 'sowa',
+    story: 'capital',
+    note: '„dobry wieczór” z parku Kamilowi',
+    clue: 'echo_cap_migawka',
+    after: 'cap_test_4',
+    offer: 'W parku słychać, jak mówisz mu „dobry wieczór”.',
+    text:
+      'To się nagrało? …No tak. Alejkę sypią solą. Mówiłem szeptem. Czternaście kroków, wiatr od niego, fontanna na pełnym ciśnieniu. Policzyłem, że nie usłyszy. Nie policzyłem chodnika.',
+    replies: [
+      { text: 'Po co mówisz, skoro ma nie słyszeć?', answer: 'Procedura. Jak wchodzisz na czyjąś częstotliwość, to się przedstaw. Nawet jeśli tamten ma wyłączony odbiornik. Inaczej to jest podsłuch.' },
+      { text: 'Kiedyś ci odpowie.', answer: 'Wtedy upuszczę aparat. Ćwiczę, co dalej. Mam „dobry wieczór” i mam „przepraszam”. Nie wiem, co idzie między nimi. …Pogoda? Ludzie mówią o pogodzie, tak?' },
+    ],
+  },
+  {
+    npc: 'radecki',
+    story: 'capital',
+    note: 'recenzję psa komisarzowi',
+    clue: 'echo_cap_radecki',
+    after: 'cap_test_2',
+    offer: 'Słyszałem, jak ćwiczy pan przemówienie. Na psie.',
+    text:
+      'Paragraf jest wymagającym odbiorcą. Przy pierwszej wersji ziewnął. Przy drugiej wyszedł. Skreśliłem „i praca”. Nie jestem przeciw pracy. Ale wyszedł.',
+    replies: [
+      { text: 'On nie słyszy, panie komisarzu.', answer: 'Od roku. Patrzy na usta. Dlatego mówię wyraźnie i krótko. Wyborcy też mogliby patrzeć na usta, ale patrzą na mundur.' },
+      { text: 'Kowal mówi czterdzieści minut.', answer: 'I ludzie pamiętają, że miał ładny głos. Moje zapamiętają w całości. Proszę mu tego nie powtarzać. Gotów skrócić.' },
+    ],
+  },
+  {
+    npc: 'bogdan',
+    story: 'capital',
+    note: 'śrubkę Bogdanowi',
+    clue: 'art_cap_szkic_syreny',
+    offer: '[Podaj mu śrubkę M6.] Leżała przy szkicu. Zimna.',
+    text:
+      'Dawaj, dawaj, do kieszeni ją. Zimnej nie wkręcisz, gwint się obraża. …Wiesz, czemu ją wtedy wykręciłem? Kazali ciąć, a ja pomyślałem: niech im choć jednej zabraknie do kompletu. Żaden ze mnie złodziej. Wziąłem ją w zastaw.',
+    replies: [
+      { text: 'Lusia o niej wie?', answer: 'Znalazła ją w praniu, w sześćdziesiątym, zimą. „Bogdan, od czego to?”. Mówię, że od morza. Nie dopytywała, tylko wszyła mi w spodnie osobną kieszonkę. Małą. Na jedną śrubkę.' },
+      { text: 'Pasuje do auta, którego nie ma.', answer: 'Tak mówi ministerstwo. A gwint mówi co innego, popatrz: czysty, ani śladu rdzy. Rzeczy do niczego niepotrzebne rdzewieją od razu. Lusia każe mi to zapisać, bo jutro zapomnę, jakie to było mądre.' },
+    ],
+  },
 ];
 
 export const giftFlag = (npc: string): string => `gift_${npc}`;
@@ -196,7 +352,7 @@ export const giftFlag = (npc: string): string => `gift_${npc}`;
 export function addFoundThing(nodes: Record<string, DialogueNode>, npcId: string, speaker: string, startId: string, flags: Record<string, boolean>): void {
   const thing = FOUND_THINGS.find((t) => t.npc === npcId);
   const start = nodes[startId];
-  if (!thing || !start || flags[giftFlag(npcId)]) return;
+  if (!thing || !start || flags[giftFlag(npcId)] || thing.flags?.some((f) => !flags[f])) return;
   const end = [{ text: 'Wróćmy do rozmowy.', nextNodeId: startId }, { text: '[Pożegnaj się.]', nextNodeId: null }];
   nodes.found_thing = {
     id: 'found_thing',
@@ -219,8 +375,8 @@ export function addFoundThing(nodes: Record<string, DialogueNode>, npcId: string
 }
 
 /** Zdanie do Notatnika śledztwa o rzeczach, które wróciły do właścicieli. */
-export function givenThings(flags: Record<string, boolean>): string {
-  const given = FOUND_THINGS.filter((t) => flags[giftFlag(t.npc)]).map((t) => t.note);
+export function givenThings(flags: Record<string, boolean>, story: StorylineId): string {
+  const given = FOUND_THINGS.filter((t) => (t.story ?? 'main') === story && flags[giftFlag(t.npc)]).map((t) => t.note);
   if (!given.length) return '';
   const last = given.pop()!;
   return `Rzeczy wracają do ludzi. Zaniosłem ${given.length ? `${given.join(', ')} i ${last}` : last}.`;

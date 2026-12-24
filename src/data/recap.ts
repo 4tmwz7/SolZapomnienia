@@ -195,7 +195,7 @@ export function storyRecap(story: StorylineId, s: State, finished: boolean): Sto
     const text = part.filter(seen).map((l) => l.text).join(' ');
     if (text) paragraphs.push(text);
   }
-  const given = story === 'main' ? givenThings(s.flags) : '';
+  const given = givenThings(s.flags, story);
   if (given) paragraphs.push(given);
   const next = r.open.find(([t]) => !solved.has(t));
   return { paragraphs, closing: finished ? r.done : next ? `Nadal nie wiem: ${next[1].charAt(0).toLowerCase()}${next[1].slice(1)}` : r.ready };
