@@ -39,8 +39,10 @@ Zanim coś zbudujesz od nowa, sprawdź te moduły; dają od razu fakturę, koliz
 - **Opaska łuku** (`archBand`) musi być kilka centymetrów węższa niż otwór w murze (`ogive`), bo wspólna płaszczyzna migocze.
 - **Mgła góry** (`thinFog`) jest osłabiona dopiero od pewnej wysokości; u podnóża musi być taka jak na polach obok.
 
+- **Punkty interakcji:** wygrywa najbliższy; niezabrany trop (`CLUE_PULL`) i drzwi (`DOOR_PULL`) liczą się jak bliższe. Dwa punkty w tym samym miejscu zasłaniają się nawzajem (tak zablokowane było wejście do Archiwum Obiektu 04).
+
 ### Fabuła
-- **Sceny filmowe:** teksty w `CutscenePlayer.ts`, trasa kamery i pora w `Engine.ts` (`CINEMATIC_PATHS`, `startCinematicCutscene`), wyzwalacze w `main.ts` (subskrypcja zeznań, `openStory`). Scena czeka na czarnym ekranie, aż okolica się zbuduje. Widoczność z wysokości liczy `applyAltitudeView` z miejsca kamery.
+- **Sceny filmowe:** teksty w `CutscenePlayer.ts`, trasa kamery i pora w `Engine.ts` (`CINEMATIC_PATHS`, `startCinematicCutscene`), wyzwalacze w `main.ts` (subskrypcja zeznań, `openStory`). Sceny po zeznaniach czekają w kolejce `storyCutscenes` na zamknięcie Kodeksu; każda czeka na czarnym ekranie, aż okolica się zbuduje. Widoczność z wysokości liczy `applyAltitudeView` z miejsca kamery.
 - **Notatnik śledztwa:** `src/data/recap.ts`. Nowe zeznanie wymaga jednego zdania i jednego pytania; zdanie może zależeć od flagi wyboru.
 
 ## Wydajność
@@ -60,7 +62,7 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 - po ostatniej optymalizacji: walka, dłuższa jazda autem,
 - po dodaniu wyżyn i wzgórz: dłuższa jazda autem (krótkie podjazdy działają), lot i lądowanie awionetką, wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
 - w miasteczku nad morzem: FPS na zwykłym komputerze, jazda wszystkimi ulicami po kolei (jezdnie sprawdził test kolizji: zawadzają tylko auta przy krawężnikach),
-- po nocy 23/24 grudnia: pełne przejście fabuł, walka w trybie fabularnym (w Trybie Eksploracji wszyscy przeciwnicy atakują i dają się pokonać), FPS na zwykłym komputerze (testy szły na programowym rasteryzatorze),
+- po nocy 23/24 grudnia: przejście fabuł ręcznie, krok po kroku (automat 24 grudnia przeszedł wszystkie trzy według karty CEL, z teleportacją między celami), walka w trybie fabularnym (w Trybie Eksploracji wszyscy przeciwnicy atakują i dają się pokonać), FPS na zwykłym komputerze (testy szły na programowym rasteryzatorze),
 - modele jazdy innych pojazdów niż Fiat 125p i Polonez, jazda w śniegu, obracana minimapa,
 - wcześniej: pościg wrogów, śmierć w trybie fabularnym, pad, dźwięki, HDR, kolej linowa, wejście szlakiem na szczyt 2000 m.
 

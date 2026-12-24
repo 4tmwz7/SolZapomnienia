@@ -275,6 +275,10 @@ const RUN_SPEED_INTERIOR = 5.2;
 
 const INTERACT_RADIUS_OUTSIDE = 4.8;
 const INTERACT_RADIUS_INSIDE = 2.8;
+/** Niezabrany trop liczy się jak bliższy, żeby biurko z rozmówcą albo mebel nie zasłaniały podpowiedzi. */
+const CLUE_PULL = 0.55;
+/** Drzwi wygrywają z opisem miejsca stojącym tuż obok. */
+const DOOR_PULL = 0.8;
 const EXIT_RADIUS_INSIDE = 2.8;
 const MONOLITH_RADIUS = 5.2;
 
@@ -7951,8 +7955,8 @@ export class GameEngine {
       if (this.collected.has(a.id) || (!this.explorationMode && a.accessibleAtWater < wl)) continue;
       if (a.hiddenUntilSonar && !this.revealedHidden.has(a.id)) continue;
       const d = Math.hypot(a.x - px, a.z - pz);
-      if (d < bd) {
-        bd = d;
+      if (d < INTERACT_RADIUS_OUTSIDE && d * CLUE_PULL < bd) {
+        bd = d * CLUE_PULL;
         best = { kind: 'artifact', id: a.id, label: a.title, sublabel: a.year ? `Artefakt · ${a.year}` : 'Artefakt', x: a.x, z: a.z, dist: d };
       }
     }
@@ -7960,8 +7964,8 @@ export class GameEngine {
       if (e.interiorId) continue;
       if (this.heardEchoes.has(e.id) || !this.revealedEchoes.has(e.id) || (!this.explorationMode && e.accessibleAtWater < wl)) continue;
       const d = Math.hypot(e.x - px, e.z - pz);
-      if (d < bd) {
-        bd = d;
+      if (d < INTERACT_RADIUS_OUTSIDE && d * CLUE_PULL < bd) {
+        bd = d * CLUE_PULL;
         best = { kind: 'echo', id: e.id, label: `Echo: ${e.title}`, sublabel: `${e.speaker} · ${e.year}`, x: e.x, z: e.z, dist: d };
       }
     }
@@ -8019,8 +8023,8 @@ export class GameEngine {
     for (const def of interiors) {
       if (!def || (!this.explorationMode && def.accessibleAtWater < wl)) continue;
       const d = Math.hypot(def.exteriorX - px, def.exteriorZ - pz);
-      if (d < bd) {
-        bd = d;
+      if (d < INTERACT_RADIUS_OUTSIDE && d * DOOR_PULL < bd) {
+        bd = d * DOOR_PULL;
         best = { kind: 'door_enter', id: def.id, label: `Wejdź: ${def.name}`, sublabel: def.subtitle, x: def.exteriorX, z: def.exteriorZ, dist: d };
       }
     }
@@ -8154,8 +8158,8 @@ export class GameEngine {
       if (this.collected.has(a.id) || (!this.explorationMode && a.accessibleAtWater < wl)) continue;
       if (a.hiddenUntilSonar && !this.revealedHidden.has(a.id)) continue;
       const d = Math.hypot(a.x - px, a.z - pz);
-      if (d < bd) {
-        bd = d;
+      if (d < INTERACT_RADIUS_INSIDE && d * CLUE_PULL < bd) {
+        bd = d * CLUE_PULL;
         best = { kind: 'artifact', id: a.id, label: a.title, sublabel: a.year ? `Artefakt · ${a.year}` : 'Artefakt', x: a.x, z: a.z, dist: d };
       }
     }
@@ -8163,8 +8167,8 @@ export class GameEngine {
       if (e.interiorId !== def.id) continue;
       if (this.heardEchoes.has(e.id) || !this.revealedEchoes.has(e.id) || (!this.explorationMode && e.accessibleAtWater < wl)) continue;
       const d = Math.hypot(e.x - px, e.z - pz);
-      if (d < bd) {
-        bd = d;
+      if (d < INTERACT_RADIUS_INSIDE && d * CLUE_PULL < bd) {
+        bd = d * CLUE_PULL;
         best = { kind: 'echo', id: e.id, label: `Echo: ${e.title}`, sublabel: `${e.speaker} · ${e.year}`, x: e.x, z: e.z, dist: d };
       }
     }

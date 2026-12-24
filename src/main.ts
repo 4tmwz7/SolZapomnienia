@@ -118,7 +118,13 @@ function bootstrap(): void {
   let jobs: JobsController | undefined;
   let jobsWorld: JobsWorld | undefined;
   let narrator: NarratorController | undefined;
-  let pendingStoryCutscene: CutsceneId | null = null;
+  /** Sceny fabularne czekające na zamknięcie Kodeksu; za jednym razem można złożyć kilka zeznań. */
+  const storyCutscenes: CutsceneId[] = [];
+  const playNextStoryCutscene = (): void => {
+    if (!cutscenes || cutscenes.isPlaying() || gameStore.exploration || isAnyOverlayOpen()) return;
+    const next = storyCutscenes.shift();
+    if (next) cutscenes.play(next);
+  };
   /** komunikat startowy historii — czeka, aż skończy się jej scena otwierająca */
   let pendingStoryToast: Parameters<HudController['showToast']>[0] | null = null;
   let pendingSluiceThought: string | null = null;
@@ -325,6 +331,7 @@ function bootstrap(): void {
         narrator?.say(line, 'Myśli hydrologa · odpływ');
       }
       updateEngineInputGate();
+      if (storyCutscenes.length) window.setTimeout(playNextStoryCutscene, 900);
     },
   });
 
@@ -361,7 +368,7 @@ function bootstrap(): void {
   /** Świat od zera (nowa gra / NG+) — store jest już zresetowany. */
   const startFreshRun = (): void => {
     knownSolvedTestimonies.clear();
-    pendingStoryCutscene = null;
+    storyCutscenes.length = 0;
     pendingStoryToast = null;
     pendingSluiceThought = null;
     engine.resetWorldForNewRun();
@@ -1586,11 +1593,7 @@ function bootstrap(): void {
           tutorial?.notify('codex');
           checkAchievements();
         }
-        if (overlay === 'none' && pendingStoryCutscene && !gameStore.exploration) {
-          const nextCs = pendingStoryCutscene;
-          pendingStoryCutscene = null;
-          cutscenes?.play(nextCs);
-        }
+        if (overlay === 'none') playNextStoryCutscene();
       },
     },
   });
@@ -2189,19 +2192,19 @@ function bootstrap(): void {
       const flags = snap.flags ?? {};
       if (tid === 'test_2' && !flags['cs_dom_matki']) {
         gameStore.setFlag('cs_dom_matki', true);
-        pendingStoryCutscene = 'dom_matki';
+        storyCutscenes.push('dom_matki');
       } else if ((tid === 'test_16' || tid === 'test_17') && !flags['cs_sanatorium_1979']) {
         gameStore.setFlag('cs_sanatorium_1979', true);
-        pendingStoryCutscene = 'sanatorium_1979';
+        storyCutscenes.push('sanatorium_1979');
       } else if ((tid === 'test_13' || tid === 'test_14') && !flags['cs_obiekt04']) {
         gameStore.setFlag('cs_obiekt04', true);
-        pendingStoryCutscene = 'obiekt04';
+        storyCutscenes.push('obiekt04');
       } else if (tid === 'test_15' && !flags['cs_krypta_imion']) {
         gameStore.setFlag('cs_krypta_imion', true);
-        pendingStoryCutscene = 'krypta_imion';
+        storyCutscenes.push('krypta_imion');
       } else if (tid === 'mine_test_4' && !flags['cs_case2_1962']) {
         gameStore.setFlag('cs_case2_1962', true);
-        pendingStoryCutscene = 'case2_1962';
+        storyCutscenes.push('case2_1962');
       } else if (
         // scena łączy taśmę z Hali Pomp i widok ze szczytu, więc czeka na oba zeznania
         (tid === 'mine_test_6' || tid === 'mine_test_7') &&
@@ -2210,16 +2213,16 @@ function bootstrap(): void {
         !flags['cs_case2_0312']
       ) {
         gameStore.setFlag('cs_case2_0312', true);
-        pendingStoryCutscene = 'case2_0312';
+        storyCutscenes.push('case2_0312');
       } else if (tid === 'cap_test_4' && !flags['cs_cap_nina']) {
         gameStore.setFlag('cs_cap_nina', true);
-        pendingStoryCutscene = 'cap_nina';
+        storyCutscenes.push('cap_nina');
       } else if (tid === 'cap_test_7' && !flags['cs_cap_klarowka']) {
         gameStore.setFlag('cs_cap_klarowka', true);
-        pendingStoryCutscene = 'cap_klarowka';
+        storyCutscenes.push('cap_klarowka');
       } else if (tid === 'cap_test_10' && !flags['cs_cap_noc']) {
         gameStore.setFlag('cs_cap_noc', true);
-        pendingStoryCutscene = 'cap_noc';
+        storyCutscenes.push('cap_noc');
       }
     }
   });
