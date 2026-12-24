@@ -12,6 +12,7 @@ import { FIAT, bodyPaint, carDistance, carModel, type CarShape } from './parkedC
 import { bench, box, cyl, hull, lampPost, merged, paint, quad, rod, roof, tris, umbrella } from './ResortBuilder';
 import { RESORT_Y, SEA_Y } from './SeaBuilder';
 import { BANDSHELL, FUNFAIR, MARKET, PORT, SIDEWALK, SPA, TOWN_STREETS, townLots, type TownLot } from './SeasidePlan';
+import { paneMaterial } from './shopDisplay';
 import { patchLanes, paved, SURF } from './paving';
 import { applyAtmosphere } from './Shaders';
 import { V, treeKit, underwood, type TreeItem } from './landTrees';
@@ -36,7 +37,6 @@ class Block {
   /** ramy, parapety, balustrady: rysowane tylko z bliska */
   detail: Geo[] = [];
   glass: Geo[] = [];
-  dark: Geo[] = [];
   lights: Geo[] = [];
   signs: Geo[] = [];
 }
@@ -46,11 +46,11 @@ class Local {
   readonly parts: Geo[] = [];
   readonly detail: Geo[] = [];
   readonly glass: Geo[] = [];
-  readonly dark: Geo[] = [];
   readonly lights: Geo[] = [];
   readonly signs: Geo[] = [];
   /** x, z, skala, los */
   readonly shrubs: number[][] = [];
+  private trade: number | null = null;
   constructor(private seed: number) {}
   rnd(): number {
     this.seed = (Math.imul(this.seed ^ 0x9e3779b9, 1664525) + 1013904223) >>> 0;
@@ -68,6 +68,15 @@ class Local {
   /** okno z ramą i parapetem na ścianie o normalnej `side` (0 przód, 1 tył, 2 lewa, 3 prawa) */
   window(w: number, h: number, u: number, y: number, side: number, at: number, frame = WHITE): void {
     const g = new THREE.PlaneGeometry(w, h).toNonIndexed();
+    // ciemna rama to witryna; sąsiednie szyby jednego sklepu mają ten sam los, więc ten sam towar
+    const shop = frame !== WHITE && h > 2 && w > 2, luck = this.rnd();
+    this.trade ??= Math.floor(luck * 256) / 256;
+    const at0 = g.getAttribute('position'), pane = new Float32Array(at0.count * 4), half = new Float32Array(at0.count * 2);
+    for (let i = 0; i < at0.count; i++) {
+      pane.set([at0.getX(i), at0.getY(i), shop ? (this.trade + Math.floor(u / 7) * 0.37 + 9) % 1 : luck, shop ? 2 : luck < 0.55 ? 1 : 0], i * 4);
+      half.set([w / 2, h / 2], i * 2);
+    }
+    g.setAttribute('aPane', new THREE.BufferAttribute(pane, 4)).setAttribute('aHalf', new THREE.BufferAttribute(half, 2));
     const parts = [
       box(w + 0.22, 0.11, 0.1, 0, h / 2, 0, frame), box(w + 0.34, 0.09, 0.24, 0, -h / 2 - 0.09, 0.06, frame),
       box(0.11, h, 0.1, -w / 2 - 0.05, -h / 2, 0, frame), box(0.11, h, 0.1, w / 2 + 0.05, -h / 2, 0, frame), box(0.06, h, 0.07, 0, -h / 2, 0.02, frame),
@@ -77,7 +86,7 @@ class Local {
     const z = side === 0 ? at : side === 1 ? -at : u;
     for (const p of parts) this.detail.push(p.rotateY(ry).translate(x, y, z));
     g.translate(0, 0, 0.03).rotateY(ry).translate(x, y, z);
-    (this.rnd() < 0.55 ? this.glass : this.dark).push(g);
+    this.glass.push(g);
   }
   sign(text: string, w: number, x: number, y: number, z: number): void {
     this.signs.push(signQuad(text, w).translate(x, y, z));
@@ -93,7 +102,7 @@ class Local {
   }
   place(into: Block, x: number, y: number, z: number, ry: number): void {
     const m = new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z);
-    for (const [from, to] of [[this.parts, into.solid], [this.detail, into.detail], [this.glass, into.glass], [this.dark, into.dark], [this.lights, into.lights], [this.signs, into.signs]] as const) {
+    for (const [from, to] of [[this.parts, into.solid], [this.detail, into.detail], [this.glass, into.glass], [this.lights, into.lights], [this.signs, into.signs]] as const) {
       for (const g of from) to.push(g.applyMatrix4(m));
     }
   }
@@ -385,8 +394,8 @@ function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<voi
   const std = applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.86, metalness: 0, side: THREE.DoubleSide }));
   weathered(std);
   const plain = applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide }));
-  const glassMat = applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0x647a86, roughness: 0.14, metalness: 0.35, emissive: 0xffb665, emissiveIntensity: 0 }));
-  const darkMat = applyAtmosphere(new THREE.MeshStandardMaterial({ color: 0x5c7484, roughness: 0.14, metalness: 0.35 }));
+  const dusk = { value: 0 };
+  const glassMat = paneMaterial(dusk);
   const lampMat = applyAtmosphere(new THREE.MeshBasicMaterial({ color: 0x55504a }));
   const solid = (x: number, z: number, w: number, d: number): void => collision.addBox(x, z, 1, 0, w / 2, d / 2, GROUND);
   const glowAt: number[] = [];
@@ -552,11 +561,11 @@ function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<voi
   const details: THREE.Mesh[] = [];
   const bare = (g: Geo): Geo => {
     const n = g.index ? g.toNonIndexed() : g;
-    for (const name of Object.keys(n.attributes)) if (name !== 'position' && name !== 'normal') n.deleteAttribute(name);
+    for (const name of Object.keys(n.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'aPane' && name !== 'aHalf') n.deleteAttribute(name);
     return n;
   };
   for (const b of blocks.values()) {
-    for (const [list, mat, shadow] of [[b.solid, std, true], [b.flat, std, false], [b.detail, std, false], [b.glass.map(bare), glassMat, false], [b.dark.map(bare), darkMat, false], [b.lights.map(bare), lampMat, false], [b.signs, signMat, false]] as const) {
+    for (const [list, mat, shadow] of [[b.solid, std, true], [b.flat, std, false], [b.detail, std, false], [b.glass.map(bare), glassMat, false], [b.lights.map(bare), lampMat, false], [b.signs, signMat, false]] as const) {
       if (!list.length) continue;
       const m = new THREE.Mesh(mat === std ? compact(list as Geo[]) : merged(list as Geo[]), mat);
       if (list === b.detail) {
@@ -609,7 +618,7 @@ function* assemble(collision: CollisionWorld, group: THREE.Group): Generator<voi
     group.visible = Math.hypot(px + 10400, pz - 2400) < 4200;
     if (!group.visible) return;
     lampMat.color.copy(lampDay).lerp(lampNight, night);
-    glassMat.emissiveIntensity = night * 0.85;
+    dusk.value = night;
     glowMat.opacity = night * 0.85;
     poolMat.opacity = night * 0.42;
     glow.visible = pools.visible = night > 0.02;
