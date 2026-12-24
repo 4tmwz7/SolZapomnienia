@@ -58,6 +58,7 @@ import { HdrOutput } from './HdrOutput';
 import { PostPipeline } from './PostPipeline';
 import { patchThreeShaders, sortOpaque } from './ShaderPatches';
 import { packGeometries } from './packGeometry';
+import { creatureSkin } from './models/creatureSkin';
 import { rainOnRoads } from './paving';
 import { updateSceneMatrices } from './SceneMatrices';
 import { updateInstanceCulling } from './InstanceCulling';
@@ -1451,7 +1452,7 @@ function buildEnemyRig(kind: EnemyKind): EnemyRig {
 
   if (kind === 'topielec') {
     // ── TOPIELEC SOLNY: ciężka, przygarbiona sylwetka z mułu i soli, żarzące się pęknięcia
-    const flesh = skin(0.62, 0.05, 0x6f9a86, 0.16);
+    const flesh = creatureSkin(skin(0.5, 0.05, 0x6f9a86, 0.16), 'szlam');
     const wet = skin(0.8, 0, 0, 0, THREE.DoubleSide);
     const crystal = skin(0.28, 0.05, 0xbfe0d0, 0.2);
     const tooth = stdMat(0xcfc7ab, 0.7);
@@ -1540,7 +1541,7 @@ function buildEnemyRig(kind: EnemyKind): EnemyRig {
     leanSwing = 0.34;
   } else if (kind === 'bezimie') {
     // ── BEZIMIĘ Z EWIDENCJI: wysoka, smukła, przemoczony płaszcz, brak twarzy, mglista aureola
-    const cloth = skin(0.6, 0.08, 0x7f98a6, 0.17, THREE.DoubleSide);
+    const cloth = creatureSkin(skin(0.6, 0.08, 0x7f98a6, 0.17, THREE.DoubleSide), 'tkanina');
     const voidMat = new THREE.MeshBasicMaterial({ color: 0x020304 });
     const paper = stdMat(0x8f8872, 0.95, 0, { side: THREE.DoubleSide });
     const pale = skin(0.7, 0, 0x9fb4be, 0.12);
@@ -1627,7 +1628,7 @@ function buildEnemyRig(kind: EnemyKind): EnemyRig {
     body.position.y = 0.04;
   } else if (kind === 'boss_dzwonnik') {
     // ── DZWONNIK ZATOPIONEJ WIEŻY: habit z wodorostów, mosiężny dzwon na plecach i w dłoniach
-    const habit = skin(0.85, 0, 0x5f8f80, 0.2, THREE.DoubleSide);
+    const habit = creatureSkin(skin(0.85, 0, 0x5f8f80, 0.2, THREE.DoubleSide), 'tkanina');
     const wet = skin(0.85, 0, 0, 0, THREE.DoubleSide);
     const crystal = skin(0.28, 0.05, 0xbfe0d0, 0.2);
     const brass = stdMat(0xc19a45, 0.32, 0.85, { emissive: 0x241803 });
@@ -1699,7 +1700,7 @@ function buildEnemyRig(kind: EnemyKind): EnemyRig {
     const face = stdMat(0xcfc9b8, 0.55);
     const red = stdMat(0x6e1f1a, 0.8);
     const brass = stdMat(0xb8933f, 0.35, 0.8);
-    const cloth = skin(0.72, 0.06, 0x7f98a6, 0.14, THREE.DoubleSide);
+    const cloth = creatureSkin(skin(0.72, 0.06, 0x7f98a6, 0.14, THREE.DoubleSide), 'tkanina');
     mk(body, sculpted('naczelnik-plaszcz', () => drape([
       [1.3, 0.13, 0.12, 0], [1.22, 0.42, 0.2, 0], [1.0, 0.45, 0.25, 0.02], [0.44, 0.33, 0.27, 0.05], [0.2, 0.38, 0.32, 0.08], [-0.4, 0.5, 0.45, 0.11], [-1.12, 0.62, 0.58, 0.14],
     ], { folds: 10, hex: 0x36404a, hem: 0x1a2026, ragged: 0.05, slit: 0.22, seed: 17 })), cloth);
@@ -1756,7 +1757,7 @@ function buildEnemyRig(kind: EnemyKind): EnemyRig {
     root.scale.setScalar(1.36);
   } else {
     // ── STRÓŻ WYROBISK: masywna elitarna sylwetka (skala 1.38×), kryształy soli, mosiężny łańcuch z dzwonem
-    const rock = skin(0.94, 0, 0x8fa39b, 0.1);
+    const rock = creatureSkin(skin(0.94, 0, 0x8fa39b, 0.1), 'skala');
     const crystal = skin(0.22, 0.08, 0xcfeee6, 0.3);
     const brass = stdMat(0xb8933f, 0.35, 0.8);
     const brassDark = stdMat(0x7a6128, 0.42, 0.8);
