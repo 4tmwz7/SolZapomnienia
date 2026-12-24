@@ -2817,7 +2817,7 @@ export class HudController {
 
     const modeToggle = interior
       ? `<div style="margin:6px 0 10px;display:flex;gap:6px;flex-wrap:wrap">
-          <button type="button" class="stop-btn${showFloorplan ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px;border-color:${showFloorplan ? '#24354A' : '#8F6F3E'};background:${showFloorplan ? 'rgba(36,53,74,0.12)' : 'transparent'}" data-action="map-toggle-mode">
+          <button type="button" class="stop-btn${showFloorplan ? ' is-active' : ''}" style="flex:1;justify-content:center;padding:5px 8px;font-size:11px;color:#24354A;border-color:${showFloorplan ? '#24354A' : '#8F6F3E'};background:${showFloorplan ? 'rgba(36,53,74,0.12)' : 'transparent'}" data-action="map-toggle-mode">
             ${showFloorplan ? 'Rzut budynku · przełącz na Mapę świata' : 'Mapa świata · wróć do Rzutu budynku'}
           </button>
         </div>`

@@ -568,6 +568,7 @@ html.is-mobile .prl-close { min-width: 46px; min-height: 40px; }
 /* Pomoc */
 html.is-mobile .help-card__close { min-height: 40px; padding: 0 16px; background: #c98a2b; }
 html.is-mobile .help-overlay { padding: 0; }
+html.is-mobile .help-card__basics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 html.is-mobile .help-overlay > * { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; border: 0; box-shadow: none; }
 
 /* Zaduma: myśl i notatki obok siebie, przyciski zawsze widoczne */

@@ -2,6 +2,7 @@
  * PrlFunController — zabawy z podwórek GS: wyścig kapsli, flipper, album historyjek z gumy
  * balonowej, skup butelek i seans kina objazdowego. Stan zapisuje przez `getState`/`setState`.
  */
+import { IS_MOBILE } from '../mobile/device';
 import { CAPS_STAGES } from '../data/capsStages';
 import { HILL_LAYOUT, HILL_SHOPS, hillAt } from '../data/hillShops';
 import {
@@ -44,7 +45,7 @@ const STYLES = `
 .sz-fun button:hover:not(:disabled){background:#3f6350}
 .sz-fun button:focus-visible{outline:3px solid #d9781f;outline-offset:2px}
 .sz-fun button:disabled{background:#b5ab93;color:#5f5847;border-color:#a2977d;cursor:default}
-.sz-fun .fun-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.sz-fun .fun-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
 .sz-fun button[aria-pressed="false"]{background:#f3ecd8;color:#2a2320;border-color:#8f6f3e}
 .sz-fun canvas{display:block;width:100%;height:auto;border:2px solid #2a2320;border-radius:4px;touch-action:none}
 .sz-fun .fun-msg{min-height:1.5em;font-weight:700;color:#8a2a1c}
@@ -63,9 +64,10 @@ const STYLES = `
 @media (max-width:560px){.sz-fun .fun-strip{grid-template-columns:1fr}.sz-fun .fun-card{padding:10px}}
 .sz-fun .fun-film{width:min(1180px,96vw);background:#0c0a07;border:0;padding:12px;color:#d8d0ba}
 .sz-fun .fun-film canvas{border-color:#0c0a07}
-.sz-fun .fun-track{max-width:min(100%,calc((94vh - 235px)*1.5));min-width:min(100%,300px);margin:0 auto}
+.sz-fun .fun-track{max-width:min(100%,calc((94vh - 235px)*1.5));min-width:min(100%,300px);margin:0 auto;touch-action:none}
 .sz-fun .fun-screen{max-width:calc((94vh - 95px)*1.777);margin:0 auto}
 .sz-fun .fun-table{max-width:min(340px,calc((94vh - 190px)*.6));margin:0 auto}
+@media (max-height:520px){.sz-fun .fun-table{max-width:none}.sz-fun .fun-table canvas{width:auto;height:calc(100vh - 128px);min-height:190px;margin:0 auto}.sz-fun .fun-on~p:not(.fun-msg){display:none}}
 `;
 
 const zl = (n: number): string => `${n.toLocaleString('pl-PL')} zł`;
@@ -210,10 +212,12 @@ export class PrlFunController {
     this.overlay.innerHTML = `<div class="fun-card ${cls}"><header class="fun-head"><h2>${title}</h2><button type="button" data-fun="close">Zamknij [Esc]</button></header>${body}</div>`;
     this.canvas = this.overlay.querySelector('canvas');
     if (this.canvas) {
-      this.canvas.addEventListener('pointerdown', this.onPointer);
-      this.canvas.addEventListener('pointermove', this.onPointer);
-      this.canvas.addEventListener('pointerup', this.onPointer);
-      this.canvas.addEventListener('pointercancel', this.onPointer);
+      // flipper słucha całej szerokości okna: kciuki trzyma się obok stołu, nie na nim
+      const pad = this.canvas.closest<HTMLElement>('.fun-table') ?? this.canvas;
+      pad.addEventListener('pointerdown', this.onPointer);
+      pad.addEventListener('pointermove', this.onPointer);
+      pad.addEventListener('pointerup', this.onPointer);
+      pad.addEventListener('pointercancel', this.onPointer);
       this.last = performance.now();
       this.raf = requestAnimationFrame(this.loop);
     }
@@ -230,7 +234,7 @@ export class PrlFunController {
     if (this.race) {
       return [`Wyścig Pokoju · ${this.race.stage.title}`, `<div class="fun-track"><canvas width="1080" height="720" aria-label="Trasa narysowana kredą"></canvas></div>
         <p class="fun-msg" data-msg role="status"></p>
-        <p>Wskaż kierunek, przytrzymaj, żeby zebrać siłę, i puść. Z klawiatury: strzałki i spacja. Kto wypadnie za kredę, wraca.</p>
+        <p>Wskaż kierunek, przytrzymaj, żeby zebrać siłę, i puść.${IS_MOBILE ? '' : ' Z klawiatury: strzałki i spacja.'} Kto wypadnie za kredę, wraca.</p>
         <div class="fun-row"><button type="button" data-fun="caps-menu">Wróć do etapów</button></div>`, ''];
     }
     const won = this.cb.getState().stages, pay = FUN_LEVELS[this.cb.getState().level].pay;
@@ -244,12 +248,13 @@ export class PrlFunController {
 
   private viewPinball(): [string, string, string] {
     const st = this.cb.getState(), next = FLIPPER_GOALS[st.flipperPaid];
-    return ['Flipper „Odrzutowiec”', `<div class="fun-table"><canvas width="${TABLE_W * 2}" height="${TABLE_H * 2}" aria-label="Stół flippera"></canvas></div>
+    const free = !this.ball || this.ball.over;
+    return ['Flipper „Odrzutowiec”', `${free ? `${this.levelRow()}<p>${['Pięć kulek, lżejszy stół, szybko stracona kulka wraca. Punkty ×0,5.', 'Trzy kulki, stół jak w Ustce.', 'Trzy kulki, stromy stół. Punkty ×2.'][st.level]}</p>
+      <div class="fun-row"><button type="button" data-fun="ball-start">Wrzuć monetę · ${zl(FLIPPER_PRICE)}</button></div>` : ''}<div class="fun-table${free ? '' : ' fun-on'}"><canvas width="${TABLE_W * 2}" height="${TABLE_H * 2}" aria-label="Stół flippera"></canvas></div>
       <p class="fun-msg" data-msg role="status">${this.message}</p>
       <p>Rekord: <b data-best>${st.flipper}</b> · ${next ? `przy ${next.score} pkt nagroda ${zl(next.zloty)}` : 'wszystkie nagrody odebrane'}</p>
-      <p>Łapki: ← → albo A i D (na ekranie lewa i prawa połowa stołu). Spacja: przytrzymaj i puść, żeby wystrzelić kulkę.</p>
-      ${this.ball && !this.ball.over ? '' : `${this.levelRow()}<p>${['Pięć kulek, lżejszy stół, szybko stracona kulka wraca. Punkty ×0,5.', 'Trzy kulki, stół jak w Ustce.', 'Trzy kulki, stromy stół. Punkty ×2.'][st.level]}</p>`}
-      <div class="fun-row"><button type="button" data-fun="ball-start">Wrzuć monetę · ${zl(FLIPPER_PRICE)}</button></div>`, 'is-narrow'];
+      <p>${IS_MOBILE ? 'Przytrzymaj stół i puść, żeby wystrzelić kulkę. Potem lewy kciuk to lewa łapka, prawy to prawa.' : 'Łapki: ← → albo A i D (na ekranie lewa i prawa połowa stołu). Spacja: przytrzymaj i puść, żeby wystrzelić kulkę.'}</p>
+      `, 'is-narrow'];
   }
 
   private viewGum(): [string, string, string] {
@@ -428,7 +433,7 @@ export class PrlFunController {
     const u = (ev.clientX - r.left) / r.width, v = (ev.clientY - r.top) / r.height;
     if (this.ball && !this.ball.over) {
       if (ev.type === 'pointerdown') {
-        c.setPointerCapture(ev.pointerId);
+        (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
         if (this.ball.lane) this.pull = 0;
         else this.ball.hold(u < 0.46 ? 0 : 1, true);
       } else if (ev.type !== 'pointermove') {
