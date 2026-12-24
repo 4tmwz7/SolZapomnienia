@@ -1349,10 +1349,10 @@ class ChunkBuilder {
    * Plama światła pod latarnią: siatka 2 × 2 dopasowana do spadku ulicy, z miękkim brzegiem z tekstury.
    * Zastępuje prawdziwe światła, których liczba musi być stała.
    */
-  private pool(x: number, z: number, r: number, y?: number): void {
+  private pool(x: number, z: number, r: number, y?: number, ground: (x: number, z: number) => number = cityY): void {
     const at = (i: number, j: number): void => {
       const px = x + (i - 1) * r, pz = z + (j - 1) * r;
-      this.pools.push(px, (y ?? cityY(px, pz)) + 0.14, pz);
+      this.pools.push(px, (y ?? ground(px, pz)) + 0.14, pz);
       this.poolUv.push(i / 2, j / 2);
     };
     for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
@@ -1572,6 +1572,11 @@ class ChunkBuilder {
       // przy alei światło sięga środka jezdni, inaczej szesnaście metrów asfaltu ginie w nocy
       const wide = n?.street.kind === 'aleja', k = n ? (wide ? 5 : 2) / Math.max(1, n.dist) : 0;
       this.lamp(x, z, undefined, false, wide ? 21 : 13, n ? x + (n.x - x) * k : x, n ? z + (n.z - z) * k : z);
+    }
+    // we wsiach świeci się tam, gdzie wieczorem są ludzie
+    for (const v of VILLAGES) {
+      const x = v.x + v.fun[0], z = v.z + v.fun[1];
+      if (this.here(x, z)) this.pool(x, z, 13, undefined, surfaceHeight);
     }
     // przed nadajnikiem RTCN ktoś czeka całą noc
     for (const [x, z] of [[7021.5, -12197], [7032.5, -12197]] as const) if (this.here(x, z)) this.lamp(x, z, surfaceHeight(x, z), true, 7);

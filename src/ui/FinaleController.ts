@@ -25,7 +25,7 @@ export interface FinaleCallbacks {
 /** Ujęcia finału: maszt, potańcówka w Lipowcu, rynek stolicy, dolina. Wysokości liczone od ziemi. */
 const SHOTS: readonly FlightPath[] = [
   { hour: 22, weather: 'stillness', pos: [[7024, 5, -12170], [7004, 14, -12150], [6960, 40, -12126]], look: [[7027, 3, -12204], [7016, 12, -12204], [6998, 60, -12202]] },
-  { hour: 22.1, weather: 'stillness', pos: [[2600, 15, -10478], [2606, 9, -10486], [2614, 5, -10491]], look: [[2633, 4, -10503], [2633, 3, -10503], [2634, 2.4, -10503]] },
+  { hour: 22.1, weather: 'stillness', pos: [[2659, 9, -10503], [2654, 6, -10506], [2648, 3.4, -10508]], look: [[2633, 3, -10509], [2633, 2.4, -10511], [2632, 2, -10512]] },
   { hour: 22.3, weather: 'stillness', pos: [[6458, 34, -2436], [6520, 58, -2370], [6590, 96, -2290]], look: [[6480, 20, -2560], [6500, 20, -2560], [6500, 14, -2560]] },
   { hour: 22.6, weather: 'stillness', pos: [[48, 14, -300], [-10, 24, -250], [-90, 48, -190]], look: [[10, 5, -360], [-10, 5, -340], [-30, 4, -330]] },
 ];
