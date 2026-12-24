@@ -153,7 +153,8 @@ import { buildExteriorWorld, type BuiltExteriorWorld } from './SceneBuilder';
 import { WorldEvents, type WorldEventPayload } from './WorldEvents';
 import { AmbientLifeSystem, footprint } from './AmbientLife';
 import { WorldLife } from './WorldLife';
-import { animatePersonWalk, buildDetailedPerson, createDefaultPersonMaterials, playerPhaseStep, playerStride, setPersonShadows, type DetailedPersonRig } from './models/People';
+import { IS_MOBILE, type ControlMode } from '../mobile/device';
+import { animatePersonWalk, buildDetailedPerson, createDefaultPersonMaterials, playerPhaseStep, playerStride, setPersonShadows, type DetailedPersonRig, type PersonHatKind } from './models/People';
 import { storyPersonSpec } from './models/StoryLooks';
 import { crystalCluster, drape, sculpt, sculpted, strand, type Lump } from './models/Sculpt';
 import {
@@ -2686,7 +2687,7 @@ export class GameEngine {
   // --- zależności
   private readonly data: EngineWorldData;
   private readonly callbacks: EngineCallbacks;
-  private readonly maxPixelRatio: number;
+  private maxPixelRatio: number;
 
   // --- renderer / scena / kamera / światła
   private readonly renderer: THREE.WebGLRenderer;
@@ -2923,7 +2924,7 @@ export class GameEngine {
   // --- Tryb Eksploracji (runtime, bez wpływu na zwykłą grę)
   private explorationMode = false;
   private flyMode = false;
-  private plane!: PlaneSystem;
+  plane!: PlaneSystem;
   private flyVelY = 0;
   private enemiesDisabledFlag = false;
 
@@ -2974,6 +2975,10 @@ export class GameEngine {
   private invertY = false;
   private reduceCameraShake = false;
   private touchpadMode = false;
+  /** Sterowanie dotykowe (telefon): -1..1, dodatnie Y = drążek do siebie. Ustawia je `src/mobile/TouchUi`. */
+  readonly touch = { moveX: 0, moveY: 0, run: false, gas: 0, brake: 0 };
+  /** Po obniżeniu rozdzielczości na telefonie nie podnosimy jej od razu (każda zmiana to przycięcie). */
+  private drsHoldMs = 0;
   private lastManualCamTime = -999;
   private difficultyMult = 1;
   private crowdDensity: 'low' | 'medium' | 'high' = 'high';
@@ -4593,6 +4598,7 @@ export class GameEngine {
         ? settings.resolutionMode
         : 'native';
     this.resolutionMode = resolutionMode;
+    if (IS_MOBILE) this.maxPixelRatio = resolutionMode === 'fsr_1440' ? 1 : resolutionMode === 'auto_drs' ? 1.5 : 2;
     if (resolutionMode !== 'auto_drs') this.dynamicScale = 1;
     if (this.pipeline) this.pipeline.effects = this.postEnabled;
     if (
@@ -5840,6 +5846,7 @@ export class GameEngine {
     // pod planszą gracz stoi, a walka czeka
     if (arrival.on) this.keys.clear();
     this.pollGamepad(dt);
+    this.applyTouch();
     // przenosiny kończą się także w pauzie (menu otwarte tuż po podróży)
     if (!this.pausedFlag || arrival.on) this.simulate(dt);
     this.resize();
@@ -5860,7 +5867,17 @@ export class GameEngine {
       return;
     }
     const prev = this.dynamicScale;
-    if (this.emaFrameMs > 19.5) {
+    if (IS_MOBILE) {
+      // telefon: schodzimy niżej (50%), celujemy w limit FPS i wracamy w górę dopiero po dłuższym spokoju
+      const target = this.fpsLimit > 0 ? 1000 / this.fpsLimit : 16.7;
+      this.drsHoldMs = Math.max(0, this.drsHoldMs - 1500);
+      if (this.emaFrameMs > Math.max(25, target * 1.2)) {
+        this.dynamicScale = Math.max(0.5, Math.round((this.dynamicScale - 0.1) * 100) / 100);
+        this.drsHoldMs = 20000;
+      } else if (this.drsHoldMs === 0 && this.emaFrameMs < Math.max(17.6, target * 1.06)) {
+        this.dynamicScale = Math.min(1, Math.round((this.dynamicScale + 0.1) * 100) / 100);
+      }
+    } else if (this.emaFrameMs > 19.5) {
       if (this.dynamicScale > 0.75) this.dynamicScale = Math.max(0.75, Math.round((this.dynamicScale - 0.1) * 100) / 100);
     } else if (this.emaFrameMs < 13.5) {
       if (this.dynamicScale < 1) this.dynamicScale = Math.min(1, Math.round((this.dynamicScale + 0.1) * 100) / 100);
@@ -5920,7 +5937,7 @@ export class GameEngine {
       // tryb natywny używa FSR 1:1 jako wygładzania i wyostrzania
       upscale: this.postEnabled && !(this.resolutionMode === 'auto_drs' && this.dynamicScale > 0.999),
       // SSAA 1,25× sam daje 1,56 próbki na piksel, więc 2× MSAA wystarcza (razem ponad 3)
-      samples: this.postEnabled && this.resolutionMode === 'native_ssaa' ? 2 : 4,
+      samples: IS_MOBILE || (this.postEnabled && this.resolutionMode === 'native_ssaa') ? 2 : 4,
     });
   }
 
@@ -6152,6 +6169,7 @@ export class GameEngine {
       combat: this.getCombatRuntime(),
       weather: this.weatherKind,
       handcar: this.handcar,
+      minecart: this.currentInterior === 'kopalnia_s47' ? this.minecarts?.getState() : undefined,
       timeOfDay: this.timeOfDay,
       taxi: this.taxi,
       dt,
@@ -7351,8 +7369,11 @@ export class GameEngine {
 
     // Jazda podziemnym wagonikiem po ponad 60-km sieci torów w Kopalni Soli S-47
     if (id === 'kopalnia_s47' && this.minecarts?.isBoarded) {
-      const throttle =
-        (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
+      const throttle = clamp(
+        (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0) - this.padMoveY,
+        -1,
+        1,
+      );
       const brake = this.keys.has('Space');
       const res = this.minecarts.step(dt, throttle, brake, () => {
         this.callbacks.onStep('wood');
@@ -10786,6 +10807,53 @@ export class GameEngine {
 
   private isRunHeld(): boolean {
     return this.padRun || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+  }
+
+  /** Dotyk idzie tymi samymi torami co pad: gałka, gaz, hamulec i bieg. */
+  private applyTouch(): void {
+    if (!IS_MOBILE || !this.inputEnabled || this.pausedFlag) return;
+    const t = this.touch;
+    this.padMoveX = clamp(this.padMoveX + t.moveX, -1, 1);
+    // w aucie gałka tylko skręca, gazem i hamulcem są pedały
+    if (!this.taxiBoarded) this.padMoveY = clamp(this.padMoveY + t.moveY, -1, 1);
+    this.padRun = this.padRun || t.run;
+    this.padGas = Math.max(this.padGas, t.gas);
+    this.padBrake = Math.max(this.padBrake, t.brake);
+    const flying = this.plane.flying;
+    this.plane.touchRoll = flying ? t.moveX : 0;
+    this.plane.touchPull = flying ? t.moveY : 0;
+  }
+
+  /** Obrót kamery palcem; przesunięcie w pikselach CSS. */
+  rotateCameraBy(dx: number, dy: number): void {
+    if (!this.inputEnabled || this.pausedFlag || this.disposed) return;
+    this.camYaw = wrapAngle(this.camYaw - dx * 0.005 * this.mouseSensitivity);
+    this.tiltCamera((this.invertY ? -dy : dy) * 0.0035 * this.mouseSensitivity);
+    this.lastManualCamTime = this.elapsed;
+  }
+
+  /** Przybliżanie dwoma palcami (mnożnik odległości kamery). */
+  zoomCameraBy(factor: number): void {
+    if (!this.inputEnabled || this.pausedFlag || this.disposed || !(factor > 0)) return;
+    const inside = this.currentInterior !== null;
+    this.camDistTarget = clamp(
+      this.camDistTarget * factor,
+      inside ? INSIDE_ZOOM_MIN : OUTSIDE_ZOOM_MIN,
+      inside ? INSIDE_ZOOM_MAX : OUTSIDE_ZOOM_MAX,
+    );
+  }
+
+  /** Czym gracz teraz steruje — od tego zależy zestaw przycisków na telefonie. */
+  get controlMode(): ControlMode {
+    if (this.transitActive) return 'transit';
+    if (this.currentInterior) return this.currentInterior === 'kopalnia_s47' && this.minecarts?.isBoarded ? 'minecart' : 'foot';
+    if (this.plane.flying) return 'plane';
+    if (this.flyMode) return 'fly';
+    if (this.boatBoarded) return 'boat';
+    if (this.handcarBoarded) return 'handcar';
+    if (this.massifRide !== null) return 'ride';
+    if (this.taxiBoarded) return 'car';
+    return 'foot';
   }
 
   /**

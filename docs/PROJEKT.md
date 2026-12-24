@@ -5,6 +5,7 @@ Stan na 24 grudnia 2026.
 ## Na co uważać w kodzie
 
 - **Cykliczne importy** (Terrain, CapitalWorldBuilder, SceneBuilder, landTrees, GameStore, data/jobs). Nie licz niczego z importowanych danych na poziomie modułu. Taki błąd ujawnia się czasem dopiero w wersji produkcyjnej, jako pusty ekran, więc przed wydaniem zawsze uruchom gotowe `dist/`.
+- **Zapis wczytuje się w `bootstrap()`** (`gameStore.load()`), nie w konstruktorze. Wcześniej czytał go konstruktor singletona, `sanitizeSave` trafiał na niezaładowane jeszcze dane, wyjątek ginął w `catch` i „Kontynuuj” zaczynało od zera.
 - **Zapis gry:** każde nowe trwałe pole dodaj w `GameStore` do `cloneSave` i `sanitizeSave`.
 - **Ulice Solnogrodu:** jedynym źródłem jest `src/data/cityStreets.ts`; budynki, ruch i mapa z niego korzystają.
 - **Rzeźba terenu:** wyżyny, wzgórza i doliny rzek liczy `src/engine/uplands.ts` (`uplandAt` dla województwa, `cityY` dla gruntu Solnogrodu). W mieście nie ma jednej wysokości: wszystko, co stawiasz, bierze `cityY(x, z)` albo `getTerrainHeight`. Miejsca, które muszą być równe (place, zakłady, wsie), dostają w tym pliku płaski taras. Dolina Przypławia, autostrada, lotnisko i masyw są z tej rzeźby wyłączone.
@@ -62,6 +63,13 @@ Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −
 - **Zapis w pliku .json:** `src/systems/saveFile.ts` (format, sprawdzanie, pobieranie, autozapis), przyciski w menu, Kronice i Opcjach, spięcie w `main.ts` (`saveToFile`, `loadSaveText`). Postęp trzymany poza `SaveData` w osobnym kluczu localStorage dopisz do `EXTRA_KEYS`. Przy wczytywaniu najpierw `resetWorldForNewRun`, potem import, bo reset nadpisuje pozycję gracza.
 - **Oddane rzeczy:** `src/data/foundThings.ts`: krótkie sceny, w których gracz oddaje znaleziony dowód właścicielowi (jedna na postać, flaga `gift_<npc>`). Dokłada je `openDialogue`, zdanie trafia do Notatnika. Wybór z `hideWhenLocked` jest ukryty, dopóki brakuje któregokolwiek warunku, także dowodu.
 
+## Telefon i paczki
+
+- `src/mobile/` działa, gdy urządzenie ma tylko dotyk albo adres ma `?mobile=1` (`IS_MOBILE`). `TouchUi.ts` to cały HUD telefonu, `mobile.css` układ i wygląd okien; nic z tego nie rusza wersji komputerowej.
+- Przyciski dotykowe wysyłają zwykłe klawisze (`tapKey`), a gałka i pedały piszą do `engine.touch`.
+- Teksty o klawiszach podmienia `touchText.ts`. Nowy napis w stylu „wciśnij [E]” zadziała sam; sterowanie opisane słowami („W/S gaz”) trzeba tam dopisać.
+- `desktop/` i `android/` pakują gotowe `dist/`, więc najpierw `npm run build`.
+
 ## Wydajność
 
 - **Drobnica z daleka:** paczki brył mają `piece` (największa bryła w metrach). Poza 700 m znikają, gdy ta bryła ma niecałe dwa piksele; przeciwnicy znikają po 260 własnych wysokościach. Widok z Góry Solnej: 740 → 316 wywołań rysowania.
@@ -84,6 +92,8 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 - w miasteczku nad morzem: FPS na zwykłym komputerze, jazda wszystkimi ulicami po kolei (jezdnie sprawdził test kolizji: zawadzają tylko auta przy krawężnikach),
 - po nocy 23/24 grudnia: przejście fabuł ręcznie, krok po kroku (automat 24 grudnia przeszedł wszystkie trzy według karty CEL, z teleportacją między celami), walka w trybie fabularnym (w Trybie Eksploracji wszyscy przeciwnicy atakują i dają się pokonać), FPS na zwykłym komputerze (testy szły na programowym rasteryzatorze),
 - modele jazdy innych pojazdów niż Fiat 125p i Polonez, jazda w śniegu, obracana minimapa,
+- wersja na Androida na prawdziwym telefonie: płynność, zużycie pamięci (gra zajmuje ok. 550 MB), dźwięk, wycięcia w ekranie,
+- `.exe` na Windowsie z prawdziwą kartą graficzną (GitHub Actions sprawdza tylko start do ekranu tytułowego),
 - wcześniej: pościg wrogów, śmierć w trybie fabularnym, pad, dźwięki, HDR, kolej linowa, wejście szlakiem na szczyt 2000 m.
 
 ## Pomysły na dalszą pracę

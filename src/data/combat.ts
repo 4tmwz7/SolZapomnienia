@@ -1,3 +1,4 @@
+import { IS_MOBILE, MOBILE_SETTINGS } from '../mobile/device';
 import type {
   EnemyArchetypeDef,
   EnemyKind,
@@ -656,6 +657,7 @@ export function createDefaultSettings(): GameSettings {
     showMinimap: true,
     minimapRotate: true,
     objectiveGuide: true,
+    ...(IS_MOBILE ? MOBILE_SETTINGS : {}),
   };
 }
 

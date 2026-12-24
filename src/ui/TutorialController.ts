@@ -10,6 +10,7 @@ import { SLUICES } from '../data/world';
 import { WADE_DEPTH, getTerrainHeight } from '../engine/Terrain';
 import { gameStore } from '../systems/GameStore';
 import { WATER_HEIGHTS, type GameSnapshot } from '../types/game';
+import { IS_MOBILE } from '../mobile/device';
 
 type StepId = 'move' | 'camera' | 'run' | 'sonar' | 'talk' | 'codex' | 'map' | 'car';
 
@@ -108,6 +109,24 @@ const HINTS: Record<HintId, { title: string; text: string; pad: string }> = {
     text: 'Otwórz Kodeks <kbd>J</kbd>, zakładkę „Zeznania”, i połącz je.',
     pad: 'Otwórz Kodeks <kbd>D-Pad ←</kbd>, zakładkę „Zeznania”, i połącz je.',
   },
+};
+
+/** Wersja na telefon: te same kroki, ale o przyciskach na ekranie. */
+const TOUCH: Record<StepId | HintId, string> = {
+  move: 'Połóż lewy kciuk na dole ekranu i przesuń.',
+  camera: 'Przeciągnij palcem po prawej stronie ekranu. Dwa palce przybliżają.',
+  run: 'Odchyl gałkę do oporu.',
+  sonar: 'Przycisk <b>Latarnia</b>: fala światła odsłania echa i ukryte przedmioty. Im pełniejszy pierścień wokół niego, tym bliżej.',
+  talk: 'Idź za pomarańczową linią i znacznikiem. Na miejscu pojawi się przycisk z nazwą czynności.',
+  codex: 'Menu w rogu, potem <b>Kodeks</b>: tu łączysz dwa tropy w zeznanie. Zeznania otwierają śluzy i woda opada.',
+  map: 'Dotknij minimapy. Na mapie wybierzesz przystanek albo wytyczysz trasę.',
+  car: 'Maluch stoi przy (18, −304). Podejdź i dotknij przycisku z jego nazwą. Ten krok możesz pominąć.',
+  interior: '<b>Latarnia</b> działa też w środku. Wychodzisz drzwiami.',
+  boat: 'Gałka w górę i w dół to wiosło, w boki ster. Do oporu płyniesz szybciej. Wysiądziesz przy brzegu.',
+  enemy: 'Pod prawym kciukiem masz <b>Atak</b>, <b>Unik</b> i <b>Zioła</b>. Celowanie pomaga samo.',
+  water: 'Pieszo tędy nie przejdziesz. Obejdź brzegiem albo weź łódź Józefa przy (22, −264).',
+  sluice: 'Masz dość zeznań. Idź do śluzy i zakręć korbą: woda opadnie.',
+  pair: 'Otwórz <b>Kodeks</b> z menu, zakładkę „Zeznania”, i połącz je.',
 };
 
 const HINT_MS = 11000;
@@ -308,7 +327,7 @@ export class TutorialController {
       const h = HINTS[this.hint];
       html = `<p class="coach__kicker">Podpowiedź</p>
         <p class="coach__title">${h.title}</p>
-        <p class="coach__text">${pad ? h.pad : h.text}</p>
+        <p class="coach__text">${IS_MOBILE ? TOUCH[this.hint] : pad ? h.pad : h.text}</p>
         <div class="coach__actions"><button type="button" data-coach="ok">Rozumiem</button></div>`;
     } else {
       const done = !!this.doneStep;
@@ -317,10 +336,10 @@ export class TutorialController {
         const n = STEPS.indexOf(step) + 1;
         html = `<p class="coach__kicker">Samouczek ${n}/${STEPS.length}</p>
           <p class="coach__title${done ? ' is-done' : ''}">${done ? '<i aria-hidden="true">✓</i>' : ''}<span>${step.title}</span></p>
-          <p class="coach__text">${pad ? step.pad : step.text}</p>
+          <p class="coach__text">${IS_MOBILE ? TOUCH[step.id] : pad ? step.pad : step.text}</p>
           <div class="coach__actions">
             ${step.optional ? '<button type="button" data-coach="skip-step">Pomiń ten krok</button>' : ''}
-            <button type="button" data-coach="skip">Pomiń samouczek ${pad ? '(Start → opcje)' : '<kbd>Backspace</kbd>'}</button>
+            <button type="button" data-coach="skip">Pomiń${IS_MOBILE ? '' : ' samouczek '}${IS_MOBILE ? '' : pad ? '(Start → opcje)' : '<kbd>Backspace</kbd>'}</button>
           </div>`;
       }
     }

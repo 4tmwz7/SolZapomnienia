@@ -648,6 +648,7 @@ export class NarratorController {
 
     this.contRoot.hidden = false;
     void this.contRoot.offsetWidth;
+    this.contRoot.querySelector('.sz-contemplation__sheet')?.scrollTo(0, 0);
     this.contRoot.classList.add('is-open');
 
     this.onThoughtCue?.();

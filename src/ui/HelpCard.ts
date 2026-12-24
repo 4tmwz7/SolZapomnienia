@@ -3,7 +3,43 @@
  * Klawisze odpowiadają obsłudze w Engine, HudController, ExtrasController i main.
  */
 
+import { IS_MOBILE } from '../mobile/device';
+
 type Row = readonly [readonly string[], string];
+
+const TOUCH_BASICS: readonly string[] = [
+  'Zbieraj tropy: przedmioty i echa. Echa odsłania Latarnia, także wewnątrz budynków i w tunelach.',
+  'W Kodeksie, w zakładce „Zeznania”, połącz dwa pasujące tropy w zeznanie. W zakładce „Kronika” przypniesz dowolne zadanie poboczne.',
+  'Zeznania otwierają śluzy (po 5, 10 i 15). Każda śluza odsłania nowy akt historii, kolejne lokacje i podziemne labirynty.',
+  'Przy punktach zadumy zatrzymaj się i posłuchaj przemyśleń bohatera. Po 18 zeznaniach idź do Monolitu Paktu.',
+];
+
+const TOUCH_GROUPS: ReadonlyArray<{ title: string; rows: readonly Row[] }> = [
+  {
+    title: 'Pieszo',
+    rows: [
+      [['Lewy kciuk'], 'ruch; do oporu bieg'],
+      [['Prawy kciuk'], 'przeciągnij, żeby się rozejrzeć'],
+      [['Dwa palce'], 'przybliżenie'],
+      [['Latarnia'], 'odsłania echa; pierścień pokazuje, jak blisko'],
+      [['Atak', 'Unik'], 'walka, celowanie pomaga samo'],
+      [['Broń'], 'dotknij, żeby zmienić na następną'],
+      [['Minimapa'], 'otwiera mapę i szybką podróż'],
+      [['Menu'], 'kodeks, postać, handel, radio, opcje'],
+    ],
+  },
+  {
+    title: 'Pojazdy',
+    rows: [
+      [['Gałka'], 'w aucie skręt, w łodzi i drezynie także gaz'],
+      [['Gaz', 'Hamulec'], 'hamulec po zatrzymaniu to wsteczny'],
+      [['Ręczny'], 'poślizg w zakręcie'],
+      [['Taxi', 'Kurier'], 'zarabianie za kierownicą'],
+      [['Samolot'], 'suwak gazu do góry, przy 100 km/h gałka do siebie'],
+      [['Wysiądź'], 'dopiero gdy zwolnisz'],
+    ],
+  },
+];
 
 const BASICS: readonly string[] = [
   'Zbieraj tropy: przedmioty i echa. Echa odsłania sonar [Spacja], także wewnątrz budynków i w tunelach.',
@@ -98,15 +134,15 @@ export class HelpCard {
           <h2>O co chodzi w grze</h2>
           <button type="button" class="help-card__close">Zamknij <kbd>Esc</kbd></button>
         </header>
-        <ol class="help-card__basics">${BASICS.map((t) => `<li>${t}</li>`).join('')}</ol>
+        <ol class="help-card__basics">${(IS_MOBILE ? TOUCH_BASICS : BASICS).map((t) => `<li>${t}</li>`).join('')}</ol>
         <div class="help-card__groups">
-          ${GROUPS.map(
+          ${(IS_MOBILE ? TOUCH_GROUPS : GROUPS).map(
             (g) => `<section><h3>${g.title}</h3><dl>${g.rows
               .map(([k, label]) => `<div><dt>${keys(k)}</dt><dd>${label}</dd></div>`)
               .join('')}</dl></section>`,
           ).join('')}
         </div>
-        <p class="help-card__pad">${PAD}</p>
+        ${IS_MOBILE ? '' : `<p class="help-card__pad">${PAD}</p>`}
       </div>`;
     document.body.appendChild(this.el);
     this.el.addEventListener('click', (ev) => {

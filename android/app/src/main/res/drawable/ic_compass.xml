@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- desktop/build/icon.svg w polu bezpiecznym ikony adaptacyjnej (108 dp, środek 66 dp) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#C9A45C" android:strokeWidth="4" android:pathData="M54,27a27,27 0 1,0 0.01,0z" />
+    <path android:strokeColor="#C9A45C" android:strokeWidth="1.9" android:pathData="M54,31v5M54,72v5M31,54h5M72,54h5" />
+    <path android:fillColor="#E6D5A8" android:pathData="M54,31L61.5,54L54,49.5L46.5,54z" />
+    <path android:fillColor="#9C4E2E" android:pathData="M54,77L61.5,54L54,58.5L46.5,54z" />
+</vector>

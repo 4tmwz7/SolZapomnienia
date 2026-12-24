@@ -1,0 +1,38 @@
+{
+  "name": "sol-zapomnienia-desktop",
+  "productName": "Sol Zapomnienia",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sól Zapomnienia: Kronika Zalanych",
+  "author": "4tmwz7",
+  "homepage": "https://github.com/4tmwz7/SolZapomnienia",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "linux": "electron-builder --linux --publish never",
+    "win": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "pl.solzapomnienia.gra",
+    "publish": [],
+    "productName": "Sol Zapomnienia",
+    "electronLanguages": ["pl", "en-US"],
+    "directories": { "output": "../release", "buildResources": "build" },
+    "files": ["main.cjs", "icon.png", { "from": "../dist", "to": "game" }],
+    "linux": {
+      "target": [{ "target": "AppImage", "arch": ["x64"] }],
+      "category": "Game",
+      "icon": "build/icon.png",
+      "artifactName": "SolZapomnienia-${version}-linux-x86_64.AppImage"
+    },
+    "win": {
+      "target": [{ "target": "portable", "arch": ["x64"] }],
+      "icon": "build/icon.png"
+    },
+    "portable": { "artifactName": "SolZapomnienia-${version}-windows.exe" }
+  }
+}

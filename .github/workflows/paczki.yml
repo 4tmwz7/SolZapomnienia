@@ -1,0 +1,139 @@
+# Buduje .exe, .AppImage i .apk. Tag w postaci v1.2.3 dodatkowo tworzy z nich wydanie.
+name: Paczki
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    # bez taga: tylko próba po zmianie samego pakowania
+    branches: ['**']
+    paths: ['.github/workflows/paczki.yml', 'desktop/**', 'android/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
+jobs:
+  komputer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, runner: ubuntu-24.04, polecenie: linux, plik: '*.AppImage' }
+          - { system: windows, runner: windows-2025, polecenie: win, plik: '*.exe' }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci && npm run build
+      - name: Pakowanie
+        working-directory: desktop
+        run: |
+          npm ci
+          [ -z "$TAG" ] || npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+          npm run ${{ matrix.polecenie }}
+      - name: Czy gra się uruchamia
+        timeout-minutes: 8
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          plik=$(ls release/${{ matrix.plik }})
+          ${{ matrix.system == 'linux' && 'xvfb-run -a -s "-screen 0 1280x720x24"' || '' }} node desktop/test-paczki.mjs "$plik" ekran.png
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: ekran-${{ matrix.system }}
+          path: ekran.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: paczka-${{ matrix.system }}
+          path: release/${{ matrix.plik }}
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 8.14.3
+          cache-disabled: true
+      - run: npm ci && npm run build
+      - name: Klucz podpisu
+        env:
+          KLUCZ: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          HASLO: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KLUCZ" ] || [ -z "$HASLO" ]; then
+            tresc='Brak sekretów ANDROID_KEYSTORE_BASE64 i ANDROID_KEYSTORE_PASSWORD (Settings → Secrets and variables → Actions).'
+            # wydanie z przypadkowym podpisem nie wgrałoby się na zainstalowaną grę
+            if [ -n "$TAG" ]; then echo "::error::$tresc"; exit 1; fi
+            echo "::warning::$tresc APK dostanie podpis testowy."
+            exit 0
+          fi
+          printf %s "$KLUCZ" | base64 -d > android/solzapomnienia.jks
+          printf 'storeFile=solzapomnienia.jks\nstorePassword=%s\nkeyAlias=sol\nkeyPassword=%s\n' "$HASLO" "$HASLO" > android/keystore.properties
+      - name: Pakowanie
+        env:
+          # SHA-256 certyfikatu, którym podpisano wersję 1.0.0 (jawny, da się go odczytać z każdego APK)
+          ODCISK: 1380aa59b893e0ebf49ef2a0f6ae685e2869082d3951f4dba4adc0835584fb7a
+        run: |
+          [ -z "$TAG" ] || npm version "${TAG#v}" --prefix desktop --no-git-tag-version --allow-same-version
+          wersja=$(node -p "require('./desktop/package.json').version")
+          (cd android && JAVA_HOME="$JAVA_HOME_17_X64" gradle --no-daemon assembleRelease)
+          apk="release/SolZapomnienia-$wersja-android.apk"
+          mkdir -p release && cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          narzedzia=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          podpis=$("$narzedzia/apksigner" verify --print-certs "$apk")
+          echo "$podpis"
+          if [ -f android/keystore.properties ] && ! grep -q "$ODCISK" <<< "$podpis"; then
+            echo '::error::APK podpisano innym kluczem niż dotychczasowe wersje, więc nie zaktualizuje zainstalowanej gry.'
+            exit 1
+          fi
+          "$narzedzia/aapt2" dump badging "$apk" | head -1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: paczka-android
+          path: release/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  wydanie:
+    if: github.ref_type == 'tag'
+    needs: [komputer, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: gh run download "$GITHUB_RUN_ID" --pattern 'paczka-*' --dir paczki
+      - name: Wydanie
+        run: |
+          ls -l paczki/*/*
+          # wydanie mogło już powstać ręcznie na stronie razem z tagiem
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" paczki/*/* --clobber
+          else
+            gh release create "$TAG" paczki/*/* --verify-tag --title "Sól Zapomnienia ${TAG#v}" \
+              --notes-file .github/opis-wydania.md --generate-notes
+          fi

@@ -5,6 +5,7 @@
  * W przeglądarkach z File System Access (Chrome, Edge, Brave) można wskazać plik, do którego gra dopisuje się sama.
  */
 import { STORY_TITLES } from '../data/storyEndings';
+import { androidBridge } from '../mobile/device';
 import type { SaveData } from '../types/game';
 
 const FORMAT = 'sol-zapomnienia-zapis';
@@ -95,6 +96,12 @@ export function saveFileName(now = new Date()): string {
 
 export function downloadSave(json: string): string {
   const name = saveFileName();
+  // WebView nie pobiera plików z linku blob: aplikacja sama pyta, gdzie zapisać
+  const bridge = androidBridge();
+  if (bridge) {
+    bridge.saveFile(name, json);
+    return name;
+  }
   const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;

@@ -1037,10 +1037,9 @@ export class GameStore {
   };
 
   constructor() {
-    this.state = this.readSave() ?? createDefaultSave();
+    this.state = createDefaultSave();
     this.runtime = defaultRuntime(this.state.progression);
-    const firstRegion = this.state.discoveredRegions[0];
-    this.runtime.currentRegion = firstRegion ?? 'stary_przyplaw';
+    this.runtime.currentRegion = 'stary_przyplaw';
 
     if (this.ownBrowser) {
       window.addEventListener('pagehide', this.beforeUnloadHandler);
@@ -1052,6 +1051,19 @@ export class GameStore {
   // ───────────────────────────────────────────────────────────────────────────
   // Odczyt
   // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Wczytuje zapis z localStorage; `main.ts` woła to raz, na początku `bootstrap()`.
+   * Nie w konstruktorze: singleton powstaje w trakcie ładowania modułów, a `sanitizeSave` sięga do
+   * danych (np. `CAPITAL_SERVICE_SPOTS`), które mogą wtedy jeszcze nie istnieć.
+   */
+  load(): void {
+    const saved = this.readSave();
+    if (!saved) return;
+    this.state = saved;
+    this.runtime = defaultRuntime(saved.progression);
+    this.runtime.currentRegion = saved.discoveredRegions[0] ?? 'stary_przyplaw';
+  }
 
   /** Czy w localStorage znajduje się poprawny zapis możliwy do kontynuowania. */
   hasSave(): boolean {
@@ -2715,7 +2727,8 @@ export class GameStore {
       const raw = storage.getItem(SAVE_KEY);
       if (!raw) return null;
       return sanitizeSave(JSON.parse(raw));
-    } catch {
+    } catch (err) {
+      console.error('[GameStore] Zapis jest nieczytelny:', err);
       return null;
     }
   }
