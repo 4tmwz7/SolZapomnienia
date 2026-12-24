@@ -8,7 +8,11 @@
  */
 
 import * as THREE from 'three';
+import { tread, treadRect } from './footprints';
 import { patchLanes } from './paving';
+import { furnishSzyb, YARD_SLABS, yardGap, yardTrees } from './szybYard';
+import { weatherMaterial } from './weathering';
+import { Kit } from './wildKit';
 import { twoFaced } from './twoFaced';
 import { mottleGround } from './weathering';
 import { treeKit, type TreeItem } from './landTrees';
@@ -70,6 +74,7 @@ export function getHighwayZoneHeight(x: number, z: number): number | null {
 /** Miejsce na trawę: 0 poza strefą, −1 na jezdni i placach, 1 zbocze. */
 export function highwayCover(x: number, z: number): number {
   if (getHighwayZoneHeight(x, z) === null) return 0;
+  if (z < -2417 && z > -2618) return yardGap(x, z) < 0.8 ? -1 : 1;
   return flatDistance(x, z) < 1.5 ? -1 : 1;
 }
 
@@ -407,6 +412,7 @@ function buildGround(c: Ctx): void {
 
   const soil = new THREE.Color(0x66603f);
   const yard = new THREE.Color(0x6e624c);
+  const turf = new THREE.Color(0x5b6636);
   const forest = new THREE.Color(0x566039);
   const rockC = new THREE.Color(0x7a7369);
   const mud = new THREE.Color(0x4c4636);
@@ -420,7 +426,11 @@ function buildGround(c: Ctx): void {
   };
   const colorAt = (x: number, h: number, z: number): THREE.Color => {
     if (h < 5) tmp.copy(mud);
-    else if (h < Y + 0.4) tmp.copy(z < -2415 && Math.abs(x - HIGHWAY_X) < 100 ? yard : soil);
+    else if (h < Y + 0.4) {
+      // w osadzie klepisko zostaje przy ulicach, dalej zarasta
+      if (z < -2415 && Math.abs(x - HIGHWAY_X) < 100) tmp.copy(yard).lerp(turf, smooth01((yardGap(x, z) - 1) / 7) * 0.85);
+      else tmp.copy(soil);
+    }
     else tmp.copy(soil).lerp(forest, smooth01((h - Y) / 6)).lerp(rockC, smooth01((h - 30) / 14));
     const n = 0.9 + 0.18 * (0.5 + 0.5 * Math.sin(x * 0.17 + z * 0.11) * Math.sin(z * 0.053 - x * 0.071));
     return tmp.multiplyScalar(n);
@@ -647,6 +657,11 @@ function buildNature(c: Ctx): void {
     const z = back ? -2572 - rnd() * 55 : -2420 - rnd() * 165;
     plant(x, z);
   }
+  for (const t of yardTrees()) {
+    trees.push({ ...t, y: Y });
+    c.collision.addCircle(t.x, t.z, 0.3 * t.s, GROUND);
+    tread(t.x, t.z, t.x, t.z, 0.4);
+  }
   // kafle po 400 m, żeby odcinanie kadrem działało
   const tiles = new Map<number, TreeItem[]>();
   for (const t of trees) {
@@ -748,6 +763,7 @@ function house(c: Ctx, o: HouseOpts): void {
     }
   }
   solid(c, x - w / 2 - 0.1, x + w / 2 + 0.1, z - d / 2 - 0.1, z + d / 2 + 0.1);
+  treadRect(x, z, w / 2 + 0.4, d / 2 + 0.4, 0);
 }
 
 function villageLamp(c: Ctx, x: number, z: number): void {
@@ -765,13 +781,15 @@ function buildVillage(c: Ctx): void {
   slab(c, mats.asphalt, 3, 17, -2463.5, HIGHWAY_Z_END, 0.04);
   const ring = new THREE.RingGeometry(4, 12, 48, 1).rotateX(-Math.PI / 2);
   batch.add(mats.asphalt, ring, 10, Y + 0.05, -2475, 1, 1, 1, 0, 0, 0, false);
-  slab(c, mats.gravel, -58, -1, -2484.5, -2479.5, 0.015);
-  slab(c, mats.gravel, 19, 39, -2487.5, -2482.5, 0.015);
-  slab(c, mats.gravel, -2, 22, -2520, -2487, 0.01);
-  slab(c, mats.gravel, 22, 92, -2508.5, -2501.5, 0.02);
-  slab(c, mats.gravel, -36, -2, -2534, -2529, 0.02);
-  slab(c, mats.gravel, 22, 52, -2534, -2529, 0.02);
-  slab(c, mats.gravel, 82, 92, -2513, -2497, 0.025);
+  // wlot na rondo rozchyla się łukami
+  const mouth = new THREE.Shape([new THREE.Vector2(-7, 2463.4), new THREE.Vector2(7, 2463.4)]);
+  mouth.quadraticCurveTo(7.6, 2466.6, 10.6, 2469.6);
+  mouth.lineTo(8, 2473);
+  mouth.lineTo(-8, 2473);
+  mouth.lineTo(-10.6, 2469.6);
+  mouth.quadraticCurveTo(-7.6, 2466.6, -7, 2463.4);
+  batch.add(mats.asphalt, new THREE.ShapeGeometry(mouth, 8).rotateX(-Math.PI / 2), 10, Y + 0.035, 0, 1, 1, 1, 0, 0, 0, false);
+  for (const [x0, x1, z0, z1, lift] of YARD_SLABS) slab(c, mats.gravel, x0, x1, z0, z1, lift);
 
   // wyspa ronda z masztem
   batch.cyl(mats.concrete, 10, Y + 0.18, -2475, 4, 4.2, 0.36, 28);
@@ -1077,6 +1095,10 @@ export function buildHighwayZone(collision: CollisionWorld): { group: THREE.Grou
   buildVillage(c);
   const wheels = buildMine(c);
   c.batch.flush(group);
+  const kit = new Kit(collision, []);
+  furnishSzyb(kit, collision);
+  const plain = applyAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }));
+  group.add(kit.finish({ solid: weatherMaterial(plain), glow: plain, water: plain }));
 
   group.add(glowPoints(glowMap, 0xffa640, 2.8, c.sodium.slice(roadLamps)));
   group.add(glowPoints(glowMap, 0xffc880, 1.5, c.warm, 0.75));

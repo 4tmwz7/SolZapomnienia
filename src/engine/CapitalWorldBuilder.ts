@@ -1111,7 +1111,7 @@ class Surface {
     this.pos.push(p[0], p[1], p[2]);
     this.col.push(this.c.r, this.c.g, this.c.b);
     // plac bez osi: rodzaj nawierzchni z koloru, bez kolein i krawężnika
-    this.lane.push(p[0], p[2], 1000, kind);
+    this.lane.push(p[0], p[2], 1e5, kind);
   }
 
   /** Czworokąt a-b-c-d (przeciwnie do zegara patrząc z góry). */
@@ -2404,6 +2404,17 @@ function buildLinks(a: Assets): THREE.Mesh[] {
       asphalt.ribbon(ax, az, ex, ez, 5, 0x3a3937, 0.38, h);
       for (const off of [-4.5, 4.5]) lines.ribbon(ax, az, ex, ez, 0.1, 0xe4e0d0, 0.42, h, off);
       if (i % 9 === 0) lines.ribbon(ax, az, ex, ez, 0.1, 0xe4e0d0, 0.42, h);
+      // załamanie trasy: klin między taśmami dwóch odcinków
+      if (i + 3 < p.length) {
+        const turn = (ex - ax) * (p[i + 4] - ez) - (ez - az) * (p[i + 3] - ex);
+        const side = turn > 0 ? 1 : -1, l0 = Math.hypot(ex - ax, ez - az) || 1, l1 = Math.hypot(p[i + 3] - ex, p[i + 4] - ez) || 1;
+        for (const [half, hex, lift] of [[6.4, 0x6f695c, 0.3], [5, 0x3a3937, 0.38]] as const) {
+          const at = (nx: number, nz: number): number[] => [ex + nx * half * side, h(ex + nx * half * side, ez + nz * half * side) + lift, ez + nz * half * side];
+          const q0 = at((ez - az) / l0, -(ex - ax) / l0), q1 = at((p[i + 4] - ez) / l1, -(p[i + 3] - ex) / l1), mid = [ex, h(ex, ez) + lift, ez];
+          if (side > 0) asphalt.tri(mid, q1, q0, hex);
+          else asphalt.tri(mid, q0, q1, hex);
+        }
+      }
     }
   });
   return [asphalt.build(a.surface)!, lines.build(a.marking)!];

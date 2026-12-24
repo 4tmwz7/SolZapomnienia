@@ -5,6 +5,7 @@
  */
 
 import * as THREE from 'three';
+import { patchLanes } from './paving';
 import { GROUND, type CollisionWorld, type LiveBox, type Shape } from './Collision';
 import { applyAtmosphere } from './Shaders';
 import { audioEngine } from '../systems/AudioEngine';
@@ -458,8 +459,10 @@ export function buildAirport(collision: CollisionWorld): { group: THREE.Group; u
     mesh.matrixAutoUpdate = false;
     parent.add(mesh);
   };
-  addMesh(paved, offsetMat(-1), group, false);
-  addMesh(marks, offsetMat(-3), group, false);
+  // dojazd ma pobocze i koleiny, reszta to płyty bez osi
+  addMesh(paved, patchLanes(offsetMat(-1), `(abs(vLaneXZ.x - ${ROAD_X.toFixed(1)}) < 7.05 && vLaneXZ.y > -9325.5)
+      ? vec4(vLaneXZ.y, vLaneXZ.x - ${ROAD_X.toFixed(1)}, 5.0, 6.0) : vec4(vLaneXZ, 1.0e5, 6.0)`), group, false);
+  addMesh(marks, patchLanes(offsetMat(-3), 'vec4(0.0, 0.0, 1000.0, 8.0)'), group, false);
   addMesh(builds, mat, group, true);
   addMesh(glass, glassMat, group, false);
   addMesh(small, mat, near, true);
