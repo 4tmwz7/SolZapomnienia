@@ -3413,6 +3413,51 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     }
   }
 
+  // Daleki plan doliny: te same wierzchołki co kafle najdalszego poziomu, złożone po 4 × 4 w jedną bryłę.
+  // Stoki rysują się z każdej odległości; bez tego las na nich, widoczny z całego województwa, wisiałby nad mgłą.
+  const terrainFar = ((): Array<{ mesh: THREE.Mesh; tiles: TerrainTile[]; high: boolean }> => {
+    const SPAN = 4;
+    const src = tileLods[2];
+    const used = [...new Set(Array.from(src.array))].sort((x, y) => x - y);
+    const slot = new Map(used.map((v, i) => [v, i]));
+    const n = used.length;
+    const groups = new Map<number, TerrainTile[]>();
+    terrainTiles.forEach((q, id) => {
+      if (q.lod < 0) return;
+      const key = Math.floor(Math.floor(id / TERRAIN_TILES) / SPAN) * 100 + Math.floor((id % TERRAIN_TILES) / SPAN);
+      groups.set(key, [...(groups.get(key) ?? []), q]);
+    });
+    return [...groups.values()].map((tiles) => {
+      const total = tiles.length * n;
+      const parts = [
+        { name: 'position', out: new Float32Array(total * 3), size: 3, norm: false },
+        { name: 'normal', out: new Int8Array(total * 4), size: 4, norm: true },
+        { name: 'color', out: new Uint16Array(total * 4), size: 4, norm: true },
+        { name: 'aSplat', out: new Uint8Array(total * 4), size: 4, norm: true },
+      ];
+      const index = new Uint32Array(tiles.length * src.count);
+      tiles.forEach((q, t) => {
+        for (const part of parts) {
+          const from = q.mesh.geometry.attributes[part.name].array;
+          for (let i = 0; i < n; i++) for (let c = 0; c < part.size; c++) part.out[(t * n + i) * part.size + c] = from[used[i] * part.size + c];
+        }
+        for (let i = 0; i < src.count; i++) index[t * src.count + i] = t * n + slot.get(src.getX(i))!;
+      });
+      const geo = new THREE.BufferGeometry();
+      for (const part of parts) geo.setAttribute(part.name, new THREE.BufferAttribute(part.out, part.size, part.norm));
+      geo.setIndex(new THREE.BufferAttribute(index, 1));
+      geo.computeBoundingSphere();
+      const m = new THREE.Mesh(geo, terrainMat);
+      m.name = 'TerrainFar';
+      m.renderOrder = TERRAIN_ORDER;
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      m.visible = false;
+      root.add(m);
+      return { mesh: m, tiles, high: tiles.some((q) => q.high) };
+    });
+  })();
+
   // Woda
   // Tafla jest większa od świata (fale liczone są z pozycji w świecie) i jedzie za graczem skokami
   // o oczko siatki, więc widać ją po horyzont także z samej krawędzi mapy.
@@ -10138,7 +10183,8 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
         collision.addCircle(x, z, 0.3, GROUND);
       }
     }
-    for (const items of slopes.values()) root.add(treeKit().wood(items, { mountain: true }).group);
+    // ta sama mgła co na gruncie pod nimi: w rzadszej, górskiej, stały ciemne na bieli
+    for (const items of slopes.values()) root.add(treeKit().wood(items).group);
     // stoki za granicą mapy: widać je tylko z daleka
     for (let i = 0; i < 6800; i++) {
       const side = Math.floor(rnd() * 4);
@@ -11011,11 +11057,23 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       }
       // w gęstej mgle nie widać ani średniego, ani dalekiego planu
       for (const m of horizonMeshes) m.visible = ATMOSPHERE.uAtDensity.value < 0.0056;
+      const gapTo = (q: TerrainTile): number => Math.hypot(
+        Number.isNaN(q.minX) ? 0 : Math.max(q.minX - p.playerX, 0, p.playerX - q.minX - TILE_SIZE),
+        Number.isNaN(q.minZ) ? 0 : Math.max(q.minZ - p.playerZ, 0, p.playerZ - q.minZ - TILE_SIZE),
+      );
+      // dalej niż 330 m kafel i tak ma najdalszy poziom, więc podmiana czterech na cztery na jedną bryłę jest niewidoczna
+      const outside = ATMOSPHERE.uAtOpen.value > 0.3;
+      // stoki widać przez mgłę ponad dwa razy dalej niż niziny (`clearHill` w atmosAmount)
+      const horizon = Math.min(9000, 5 / ATMOSPHERE.uAtDensity.value);
+      const merged = new Set<TerrainTile>();
+      for (const g of terrainFar) {
+        const d = Math.min(...g.tiles.map(gapTo));
+        g.mesh.visible = d > 340 && d < (outside || g.high ? Math.max(horizon, reach) : reach);
+        if (d > 340) for (const q of g.tiles) merged.add(q);
+      }
       for (const q of terrainTiles) {
-        const dx = Number.isNaN(q.minX) ? 0 : Math.max(q.minX - p.playerX, 0, p.playerX - q.minX - TILE_SIZE);
-        const dz = Number.isNaN(q.minZ) ? 0 : Math.max(q.minZ - p.playerZ, 0, p.playerZ - q.minZ - TILE_SIZE);
-        const d = Math.hypot(dx, dz);
-        q.mesh.visible = d < (q.high ? reach * 1.8 : reach);
+        const d = gapTo(q);
+        q.mesh.visible = !merged.has(q) && d < (q.high ? Math.max(horizon, reach) : reach);
         if (q.lod < 0) continue;
         const lod = d > 330 ? 2 : d > 130 ? 1 : 0;
         if (lod !== q.lod) {

@@ -65,6 +65,8 @@ Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −
 ## Wydajność
 
 - **Drobnica z daleka:** paczki brył mają `piece` (największa bryła w metrach). Poza 700 m znikają, gdy ta bryła ma niecałe dwa piksele; przeciwnicy znikają po 260 własnych wysokościach. Widok z Góry Solnej: 740 → 316 wywołań rysowania.
+- **Daleki plan doliny:** `terrainFar` w `SceneBuilder.ts` skleja kafle najdalszego poziomu po 4 × 4. Las na stokach musi mieć tę samą mgłę co grunt, a kopuła nieba leżeć za przeciwległymi stokami, inaczej drzewa stoją ciemne na bieli.
+- **Granice stref:** trawę po obu stronach styku maluje jeden wzór `meadowGlsl` (`mottleGround` w strefach, `borderMeadow` w terenie województwa).
 - Miasteczko nad morzem buduje się dopiero w pobliżu, a siatki są pakowane (`packGeometry.ts`).
 
 - `SceneMatrices.ts` przelicza macierze tylko widocznych i poruszonych obiektów. Gdy ręcznie zmieniasz `object.matrix` przy `matrixAutoUpdate = false`, ustaw `matrixWorldNeedsUpdate = true`.

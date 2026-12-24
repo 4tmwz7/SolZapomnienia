@@ -164,7 +164,8 @@ float atmosAmount(vec3 wp, float dist) {
   float clearHill = max(smoothstep(9.0, 46.0, wp.y), 0.8 * smoothstep(24.0, 84.0, cameraPosition.y)) * (1.0 - smoothstep(1500.0, 1800.0, edge)) * (1.0 - smoothstep(0.0032, 0.0058, uAtDensity));
   d *= 1.0 - 0.6 * clearHill;
   float veil = smoothstep(uAtRange * 0.62, uAtRange, dist) * (1.0 - 0.8 * smoothstep(16.0, 62.0, wp.y)) * (1.0 - clearHill);
-  veil *= 1.0 - uAtOpen * smoothstep(1400.0, 1700.0, edge);
+  // z województwa widac cala doline: kurtyna ochrania tylko patrzacego z jej wnetrza
+  veil *= 1.0 - max(uAtOpen * smoothstep(1400.0, 1700.0, edge), smoothstep(0.62, 1.0, uAtOpen));
   return 1.0 - exp(-d * d) * (1.0 - veil);
 }
 `;

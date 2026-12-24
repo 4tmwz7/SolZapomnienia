@@ -6505,12 +6505,13 @@ export class GameEngine {
     const altK = clamp((viewY - 60) / 680, 0, 1);
     const inOpenWorld = y > 35 || Math.abs(x) > 1200 || Math.abs(z) > 1200;
     // z zapasem ponad kopułę nieba (opóźnioną o 0,2 skali) — ucięty kawałek nieba wyglądał jak szara góra na horyzoncie
-    const targetFar = altK > 0.05 ? Math.round(5400 + altK * 13200) : inOpenWorld ? 6500 : 2400;
+    const targetFar = altK > 0.05 ? Math.round(5400 + altK * 13200) : inOpenWorld ? 6500 : 4600;
     if (Math.abs(this.camera.far - targetFar) > 200) {
       this.camera.far = targetFar;
       this.camera.updateProjectionMatrix();
     }
-    const wantSkyScale = altK > 0.05 ? 6 + altK * 12 : inOpenWorld ? 7 : 2.2;
+    // kopuła musi leżeć za przeciwległymi stokami doliny (do 3,7 km): bliższa zamalowywała grunt pod ich lasem na biało
+    const wantSkyScale = altK > 0.05 ? 6 + altK * 12 : inOpenWorld ? 7 : 5;
     if (Math.abs(this.exterior.skyMesh.scale.x - wantSkyScale) > 0.2) {
       this.exterior.skyMesh.scale.setScalar(wantSkyScale);
     }
