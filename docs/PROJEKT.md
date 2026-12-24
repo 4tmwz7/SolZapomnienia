@@ -78,6 +78,7 @@ Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −
 
 - **Osie dróg** są w kilku miejscach: ulice (`data/cityStreets.ts`), szosy (`data/wildlands.ts`, `data/massif.ts`), łączniki do A-47 (`data/linkRoads.ts`, bez importów), drogi doliny (`TERRAIN_CORRIDORS`, rodzaj `road`). `NavRoute.network()` łączy je w jeden graf; nowa droga musi tam trafić, inaczej GPS poprowadzi na przełaj. Ulice wsi też tam są, bo spinają drogi polne. Jodłów nie ma połączenia z siecią i GPS tam nie prowadzi.
 - **Zanim coś postawisz przy drodze**, sprawdź `onRoadway(x, z, zapas)` w mieście, a w dolinie odległość od osi korytarza. Punkty z `data/world.ts` też mają kolizje: tabliczki, echa i postacie potrafiły zamknąć jezdnię.
+- **Najazdy na mosty:** rzadka siatka gruntu gubi wąski nasyp, więc `landDeck` i `wildDeck` dostają wysokość gruntu i za pokładem schodzą do niej łagodnie (`DECK_RAMP`). Bez tego przy drodze do Brzozówki był próg 1,3 m, na którym auto wyskakiwało.
 - **W granicach miasta rządzi `cityY`**: domy i ulice stoją na tym wzorze, więc teren nie może być tam niczym podnoszony.
 
 ## Telefon i paczki
@@ -104,6 +105,8 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 ## Czego nie sprawdzono
 
 - po przebudowie kopalni: FPS na zwykłym komputerze (wszystkie chodniki automat przeszedł pieszo w obie strony, sprawdził też dojście na dno każdej groty i jazdę wagonikiem na odcinkach),
+- sklepy na wzgórzach i zabawy PRL: gra ręką człowieka i dotykiem na telefonie (automat wygrał wyścig kapsli klawiaturą, rozegrał flippera, zebrał gumę i butelki; trasy wszystkich czterech przewozów przejechał bez ruchu ulicznego z zapasem ok. 20 % czasu),
+- garby 0,4–0,8 m na górskich skrzyżowaniach (dojazd do jeziora, przełęcz, warzelnia) i w Solnym Dole,
 - po dodaniu wyżyn i wzgórz: jazda autem po Puszczy Solnej i polach (automat dojechał ze wsi do Szybu-7, centrum, warsztatu, na lotnisko, do kurortu i Obiektu 04), wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
 - w miasteczku nad morzem: FPS na zwykłym komputerze, jazda wszystkimi ulicami po kolei (jezdnie sprawdził test kolizji: zawadzają tylko auta przy krawężnikach),
 - po nocy 23/24 grudnia: przejście fabuł ręcznie, krok po kroku (automat 24 grudnia przeszedł wszystkie trzy według karty CEL, z teleportacją między celami), walka w trybie fabularnym ręcznie (automat pokonał łomem sześciu zwykłych wrogów i obu bossów, zginął i obudził się w osadzie), FPS na zwykłym komputerze (testy szły na programowym rasteryzatorze),

@@ -26,7 +26,7 @@ import {
 import { WILD_LAKES, WILD_PLACES } from '../data/wildlands';
 import { AIRPORT_Y, airportReserved, inAirport } from '../data/airport';
 import {
-  PONDS, WATERS, WATER_HALF, approachZone, landDeck, landMask, nearFlow, nearKeep, plotAt, pondDist, prepareLand, roadEdge, standingCrop, waterEdge, woodAt, urbanGap } from './landTerrain';
+  DECK_END, DECK_RAMP, PONDS, WATERS, WATER_HALF, approachZone, landDeck, landMask, nearFlow, nearKeep, plotAt, pondDist, prepareLand, riverDist, roadEdge, standingCrop, waterEdge, woodAt, urbanGap } from './landTerrain';
 import { coastX, seaTownGap } from './SeaBuilder';
 import { cityLawn } from './cityLawn';
 import { cityY } from './uplands';
@@ -1381,6 +1381,14 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
     for (const line of lines) {
       // drobne próbki wzdłuż drogi; ciągły odcinek nad doliną to jeden most
       const run: number[] = [];
+      let piers = new Kit(collision, shapes);
+      let pier: [number, number] | null = null;
+      const endPier = (): void => {
+        if (!pier) return;
+        finish(piers, pier[0], pier[1], 90, 1200);
+        piers = new Kit(collision, shapes);
+        pier = null;
+      };
       const close = (): void => {
         if (run.length >= 6) {
           const kit = new Kit(collision, shapes);
@@ -1416,12 +1424,22 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
         const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 5);
         for (let k = 0; k < n; k++) {
           const x = lerp(ax, bx, k / n), z = lerp(az, bz, k / n);
-          const f = nearFlow(x, z);
-          if (f.kind === 'river' && f.d < 49) run.push(x, z);
+          const d = riverDist(x, z);
+          if (d < 49) run.push(x, z);
           else close();
+          // przyczółek: kamienny mur pod najazdem, chowa się w ziemi tam, gdzie grunt dochodzi do jezdni
+          if (d >= 46 && d < DECK_END + DECK_RAMP) {
+            const ex = lerp(ax, bx, (k + 1) / n), ez = lerp(az, bz, (k + 1) / n);
+            const y0 = getTerrainHeight(x, z), y1 = getTerrainHeight(ex, ez), l = Math.hypot(ex - x, ez - z) || 1;
+            const wall = new THREE.BoxGeometry(line.half * 2 + 1.7, 2.6, l + 0.3);
+            wall.rotateX(-Math.atan2(y1 - y0, l));
+            piers.add(wall, 0x837c6d, (x + ex) / 2, (y0 + y1) / 2 - 1.46, (z + ez) / 2, Math.atan2(ex - x, ez - z), 0.04);
+            pier = [x, z];
+          } else endPier();
         }
       }
       close();
+      endPier();
     }
   }
 

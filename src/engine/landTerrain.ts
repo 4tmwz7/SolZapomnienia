@@ -413,12 +413,26 @@ export function landHeight(x: number, z: number, h: number): number {
   return y;
 }
 
-/** Pokład mostu nad Kłosówką: droga idzie dalej na swoim poziomie. */
-export function landDeck(x: number, z: number): number | null {
+/** Odległość od osi samej rzeki: przy ujściu strumienia `nearFlow` wskazuje strumień i most urywał się przed brzegiem. */
+export function riverDist(x: number, z: number): number {
+  let best = Infinity;
+  const c = waterGrid.at(x, z);
+  if (c) for (const s of c) if (WATERS[s.line].kind === 'river') best = Math.min(best, segDist(x, z, s).d);
+  return best;
+}
+
+/** Koniec pokładu i długość najazdu, licząc od osi rzeki (m). */
+export const DECK_END = 62, DECK_RAMP = 55;
+
+/** Pokład mostu nad Kłosówką: droga idzie dalej na swoim poziomie, a za mostem najazd schodzi do gruntu `ground`. */
+export function landDeck(x: number, z: number, ground = -Infinity): number | null {
   if (!cfg || !ready || z < 3300 || z > 5300) return null;
-  const f = nearFlow(x, z);
-  if (f.kind !== 'river' || f.d > 62 || roadEdge(x, z) > 0.9) return null;
-  return dryHeight(x, z, cfg.sample(x, z)) + 0.12;
+  const d = riverDist(x, z);
+  if (d > DECK_END + DECK_RAMP || roadEdge(x, z) > 0.9) return null;
+  const deck = dryHeight(x, z, cfg.sample(x, z)) + 0.12;
+  if (d <= DECK_END) return deck;
+  // rzadka siatka gruntu gubi wąski nasyp i za mostem zostawał próg
+  return ground > -Infinity && ground < deck ? lerp(deck, ground, smooth((d - DECK_END) / DECK_RAMP)) : null;
 }
 
 // ── lasy i zarośla ──

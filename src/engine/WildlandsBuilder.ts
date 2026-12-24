@@ -516,6 +516,19 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
       }
     }
   }
+  // przyczółki: mur pod najazdem za pokładem, schowany w ziemi tam, gdzie grunt dochodzi do jezdni
+  for (const b of BRIDGES) {
+    const line = ROAD_LINES[b.road], span = b.half / 20;
+    const width = (ROAD_HALF[line.kind] + 0.9) * 2 + 0.3;
+    for (const [from, to] of [[Math.floor(b.s0 - span) - 2, Math.ceil(b.s0 - span)], [Math.floor(b.s0 + span), Math.ceil(b.s0 + span) + 2]]) {
+      const pts = walk(line, Math.max(0, from), Math.min(line.n - 1, to));
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], c = pts[i], len = Math.hypot(c.x - a.x, c.z - a.z);
+        const y0 = getTerrainHeight(a.x, a.z), y1 = getTerrainHeight(c.x, c.z);
+        spanBox(len + 0.3, 2.6, width, (a.x + c.x) / 2, (y0 + y1) / 2 - 2.8, (a.z + c.z) / 2, 0x837c6d, -Math.atan2(c.z - a.z, c.x - a.x), (y1 - y0) / (len || 1));
+      }
+    }
+  }
   // kolizje rzeki: pasami, z przerwą na mosty i koronę zapory
   for (const p of walk(RIVER_LINE, 0, RIVER_LINE.n - 1)) {
     if (p.x >= WILD_DAM.x - 30 && p.x < -3900) continue;

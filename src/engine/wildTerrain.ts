@@ -518,14 +518,18 @@ export function wildHeight(x: number, z: number, natural: HeightFn): number {
 }
 
 /** Pokład mostu pod punktem albo null. */
-export function wildDeck(x: number, z: number): number | null {
+export function wildDeck(x: number, z: number, ground = -Infinity): number | null {
   if (!ready || z < -3600 || z > -2000 || x < -10500 || x > -2600) return null;
   for (const b of BRIDGES) {
     const line = ROAD_LINES[b.road];
     const i = Math.round(b.s0);
-    if (Math.abs(x - line.xz[i * 2]) > b.half + 10 || Math.abs(z - line.xz[i * 2 + 1]) > b.half + 10) continue;
+    if (Math.abs(x - line.xz[i * 2]) > b.half + 50 || Math.abs(z - line.xz[i * 2 + 1]) > b.half + 50) continue;
     const h = nearLine(line, x, z, 10);
-    if (h.d <= ROAD_HALF[line.kind] + 0.9 && Math.abs(h.s - b.s0) * STEP <= b.half) return h.y + 0.12;
+    if (h.d > ROAD_HALF[line.kind] + 0.9) continue;
+    const over = Math.abs(h.s - b.s0) * STEP - b.half;
+    if (over <= 0) return h.y + 0.12;
+    // za pokładem najazd schodzi do gruntu, bez progu
+    if (over < 40 && ground > -Infinity && ground < h.y + 0.12) return lerp(h.y + 0.12, ground, smooth(over / 40));
   }
   return null;
 }

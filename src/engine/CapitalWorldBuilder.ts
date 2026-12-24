@@ -572,7 +572,7 @@ export function getCapitalWorldHeight(x: number, z: number): number | null {
   if (x >= CUT_MOUNTAIN.x0 && x <= CUT_MOUNTAIN.x1 && z >= CUT_MOUNTAIN.z0 && z <= CUT_MOUNTAIN.z1) return null;
   if (x >= MASSIF_RECT.x0 && x <= MASSIF_RECT.x1 && z >= MASSIF_RECT.z0 && z <= MASSIF_RECT.z1) return null;
   const h = meshHeight(x, z);
-  return wildDeck(x, z) ?? landDeck(x, z) ?? h;
+  return wildDeck(x, z, h) ?? landDeck(x, z, h) ?? h;
 }
 
 /** Wysokość powierzchni z uwzględnieniem stref sąsiednich — dla nawierzchni łączników. */
