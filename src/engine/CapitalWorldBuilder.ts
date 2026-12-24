@@ -47,6 +47,8 @@ import { configureLand, landDeck, landHeight, landPaint, patchFields, waterEdge 
 import { inlandWater, lakeGeometry, quarryWater } from './InlandWater';
 import { CAR_SHAPES, bodyPaint, carDistance, carModel } from './parkedCars';
 import { buildFarmstead } from './farmstead';
+import { buildHillShops } from './hillShops';
+import { HILL_SHOPS, hillAt } from '../data/hillShops';
 import { buildLandscape } from './LandscapeBuilder';
 import { POIS, ECHOES, ARTIFACTS, SALVAGE_SPOTS } from '../data/world';
 import { NPCS } from '../data/narrative';
@@ -113,6 +115,8 @@ export const CAPITAL_SERVICE_SPOTS: CapitalServiceSpot[] = [
   spot('shop_spolem_gornikow', 'shop', 'Sklep „Społem” · Os. Górników', 4880, 380),
   spot('shop_spolem_polnoc', 'shop', 'Sklep „Społem” · Os. Północne', 6880, -5620),
   spot('shop_spolem_przedmiescia', 'shop', 'Sklep „Społem” · Przedmieścia', 9120, 880),
+  // sklepy GS na wzgórzach (bryły stawia hillShops.ts)
+  ...HILL_SHOPS.map((s) => spot(s.id, 'shop', s.name, s.x, s.z)),
   // zarobek
   spot('salt_exchange_salina', 'salt_exchange', 'Kantor Soli i Antyków „Salina”', 6370, -2310),
   spot('workshop_bogdan', 'workshop', 'Warsztat Renowacji Klasyków „Mistrz Bogdan”', 4200, -1800),
@@ -483,13 +487,30 @@ function naturalHeight(x: number, z: number): number {
 }
 
 /** Wysokość mojego terenu (także na samych krawędziach wycięć). */
+/** Place sklepów na wzgórzach: równe podwórko na wysokości drogi, brzegi schodzą do stoku. */
+let hillPads: Array<{ s: (typeof HILL_SHOPS)[number]; c: number; n: number; y: number }> | null = null;
+function onHillPad(x: number, z: number, h: number): number {
+  for (const s of HILL_SHOPS) {
+    if (Math.abs(x - s.x) > 80 || Math.abs(z - s.z) > 80) continue;
+    hillPads ??= HILL_SHOPS.map((q) => {
+      const at = hillAt(q, 0, q.road);
+      return { s: q, c: Math.cos(q.ry), n: Math.sin(q.ry), y: landHeight(at.x, at.z, wildHeight(at.x, at.z, naturalHeight)) };
+    });
+    const p = hillPads.find((q) => q.s === s)!;
+    const lx = (x - s.x) * p.c - (z - s.z) * p.n, lz = (x - s.x) * p.n + (z - s.z) * p.c;
+    const side = Math.max(0, -40 - lx, lx - 38), back = Math.max(0, -30 - lz), front = Math.max(0, lz - 20);
+    h = lerp(p.y, h, smooth(Math.hypot(side, back) / 32 + front / 20));
+  }
+  return h;
+}
+
 function rawHeight(x: number, z: number): number {
   // na linii autostrady obie siatki mają te same wysokości
   if ((x === CUT_HIGHWAY.x0 || x === CUT_HIGHWAY.x1) && z >= CUT_HIGHWAY.z0 && z <= -1400) {
     const hw = getHighwayZoneHeight(x, z);
     if (hw !== null) return hw;
   }
-  return landHeight(x, z, wildHeight(x, z, naturalHeight));
+  return onHillPad(x, z, landHeight(x, z, wildHeight(x, z, naturalHeight)));
 }
 // masyw północno-wschodni dokleja swoją górę do tego terenu
 setMassifBase(rawHeight);
@@ -1790,7 +1811,9 @@ class ChunkBuilder {
     for (const s of CAPITAL_SERVICE_SPOTS) {
       if (!this.here(s.x, s.z)) continue;
       if (s.kind === 'cpn') this.cpn(s.x, s.z);
-      else if (s.kind === 'shop') this.shop(s.x, s.z, s.name);
+      else if (s.kind === 'shop') {
+        if (!s.id.startsWith('shop_gs_')) this.shop(s.x, s.z, s.name);
+      }
       else if (s.kind === 'workshop') this.workshop(s.x, s.z);
       else if (s.kind === 'salt_exchange') this.saltExchange(s.x, s.z);
       else if (s.kind === 'cargo_depot') this.cargoDepot(s.x, s.z);
@@ -2558,6 +2581,8 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
   const farmSpot = CAPITAL_SERVICE_SPOTS.find((s) => s.kind === 'farm_hq')!;
   const farmstead = buildFarmstead(collision, farmSpot.x, farmSpot.z);
   group.add(farmstead.group);
+  const hillShops = buildHillShops(collision);
+  group.add(hillShops.group);
   const city = buildCityArchitecture();
   group.add(city.group);
   const landscape = buildLandscape(collision);
@@ -2653,6 +2678,7 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
 
     airport.update(t, playerX, playerZ);
     farmstead.update(playerX, playerZ);
+    hillShops.update(t, playerX, playerZ);
 
     city.update(playerX, playerZ);
     landscape.update(t, playerX, playerZ);

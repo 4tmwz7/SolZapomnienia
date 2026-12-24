@@ -4112,7 +4112,7 @@ export class HudController {
       ctx.fill();
       ctx.stroke();
     };
-    const spots = CAPITAL_SERVICE_SPOTS.filter((sp) => inside(px(sp.x), py(sp.z)) && (scale > 0.06 || (sp.kind !== 'cpn' && sp.kind !== 'shop')));
+    const spots = CAPITAL_SERVICE_SPOTS.filter((sp) => inside(px(sp.x), py(sp.z)) && (scale > 0.06 || (sp.kind !== 'cpn' && (sp.kind !== 'shop' || sp.id.startsWith('shop_gs_')))));
     for (const sp of spots) {
       ctx.fillStyle = sp.kind === 'garage_find' ? '#b83728' : sp.kind === 'cpn' ? '#c9741c' : '#24354a';
       ctx.fillRect(px(sp.x) - 3.5, py(sp.z) - 3.5, 7, 7);

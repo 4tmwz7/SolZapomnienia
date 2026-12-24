@@ -63,13 +63,20 @@ Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −
 - **Zapis w pliku .json:** `src/systems/saveFile.ts` (format, sprawdzanie, pobieranie, autozapis), przyciski w menu, Kronice i Opcjach, spięcie w `main.ts` (`saveToFile`, `loadSaveText`). Postęp trzymany poza `SaveData` w osobnym kluczu localStorage dopisz do `EXTRA_KEYS`. Przy wczytywaniu najpierw `resetWorldForNewRun`, potem import, bo reset nadpisuje pozycję gracza.
 - **Oddane rzeczy:** `src/data/foundThings.ts`: krótkie sceny, w których gracz oddaje znaleziony dowód właścicielowi (jedna na postać, flaga `gift_<npc>`). Dokłada je `openDialogue`, zdanie trafia do Notatnika. Wybór z `hideWhenLocked` jest ukryty, dopóki brakuje któregokolwiek warunku, także dowodu.
 
+### Sklepy GS i klasyki PRL
+
+- **Cztery sklepy na wzgórzach** (Szosa Nadmorska, Brzozówka, Zdrojowa, Masztowa): miejsca i układ podwórka w `data/hillShops.ts` (bez importów, `hillAt` przelicza punkt podwórka na świat), bryły w `engine/hillShops.ts`. Plac wyrównuje `onHillPad` w CapitalWorldBuilder, nakładany na sam koniec: pas pod drogę nadpisuje zwykłe tarasy z `sites()`. Sklep stawiaj tylko tam, gdzie sama droga jest równa na ok. 60 m, albo na jej końcu (`end`).
+- **Zabawy:** panel `ui/PrlFunController.ts`, zasady bez DOM-u w `ui/prl/capsRace.ts` i `ui/prl/pinball.ts`, trasy kapsli w `data/capsStages.ts` (ta sama trasa jest narysowana kredą na podwórku), kreskówka w `engine/filmReel.ts` (ekran w świecie i seans), historyjki w `data/prlFun.ts` i `ui/prl/strips.ts`. Stan: `SaveData.prl`.
+- **Podpowiedzi [E]** ze zleceń i z zabaw składa `main.ts` w jedną listę dla `setJobSpots`. Prefiks `job:` obsługuje JobsController, `prl:` PrlFunController.
+- **Butelki na skup** (`bottleSpots`) stoją przy stacjach, sklepach i chatkach. Przesunięcie takiego punktu przesuwa też butelkę, więc sprawdź, czy nie wpadła w ścianę.
+
 ### Walka
 
 - **Odporność na przerwanie** (`poiseTimer`): zwykły cios przerywa atak wroga raz na 2,4 s (Stróż 3,4 s, boss 5 s). Bez tego seria łomem nie dopuszczała nikogo do głosu, a bossowie nie używali umiejętności. Lampa przerywa zawsze.
 
 ### Drogi i nawigacja
 
-- **Osie dróg** są w kilku miejscach: ulice (`data/cityStreets.ts`), szosy (`data/wildlands.ts`, `data/massif.ts`), łączniki do A-47 (`data/linkRoads.ts`, bez importów), drogi doliny (`TERRAIN_CORRIDORS`, rodzaj `road`). `NavRoute.network()` łączy je w jeden graf; nowa droga musi tam trafić, inaczej GPS poprowadzi na przełaj.
+- **Osie dróg** są w kilku miejscach: ulice (`data/cityStreets.ts`), szosy (`data/wildlands.ts`, `data/massif.ts`), łączniki do A-47 (`data/linkRoads.ts`, bez importów), drogi doliny (`TERRAIN_CORRIDORS`, rodzaj `road`). `NavRoute.network()` łączy je w jeden graf; nowa droga musi tam trafić, inaczej GPS poprowadzi na przełaj. Ulice wsi też tam są, bo spinają drogi polne. Jodłów nie ma połączenia z siecią i GPS tam nie prowadzi.
 - **Zanim coś postawisz przy drodze**, sprawdź `onRoadway(x, z, zapas)` w mieście, a w dolinie odległość od osi korytarza. Punkty z `data/world.ts` też mają kolizje: tabliczki, echa i postacie potrafiły zamknąć jezdnię.
 - **W granicach miasta rządzi `cityY`**: domy i ulice stoją na tym wzorze, więc teren nie może być tam niczym podnoszony.
 

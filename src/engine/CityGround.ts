@@ -95,6 +95,8 @@ vec3 cityGround(vec3 base, vec2 p) {
   // poza maską nie ma miasta: przyciąganie do krawędzi tekstury malowało trawnik aż po plażę
   vec2 edge = min(uv, 1.0 - uv) * ${SIZE.toFixed(1)};
   vec4 m = texture2D(uCityMask, uv) * smoothstep(0.0, 12.0, min(edge.x, edge.y));
+  // trawnik miasta przechodzi w łąkę płatami, inaczej na polach widać prostą krawędź tekstury
+  m.r *= smoothstep(8.0, 42.0, min(edge.x, edge.y) + (warp.x + cgNoise(p / 6.0) * 0.35 - 0.2) * 60.0);
   float sum = m.r + m.g + m.b + m.a;
   if (sum < 0.01) return base;
   float near = 1.0 - smoothstep(0.08, 0.6, max(fwidth(p.x), fwidth(p.y)));
@@ -165,6 +167,6 @@ export function patchCityGround<T extends THREE.Material>(mat: T): T {
       .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = cityGround(diffuseColor.rgb, vCityXZ);')
       .replace('#include <roughnessmap_fragment>', '  diffuseColor.rgb = mix(borderMeadow(diffuseColor.rgb, vCityXZ), cgCol, cgHard);\n#include <roughnessmap_fragment>');
   };
-  mat.customProgramCacheKey = () => key + '|city-ground4';
+  mat.customProgramCacheKey = () => key + '|city-ground5';
   return mat;
 }

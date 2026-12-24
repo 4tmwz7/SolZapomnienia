@@ -76,6 +76,7 @@ Android: wersja 8.0 lub nowsza, Android System WebView 105 lub nowszy.
 - masyw ze szczytem Śpiący Górnik (2000 m), jeziorami i koleją linową,
 - morze z miasteczkiem „Słone Piaski” (1,6 km deptaku, hotele, rynek, wesołe miasteczko z diabelskim młynem, port rybacki), lotnisko z własną awionetką,
 - metro, taksówka, kurier, zlecenia foto, firma rolnicza, wraki klasyków do odbudowy.
+- sklepy GS na wzgórzach z tablicą zleceń i zabawami z tamtych lat: wyścig kapsli, flipper, guma z historyjką, skup butelek, saturator, kwas z beczki, autobus „ogórek” i kino objazdowe.
 
 ## Sterowanie
 

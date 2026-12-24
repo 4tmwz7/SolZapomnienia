@@ -12,6 +12,7 @@ import {
   type BarnFindCarId,
   type ForestCabin,
 } from './capitalStory';
+import { HILL_SHOPS, hillAt } from './hillShops';
 import { CAPITAL_FOREST_CABINS, CAPITAL_SERVICE_SPOTS } from '../engine/CapitalWorldBuilder';
 
 export type JobCarStatus = 'restoring' | 'ready' | 'kept' | 'sold';
@@ -134,6 +135,9 @@ export const PHOTO_SUBJECTS: Record<string, { x: number; z: number; where: strin
   photo_cap_solarki: { x: 5600, z: -4380, where: 'zbiorniki Huty Solnej, patrzeć z południa' },
   photo_cap_krysztal: { x: 6500, z: -2470, where: 'pomnik z kryształem na Placu Wyborczym' },
   photo_cap_jablon: { x: 1724, z: -7072, where: 'jabłoń przy północno-zachodnim narożniku obwodnicy' },
+  photo_hill_maszt: { x: 6978, z: -12172, where: 'maszt na północ od podwórka „Pod Masztem”' },
+  photo_hill_ogorek: { ...hillAt(HILL_SHOPS[2], 17.5, 9.5), where: 'autobus przy przystanku PKS, prawa strona podwórka' },
+  photo_hill_kreta: { x: -1250, z: -2550, where: 'góra na horyzoncie, za barierką tarasu' },
   photo_cap_wiec: { x: 6500, z: -2580, where: 'Ratusz, stojąc przy placu' },
 };
 

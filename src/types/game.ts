@@ -1,4 +1,5 @@
 import type { JobsState } from '../data/jobs';
+import type { PrlState } from '../data/prlFun';
 export type RegionId =
   | 'stary_przyplaw'
   | 'nowy_brzeg'
@@ -754,6 +755,8 @@ export interface SaveData {
   agri?: unknown;
   /** Zarobki w Solnogrodzie: klasyki, chatki, zdjęcia dla Kuriera, przewozy (data/jobs.ts). */
   jobs?: JobsState;
+  /** Klasyki PRL z podwórek GS: historyjki, butelki, kapsle, flipper (data/prlFun.ts). */
+  prl?: PrlState;
   playerX: number;
   playerZ: number;
   currentInterior: InteriorId | null;

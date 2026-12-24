@@ -65,6 +65,9 @@ import { MinigamesController } from './ui/MinigamesController';
 import { NarratorController } from './ui/NarratorController';
 import { ObjectiveGuide } from './ui/ObjectiveGuide';
 import { PrlClassicsController } from './ui/PrlClassicsController';
+import { PrlFunController } from './ui/PrlFunController';
+import { PrlBottles } from './engine/prlBottles';
+import type { JobSpot } from './engine/Engine';
 import { RadmorWalkieController } from './ui/RadmorWalkieController';
 import { TutorialController } from './ui/TutorialController';
 import { IS_MOBILE, pauseAudioInBackground } from './mobile/device';
@@ -118,6 +121,7 @@ function bootstrap(): void {
   let cutscenes: CutscenePlayer | undefined;
   let radmor: RadmorWalkieController | undefined;
   let prlClassics: PrlClassicsController | undefined;
+  let prlFun: PrlFunController | undefined;
   let exploration: ExplorationController | undefined;
   let agriEstate: AgriEstateController | undefined;
   let agriTickAccum = 0;
@@ -153,7 +157,8 @@ function bootstrap(): void {
     (cutscenes ? cutscenes.isPlaying() : false) ||
     (narrator ? narrator.isContemplating() : false) ||
     (radmor ? radmor.isOpen() : false) ||
-    (prlClassics ? prlClassics.isOpen() : false);
+    (prlClassics ? prlClassics.isOpen() : false) ||
+    (prlFun ? prlFun.isOpen() : false);
 
   const updateEngineInputGate = (): void => {
     engine.setInputEnabled(!isAnyOverlayOpen() && !touchUi?.isMenuOpen());
@@ -424,6 +429,7 @@ function bootstrap(): void {
     engine.setPlayerHp(computeDerivedStats(save.progression).maxHp);
     applyAllSettings(save.settings);
     jobs?.reload();
+    prlFun?.reload();
   };
 
   const handleUseHeal = (): void => {
@@ -669,6 +675,11 @@ function bootstrap(): void {
         if (target.id.startsWith('job:')) {
           audioEngine.playUiClick();
           jobs?.interact(target.id);
+          return;
+        }
+        if (target.id.startsWith('prl:')) {
+          audioEngine.playUiClick();
+          prlFun?.interact(target.id);
           return;
         }
         const sp = CAPITAL_SERVICE_SPOTS.find((s) => s.id === target.id);
@@ -1271,6 +1282,7 @@ function bootstrap(): void {
         exploration?.close();
         radmor?.close();
         prlClassics?.close();
+        prlFun?.close();
         radmor?.reloadFromStorage();
         prlClassics?.reloadFromStorage();
         engine.setExplorationMode(false);
@@ -1361,12 +1373,14 @@ function bootstrap(): void {
         exploration?.close();
         radmor?.close();
         prlClassics?.close();
+        prlFun?.close();
         radmor?.reloadFromStorage();
         prlClassics?.reloadFromStorage();
         engine.resetWorldForNewRun();
         engine.setExplorationMode(true);
         syncEngineFromStore();
         jobs?.reload();
+        prlFun?.reload();
         engine.setWaterLevel(3, true);
         if (engine.interiorId) {
           engine.exitInterior(DEFAULT_SPAWN.x, DEFAULT_SPAWN.z);
@@ -1436,6 +1450,7 @@ function bootstrap(): void {
         exploration?.close();
         radmor?.close();
         prlClassics?.close();
+        prlFun?.close();
         radmor?.reloadFromStorage();
         prlClassics?.reloadFromStorage();
         engine.setExplorationMode(false);
@@ -1454,6 +1469,7 @@ function bootstrap(): void {
         engine.setPlayerHp(derived.maxHp);
         applyAllSettings(save.settings);
         jobs?.reload();
+        prlFun?.reload();
         guide?.reset();
         tutorial?.resume();
         updateEngineInputGate();
@@ -1480,6 +1496,7 @@ function bootstrap(): void {
         carRadioPlayer.stop();
         radmor?.close();
         prlClassics?.close();
+        prlFun?.close();
         engine.setInputEnabled(false);
         if (gameStore.exploration) {
           if (engine.interiorId) {
@@ -1493,6 +1510,7 @@ function bootstrap(): void {
           gameStore.flushSave();
         }
         jobs?.reload();
+        prlFun?.reload();
       },
       onFastTravel: (stop) => {
         const snap = gameStore.getSnapshot();
@@ -1627,6 +1645,7 @@ function bootstrap(): void {
         if (extras?.isOpen()) extras.closeAll();
         radmor?.close();
         prlClassics?.close();
+        prlFun?.close();
         gameStore.startNewGamePlus();
         startFreshRun();
         guide?.reset();
@@ -1936,6 +1955,8 @@ function bootstrap(): void {
   });
 
   // zarobki w Solnogrodzie: klasyki, chatki, zdjęcia, przewozy
+  let jobSpots: ReadonlyArray<JobSpot> = [];
+  let prlSpots: ReadonlyArray<JobSpot> = [];
   jobs = new JobsController({
     getJobs: () => gameStore.getJobs(),
     setJobs: (next) => gameStore.setJobs(next),
@@ -1974,7 +1995,10 @@ function bootstrap(): void {
     getHour: () => engine.timeOfDay.hour,
     setMarker: (target) => engine.setJobMarker(target),
     setGps: (x, z, label) => engine.setGpsWaypoint(x, z, label),
-    setSpots: (spots) => engine.setJobSpots(spots),
+    setSpots: (spots) => {
+      jobSpots = spots;
+      engine.setJobSpots([...jobSpots, ...prlSpots]);
+    },
     onState: (state) => jobsWorld?.setState(state),
     toast: (kicker, title, text) => hud?.showToast({ kicker, title, text, variant: 'testimony', duration: 7000 }),
     sound: (kind) => (kind === 'cash' ? audioEngine.playCashRegister() : audioEngine.playUiClick()),
@@ -1986,6 +2010,41 @@ function bootstrap(): void {
   // ponownie, dla wnętrza zbudowanego jeszcze przed powstaniem rekwizytów
   engine.setJobScenery(decorate);
   jobs.reload();
+
+  const bottles = new PrlBottles(engine.setJobScenery(decorate));
+  prlFun = new PrlFunController({
+    getState: () => gameStore.getPrl(),
+    setState: (next) => gameStore.setPrl(next),
+    getCash: () => (gameStore.exploration ? 9999999 : gameStore.getSaveData().progression.cashZloty),
+    spendCash: (amount) => gameStore.spendCash(amount),
+    addCash: (amount, reason) => {
+      gameStore.addCash(amount);
+      audioEngine.playCashRegister();
+      hud?.showToast({ kicker: 'PRL 1987', title: `+${amount} zł`, text: reason, variant: 'clue', duration: 4200 });
+    },
+    heal: (amount) => {
+      const snap = gameStore.getSnapshot();
+      engine.setPlayerHp(Math.min(snap.combat.maxHp, snap.combat.hp + amount));
+      audioEngine.playHeal();
+      hud?.showToast({ kicker: 'Kwas chlebowy', title: 'Zimny, z pianką', text: `Odzyskano +${amount} HP.`, variant: 'info', duration: 3200 });
+    },
+    useSaturator: () => prlClassics?.useSaturator(),
+    setSpots: (spots) => {
+      prlSpots = spots;
+      engine.setJobSpots([...jobSpots, ...prlSpots]);
+    },
+    onBottles: (taken) => bottles.set(taken),
+    toast: (kicker, title, text) => hud?.showToast({ kicker, title, text, variant: 'info', duration: 4200 }),
+    sound: (kind) => {
+      if (kind === 'cash') audioEngine.playCashRegister();
+      else if (kind === 'hit') audioEngine.playCollision(0.25);
+      else if (kind === 'win') audioEngine.playAchievement();
+      else if (kind === 'tick') audioEngine.playHeadlightClick();
+      else audioEngine.playUiClick();
+    },
+    onOverlayChange: () => updateEngineInputGate(),
+  });
+  prlFun.sync();
 
   const toggleScope = (): void => {
     const on = gameStore.getSaveData().settings.oscilloscope ?? true;
@@ -2293,6 +2352,7 @@ function bootstrap(): void {
     voiceSynth.stop();
     radmor?.dispose();
     prlClassics?.dispose();
+    prlFun?.dispose();
     carRadioPlayer.dispose();
     gamepadManager.dispose();
     gameStore.flushSave();

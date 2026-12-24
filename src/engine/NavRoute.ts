@@ -6,6 +6,7 @@ import { AIRPORT_MAP } from '../data/airport';
 import { CITY_STREETS } from '../data/cityStreets';
 import { WILD_ROADS } from '../data/wildlands';
 import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
+import { PROVINCE_VILLAGES } from './CapitalWorldBuilder';
 import { HIGHWAY_X, HIGHWAY_Z_END, HIGHWAY_Z_START } from './HighwayZoneBuilder';
 import { MOUNTAIN_ROAD } from './MountainZoneBuilder';
 import { PathFinder, RoadGraph, roadSources, type Nearest, type RoadSource } from './RoadGraph';
@@ -142,6 +143,8 @@ class NavRoute {
     track('plac_szybu', [[HIGHWAY_X, HIGHWAY_Z_END], [12, -2455], [17, -2466], [24, -2468.5], [34, -2468]], 7);
     track('serpentyna', MOUNTAIN_ROAD.map((p) => [p.x, p.z] as const), 8);
     for (const r of WILD_ROADS) if (r.kind === 'polna') track(`p_${r.id}`, r.pts, 9);
+    // ulica wsi spina drogi polne, które kończą się na jej dwóch końcach
+    for (const v of PROVINCE_VILLAGES) track(`wies_${v.name}`, [[v.x - 130, v.z], [v.x + 130, v.z]], 8);
     // szosy doliny: bez nich trasa szła prostą kreską od wsi do zapory, przez murki i drzewa
     for (const c of TERRAIN_CORRIDORS) {
       if (c.kind !== 'road') continue;

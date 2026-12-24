@@ -8157,7 +8157,10 @@ export class GameEngine {
       }
     }
     // Drzwi, artefakty i postacie fabularne mają pierwszeństwo przed przewodnikami i przechodniami.
-    return best ?? this.findGuideCandidate(px, pz) ?? this.findAmbientCandidate(px, pz);
+    const guide = this.findGuideCandidate(px, pz);
+    // rozmówca stojący tuż przy miejscu zadumy byłby inaczej nie do zagadnięcia
+    if (guide && best && (best.kind === 'contemplation' || best.kind === 'poi') && guide.dist < best.dist) return guide;
+    return best ?? guide ?? this.findAmbientCandidate(px, pz);
   }
 
   private findGuideCandidate(px: number, pz: number): TargetCandidate | null {

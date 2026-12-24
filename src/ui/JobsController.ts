@@ -153,6 +153,7 @@ export class JobsController {
     const [, kind, arg] = id.split(':');
     if (kind === 'workshop') this.open('workshop');
     else if (kind === 'press') this.open('press');
+    else if (kind === 'board') this.open('cargo');
     else if (kind === 'cabin') this.searchCabin(arg);
   }
 
@@ -524,7 +525,7 @@ export class JobsController {
       </article>`;
     }).join('');
     return [
-      'Terminal Solanki i Przewozów VIP',
+      'Zlecenia przewozowe',
       'Kurs autem na czas · strzałki na drodze poprowadzą',
       `<section class="szx-group"><div class="sz-agri-grid">${cards}</div>
       <p class="sz-agri-note">Podjedź na załadunek i zatrzymaj się — wtedy rusza zegar. Szybciej znaczy drożej, każda stłuczka kosztuje.</p></section>`,

@@ -17,6 +17,7 @@
  */
 
 import { cloneJobs, explorationJobs, normalizeJobs, type JobsState } from '../data/jobs';
+import { clonePrl, createDefaultPrl, normalizePrl, type PrlState } from '../data/prlFun';
 import { PLANE_PRICE, PLANE_STATE } from '../data/airport';
 import {
   accrueAgriIncome,
@@ -850,6 +851,7 @@ function cloneSave(data: SaveData): SaveData {
     activeStoryline: asStoryline(data.activeStoryline),
     agri: data.agri === undefined ? undefined : normalizeAgriState(data.agri),
     jobs: data.jobs ? cloneJobs(data.jobs) : undefined,
+    prl: data.prl ? clonePrl(data.prl) : undefined,
     playerX: data.playerX,
     playerZ: data.playerZ,
     currentInterior: data.currentInterior,
@@ -911,6 +913,7 @@ export function sanitizeSave(raw: unknown): SaveData | null {
     activeStoryline: asStoryline(raw.activeStoryline),
     agri: raw.agri === undefined ? undefined : normalizeAgriState(raw.agri),
     jobs: normalizeJobs(raw.jobs, flags),
+    prl: raw.prl === undefined ? undefined : normalizePrl(raw.prl),
     playerX: clamp(finiteNumber(raw.playerX, base.playerX), -limit, limit),
     playerZ: clamp(finiteNumber(raw.playerZ, base.playerZ), -limit, limit),
     currentInterior: isInteriorId(raw.currentInterior) ? raw.currentInterior : null,
@@ -989,6 +992,15 @@ export class GameStore {
 
   setJobs(next: JobsState): void {
     this.state.jobs = cloneJobs(next);
+    this.commit();
+  }
+
+  getPrl(): PrlState {
+    return this.state.prl ? clonePrl(this.state.prl) : createDefaultPrl();
+  }
+
+  setPrl(next: PrlState): void {
+    this.state.prl = clonePrl(next);
     this.commit();
   }
 

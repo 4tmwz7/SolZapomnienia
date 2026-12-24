@@ -1365,7 +1365,7 @@ const SPOTS: Array<{ id: string; x: number; z: number; r: number; label: string;
   { id: 'massif:herbata', x: SHELTER.x - 2.6, z: SHELTER.z + 2.6, r: 2.2, label: 'Herbata z solą', sublabel: 'Bufet schroniska · 4 zł', action: { kicker: 'Schronisko', title: 'Herbata z solą', text: 'Szklanka w metalowym koszyczku, za gorąca, żeby ją trzymać. Gospodyni mówi, że sól jest od wysokości. Na wszystko mówi, że od wysokości.', cost: 4, heal: 30 } },
   { id: 'massif:zurek', x: SHELTER.x - 2.6, z: SHELTER.z, r: 1.6, label: 'Żurek z jajkiem', sublabel: 'Bufet schroniska · 18 zł', action: { kicker: 'Schronisko', title: 'Żurek', text: 'Łyżka stoi. Kiełbasa jedna, ale uczciwa. Ktoś przy stole obok je drugi i nie wygląda, żeby żałował.', cost: 18, heal: 70 } },
   { id: 'massif:prycza', x: SHELTER.x - 4.6, z: SHELTER.z - 5.6, r: 2.2, label: 'Odpocznij na pryczy', sublabel: 'Schronisko · za darmo', action: { kicker: 'Schronisko', title: 'Godzina pod kocem', text: 'Koc pachnie dymem i mokrym swetrem. Ktoś chrapie po czesku. Wstajesz i nogi znów są twoje.', heal: 999 } },
-  { id: 'massif:oscypek', x: 12452.5, z: -9752.4, r: 2.4, label: 'Oscypek od bacy', sublabel: 'Bacówka · 8 zł', action: { kicker: 'Bacówka Hanysów', title: 'Oscypek', text: 'Jeszcze ciepły, skrzypi w zębach. „Solony u nas, nie żadną z kopalni” — mówi baca i patrzy, czy to usłyszałeś.', cost: 8, heal: 25 } },
+  { id: 'massif:oscypek', x: 12453.3, z: -9753, r: 1.5, label: 'Oscypek od bacy', sublabel: 'Bacówka · 8 zł', action: { kicker: 'Bacówka Hanysów', title: 'Oscypek', text: 'Jeszcze ciepły, skrzypi w zębach. „Solony u nas, nie żadną z kopalni” — mówi baca i patrzy, czy to usłyszałeś.', cost: 8, heal: 25 } },
 ];
 
 export function buildMassif(collision: CollisionWorld): Massif {

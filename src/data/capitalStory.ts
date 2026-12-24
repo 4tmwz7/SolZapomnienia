@@ -1,3 +1,4 @@
+import { HILL_SHOPS, hillAt } from './hillShops';
 import type {
   ArtifactDef,
   DialogueChoice,
@@ -3978,6 +3979,45 @@ export const CAPITAL_PHOTO_CONTRACTS: CapitalPhotoContract[] = [
     saltBonusHint: 'Kryształ na szczycie wieży zegarowej.',
     publishedCaption: 'Fot. Hydro. „Władza czuwa”. W oknie widać cztery filiżanki.',
   },
+  {
+    id: 'photo_hill_maszt',
+    title: 'Trzysta metrów w pionie',
+    clientLine: 'Maja: „Telewizja robi reportaż o nas, my zrobimy o telewizji. Będzie krótszy”.',
+    brief: 'Maszt RTCN z odciągami, z podwórka sklepu „Pod Masztem”. Najlepiej o zmierzchu, kiedy zapalają światła dla samolotów.',
+    ...hillAt(HILL_SHOPS[3], -12, 9),
+    radius: 24,
+    bestHours: [16, 19],
+    rewardZloty: 4200,
+    saltBonus: 6,
+    saltBonusHint: 'Biały nalot na odciągach. W tej okolicy sól bierze się nawet z anteny.',
+    publishedCaption: 'Fot. Hydro. „Odbiór dobry”. Pod spodem list czytelnika, że wcale nie.',
+  },
+  {
+    id: 'photo_hill_ogorek',
+    title: 'Kurs według uznania',
+    clientLine: 'Maja: „Podobno jeszcze jeździ. Sfotografuj, zanim ktoś go umyje”.',
+    brief: 'Autobus „ogórek” na przystanku przy Szosie Zdrojowej, z walizkami na dachu. Rano, zanim kierowca skończy śniadanie.',
+    ...hillAt(HILL_SHOPS[2], 6, 11),
+    radius: 14,
+    bestHours: [6, 9],
+    rewardZloty: 3400,
+    saltBonus: 5,
+    saltBonusHint: 'Sól na progach. Zdrojowa posypywana od 1962 roku, latem też.',
+    publishedCaption: 'Fot. Hydro. „Punktualnie, czyli kiedyś”. Kierowca wyciął i powiesił nad lusterkiem.',
+  },
+  {
+    id: 'photo_hill_kreta',
+    title: 'Góra z tarasu',
+    clientLine: 'Maja: „Zrób mi pocztówkę. Taką, żeby ciocia uwierzyła, że tu się wypoczywa”.',
+    brief: 'Góra na horyzoncie z tarasu widokowego sklepu „Pod Wydmą”. Barierka może zostać w kadrze, ciocia lubi barierki.',
+    ...hillAt(HILL_SHOPS[0], 18.5, -4.5),
+    radius: 14,
+    bestHours: [15, 18],
+    rewardZloty: 3000,
+    saltBonus: 4,
+    saltBonusHint: 'Szczyt pobielony solą. Na pocztówce będzie śniegiem.',
+    publishedCaption: 'Fot. Hydro. „Pozdrowienia ze wzgórz”. Nakład pocztówki rozszedł się w kioskach w jeden dzień.',
+  },
 ];
 
 export const CAPITAL_SALT_EXCHANGE = {
@@ -4074,6 +4114,15 @@ export interface CapitalCargoRun {
   completionLine: string;
 }
 
+const hillFrom = (i: number): { fromX: number; fromZ: number } => {
+  const p = hillAt(HILL_SHOPS[i], 0, 9);
+  return { fromX: p.x, fromZ: p.z };
+};
+const hillTo = (i: number): { toX: number; toZ: number } => {
+  const p = hillAt(HILL_SHOPS[i], 0, 9);
+  return { toX: p.x, toZ: p.z };
+};
+
 export const CAPITAL_CARGO_RUNS: CapitalCargoRun[] = [
   {
     id: 'cargo_cap_solanka_s47',
@@ -4142,6 +4191,68 @@ export const CAPITAL_CARGO_RUNS: CapitalCargoRun[] = [
     maxBumps: 1,
     dispatcherLine: 'Nie otwierać. Nie siadać na niej. Jeśli zapomnisz, dokąd jedziesz, skręć w stronę komina.',
     completionLine: 'Wróciło pod ziemię, skąd przyszło. Kret zasypał szybik i zapytał, jak się nazywasz. Tak na wszelki wypadek.',
+  },
+  {
+    id: 'cargo_hill_oranzada',
+    title: 'Czterdzieści skrzynek',
+    cargo: 'Oranżada w skrzynkach, 800 butelek',
+    fromName: 'Terminal Solanki, Obwodnica Zachodnia',
+    fromX: 1880,
+    fromZ: -2380,
+    toName: 'GS „Pod Wydmą”, Szosa Nadmorska',
+    ...hillTo(0),
+    timeLimitSec: 525,
+    rewardZloty: 12500,
+    saltBonus: 10,
+    maxBumps: 3,
+    dispatcherLine: 'Delegacja z Zarządu ma tam „przypadkiem” zwiedzać taras. Oranżada musi być przed delegacją.',
+    completionLine: 'Delegacja wypiła sześć skrzynek i zapisała, że podaż odpowiada popytowi.',
+  },
+  {
+    id: 'cargo_hill_szklo',
+    title: 'Szkło wraca do rozlewni',
+    cargo: 'Puste butelki, dwieście kilo i każda dzwoni',
+    fromName: 'GS „Samopomoc Chłopska”, Brzozówka',
+    ...hillFrom(1),
+    toName: 'GS „Pod Wydmą”, przeładunek do rozlewni',
+    ...hillTo(0),
+    timeLimitSec: 380,
+    rewardZloty: 11500,
+    saltBonus: 12,
+    maxBumps: 2,
+    dispatcherLine: 'Pani Krysia ze skupu policzyła osobiście. Każdą. Dwa razy. Ma pan jej numer, gdyby coś brzęknęło.',
+    completionLine: 'Wszystkie całe. W jednej był list. Oddałem na pocztę, niech płynie dalej.',
+  },
+  {
+    id: 'cargo_hill_automat',
+    title: 'Automat na wzgórze',
+    cargo: 'Flipper „Odrzutowiec”, waga sto dziesięć kilo',
+    fromName: 'GS „Pod Wydmą”, odbiór z kurortu',
+    ...hillFrom(0),
+    toName: 'GS „Zdrojanka”, Szosa Zdrojowa',
+    ...hillTo(2),
+    timeLimitSec: 560,
+    rewardZloty: 17500,
+    saltBonus: 14,
+    maxBumps: 2,
+    dispatcherLine: 'W kurorcie po sezonie, więc automat jedzie w góry. Kierownik salonu dzwonił trzy razy. Prosi nie potrząsać, bo się zapisze TILT.',
+    completionLine: 'Działa. Rekord ustawił kierownik i nikomu nie da zagrać do niedzieli.',
+  },
+  {
+    id: 'cargo_hill_szpule',
+    title: 'Cztery szpule',
+    cargo: 'Film w blaszanych puszkach, jeszcze ciepły',
+    fromName: 'Remiza w Lipowcu, wczorajszy seans',
+    fromX: 2600,
+    fromZ: -10500,
+    toName: 'GS „Pod Masztem”, kino objazdowe',
+    ...hillTo(3),
+    timeLimitSec: 310,
+    rewardZloty: 10500,
+    saltBonus: 18,
+    maxBumps: 3,
+    dispatcherLine: 'Dzieciaki siedzą na ławkach od obiadu. Oglądają prześcieradło. Mówią, że powolna akcja.',
+    completionLine: 'Zdążył pan na dobranockę. Najmłodszy pytał, czy pan też jest z filmu.',
   },
 ];
 
