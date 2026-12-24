@@ -102,11 +102,17 @@ vec3 lanePaving(vec3 c, vec4 lane, vec2 p) {
     c *= 1.0 - 0.2 * smoothstep(0.62, 0.8, lnNoise(p / 1.9 + 21.0));
   } else if (kind == 7) {
     // droga polna: dwie ubite koleiny, trawa pośrodku i po brzegach
+    // brzeg postrzępiony: kępy i łachy ziemi wchodzą na pobocze, więc nie widać taśmy położonej na trawie
+    float rag = lnNoise(p * 0.9 + 5.0) * 0.5 + lnNoise(p * 3.7) * 0.3 + lnNoise(p * 14.0) * 0.2;
+    float rim = lane.z - side - (rag - 0.12) * min(1.25, lane.z * 0.5);
+    float grit = mix(0.5, lnNoise(p * 31.0) * 0.55 + lnHash(floor(p * 58.0)) * 0.45, near);
+    if (rim < (grit - 0.35) * 0.5) discard;
+    c = mix(c, vec3(0.105, 0.085, 0.05), (1.0 - smoothstep(0.0, 0.75, rim)) * 0.7);
     float rut = 1.0 - smoothstep(0.22, 0.52, abs(side - 0.86) + (mid - 0.5) * 0.24);
     float grass = smoothstep(0.38, 0.62, fine * 0.5 + mid * 0.6) * (1.0 - rut);
     c *= (0.7 + 0.55 * fine) * (0.86 + 0.26 * big);
     c = mix(c, c * vec3(0.74, 0.70, 0.66), rut * 0.75);
-    c = mix(c, vec3(0.085, 0.115, 0.03) * (0.7 + 0.7 * fine), grass * mix(0.75, 1.0, smoothstep(1.3, 2.2, side)));
+    c = mix(c, vec3(0.085, 0.115, 0.03) * (0.7 + 0.7 * fine), grass * mix(0.75, 0.55, smoothstep(1.2, 1.9, side)));
   } else if (kind == 8) {
     // farba na jezdni: przetarta i popękana
     float worn = smoothstep(0.52, 0.74, lnNoise(p * 3.1) * 0.55 + lnNoise(p / 2.2 + 17.0) * 0.6);
