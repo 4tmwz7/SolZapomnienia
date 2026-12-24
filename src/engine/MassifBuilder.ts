@@ -8,6 +8,7 @@
  */
 
 import * as THREE from 'three';
+import { patchLanes } from './paving';
 import { cullInstances } from './InstanceCulling';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GROUND, type CollisionWorld } from './Collision';
@@ -1389,11 +1390,12 @@ export function buildMassif(collision: CollisionWorld): Massif {
   far.frustumCulled = false;
   group.add(far, crest);
 
-  const roadMat = farFog(new THREE.MeshStandardMaterial({ map: mats.road.map, vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), false);
+  const path = (): THREE.MeshStandardMaterial => farFog(new THREE.MeshStandardMaterial({ map: mats.road.map, vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), false);
   const markMat = farFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }), false);
 
-  buildRoads(c, roadMat, markMat);
-  buildTrails(c, roadMat);
+  // UV wstęgi to metry przez trzy: x w poprzek, y wzdłuż drogi
+  buildRoads(c, patchLanes(path(), 'vec4(vMapUv.y * 3.0, vMapUv.x * 3.0, 3.25, 6.0)'), patchLanes(markMat, 'vec4(0.0, 0.0, 1000.0, 8.0)'));
+  buildTrails(c, path());
   buildLakes(c);
   const streams = buildStreams(c);
   const smoke = buildShelter(c);

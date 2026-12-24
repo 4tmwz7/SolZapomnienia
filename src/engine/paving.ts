@@ -8,10 +8,9 @@
 import * as THREE from 'three';
 
 /** Nawierzchnie rozróżniane w shaderze. */
-export const SURF = { PLAIN: 0, ASPHALT: 1, SLABS: 2, COBBLE: 3, GRAVEL: 4, CHEQUER: 5 } as const;
+export const SURF = { PLAIN: 0, ASPHALT: 1, SLABS: 2, COBBLE: 3, GRAVEL: 4, CHEQUER: 5, ROAD: 6, TRACK: 7, PAINT: 8 } as const;
 
 const FRAG = /* glsl */ `
-varying vec4 vLane;
 varying vec2 vLaneXZ;
 float lnHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float lnNoise(vec2 p) {
@@ -27,10 +26,12 @@ float lnJoint(vec2 p, vec2 s, float w, float px) {
 vec3 lanePaving(vec3 c, vec4 lane, vec2 p) {
   int kind = int(lane.w + 0.5);
   if (kind == 0) return c;
+  // pobocze szosy: ta sama taśma, tylko dalej od osi
+  if (kind == 6 && abs(lane.y) > lane.z && lane.z < 500.0) kind = 4;
   float px = max(length(fwidth(p)) * 0.7, 1e-4);
   float near = 1.0 - smoothstep(0.05, 0.3, px), side = abs(lane.y);
   float big = lnNoise(p / 13.0), mid = lnNoise(p / 2.7), fine = mix(0.5, lnNoise(p * 9.0) * 0.6 + lnNoise(p * 23.0) * 0.4, near);
-  if (kind == 1) {
+  if (kind == 1 || kind == 6) {
     c *= (0.86 + 0.3 * big) * (0.66 + 0.68 * fine) * (0.93 + 0.14 * mid);
     // koleiny wyślizgane przez koła, brud i piach pod krawężnikiem
     float half_ = lane.z, track = abs(abs(side - half_ * 0.5) - 0.78);
@@ -53,6 +54,11 @@ vec3 lanePaving(vec3 c, vec4 lane, vec2 p) {
     float crack = 1.0 - smoothstep(wide, wide + 0.006 + px, abs(v) / slope);
     c *= 1.0 - 0.6 * crack * smoothstep(0.5, 0.66, lnNoise(p / 9.0 + 31.0)) * near;
     c *= 1.0 - 0.4 * smoothstep(0.74, 0.88, lnNoise(p / 1.3 + 57.0)) * smoothstep(0.5, 0.8, big);
+    if (kind == 6) {
+      // wykruszony brzeg szosy
+      c = mix(c, vec3(0.15, 0.13, 0.10) * (0.7 + 0.6 * fine), smoothstep(0.0, 0.12, side - half_ + 0.42 * lnNoise(p / 0.8 + 3.0)) * 0.8 * step(half_, 500.0));
+      return c;
+    }
     // studzienki
     float well = floor(lane.x / 37.0);
     vec2 o = vec2(lane.x - (well + 0.5) * 37.0, lane.y - (lnHash(vec2(well, 7.0)) - 0.5) * half_);
@@ -94,6 +100,17 @@ vec3 lanePaving(vec3 c, vec4 lane, vec2 p) {
     c *= mix(1.0, 0.86 + 0.26 * lnHash(id), 1.0 - smoothstep(0.2, 0.6, px)) * (0.86 + 0.24 * big) * (0.86 + 0.28 * fine);
     c = mix(c, vec3(0.10, 0.09, 0.075), max(lnJoint(q, vec2(0.5), 0.007, px) * 0.55, lnJoint(q, vec2(2.0), 0.016, px) * 0.8));
     c *= 1.0 - 0.2 * smoothstep(0.62, 0.8, lnNoise(p / 1.9 + 21.0));
+  } else if (kind == 7) {
+    // droga polna: dwie ubite koleiny, trawa pośrodku i po brzegach
+    float rut = 1.0 - smoothstep(0.22, 0.52, abs(side - 0.86) + (mid - 0.5) * 0.24);
+    float grass = smoothstep(0.38, 0.62, fine * 0.5 + mid * 0.6) * (1.0 - rut);
+    c *= (0.7 + 0.55 * fine) * (0.86 + 0.26 * big);
+    c = mix(c, c * vec3(0.74, 0.70, 0.66), rut * 0.75);
+    c = mix(c, vec3(0.085, 0.115, 0.03) * (0.7 + 0.7 * fine), grass * mix(0.75, 1.0, smoothstep(1.3, 2.2, side)));
+  } else if (kind == 8) {
+    // farba na jezdni: przetarta i popękana
+    float worn = smoothstep(0.52, 0.74, lnNoise(p * 3.1) * 0.55 + lnNoise(p / 2.2 + 17.0) * 0.6);
+    c = mix(c * (0.86 + 0.2 * fine), vec3(0.055, 0.053, 0.05), worn * 0.72 * near);
   } else {
     c *= (0.72 + 0.5 * fine) * (0.86 + 0.28 * mid);
     c *= 1.0 - 0.25 * smoothstep(0.55, 0.75, big);
@@ -102,16 +119,42 @@ vec3 lanePaving(vec3 c, vec4 lane, vec2 p) {
 }
 `;
 
-export function patchLanes<T extends THREE.Material>(mat: T): T {
+/** Deszcz na nawierzchniach: `wet` 0..1, `sky` to barwa nieba odbita w mokrej jezdni. Ustawia silnik gry. */
+export const rainOnRoads = { wet: { value: 0 }, sky: { value: new THREE.Color(0x8a949c) } };
+
+/**
+ * Dokłada nawierzchnie do materiału. Bez `lane` siatka musi mieć atrybut `aLane`; z `lane` podajemy
+ * wyrażenie GLSL typu vec4 z położenia `vLaneXZ` albo z `vMapUv` (drogi bez dodatkowych danych).
+ */
+export function patchLanes<T extends THREE.MeshStandardMaterial>(mat: T, lane = ''): T {
   const base = mat.onBeforeCompile, key = mat.customProgramCacheKey.call(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
-    shader.vertexShader = 'attribute vec4 aLane;\nvarying vec4 vLane;\nvarying vec2 vLaneXZ;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLane = aLane;\n  vLaneXZ = position.xz;');
+    shader.uniforms.uRoadWet = rainOnRoads.wet;
+    shader.uniforms.uRoadSky = rainOnRoads.sky;
+    shader.vertexShader = (lane ? '' : 'attribute vec4 aLane;\nvarying vec4 vLane;\n') + 'varying vec2 vLaneXZ;\n'
+      + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n  ${lane ? '' : 'vLane = aLane;'}\n  vLaneXZ = position.xz;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + FRAG)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = lanePaving(diffuseColor.rgb, vLane, vLaneXZ);');
+      .replace('#include <common>', '#include <common>\n' + (lane ? '' : 'varying vec4 vLane;\n') + 'uniform float uRoadWet;\nuniform vec3 uRoadSky;\nfloat roadPool = 0.0;\n' + FRAG)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+  {
+    vec4 ln = ${lane || 'vLane'};
+    diffuseColor.rgb = lanePaving(diffuseColor.rgb, ln, vLaneXZ);
+    if (uRoadWet > 0.01) {
+      // kałuże zbierają się w koleinach i zagłębieniach, reszta tylko ciemnieje
+      float pit = lnNoise(vLaneXZ / 3.4 + 71.0) * 0.62 + lnNoise(vLaneXZ / 0.9 + 13.0) * 0.38;
+      roadPool = smoothstep(0.60, 0.68, pit) * uRoadWet;
+      diffuseColor.rgb *= 1.0 - uRoadWet * mix(0.36, 0.62, roadPool);
+    }
+  }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, mix(0.42, 0.08, roadPool), uRoadWet);')
+      .replace('#include <opaque_fragment>', /* glsl */ `if (uRoadWet > 0.01) {
+    float graze = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 4.0);
+    outgoingLight = mix(outgoingLight, uRoadSky, uRoadWet * mix(0.30, 0.86, roadPool) * graze + roadPool * 0.05);
+  }
+  #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => key + '|lanes';
+  mat.customProgramCacheKey = () => key + '|lanes' + lane;
   return mat;
 }
 

@@ -8,6 +8,8 @@
  */
 
 import * as THREE from 'three';
+import { patchLanes } from './paving';
+import { twoFaced } from './twoFaced';
 import { mottleGround } from './weathering';
 import { treeKit, type TreeItem } from './landTrees';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -207,7 +209,9 @@ function makeMaterials() {
   const paint = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
   return {
     ground: mottleGround(std(0xffffff, { map: grain, vertexColors: true, roughness: 1 }, 7)),
-    asphalt: std(0x55534f, { map: asphaltMap, roughness: 0.82 }, 6),
+    // jezdnia A-47, dalej dojazd do Szybu-7; place obok nie mają osi
+    asphalt: patchLanes(std(0x55534f, { map: asphaltMap, roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }, 6), `(vLaneXZ.y > -2415.0 && abs(vLaneXZ.x - ${HIGHWAY_X.toFixed(1)}) < ${ROAD_HALF.toFixed(1)}
+      ? vec4(vLaneXZ.y, vLaneXZ.x - ${HIGHWAY_X.toFixed(1)}, ${ROAD_HALF.toFixed(1)}, 6.0) : vec4(vLaneXZ.yx, 1000.0, 6.0))`),
     gravel: std(0x7b705c, { map: asphaltMap, ...paint }, 3),
     lane: std(0xd9d5c6, { emissive: 0x2a2924, ...paint, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
     steel: std(0x9a9d98, { metalness: 0.45, roughness: 0.6 }),
@@ -556,12 +560,11 @@ function buildKmPosts(c: Ctx): void {
     const plate = new THREE.PlaneGeometry(0.8, 0.4);
     const uv = plate.getAttribute('uv');
     for (let k = 0; k < uv.count; k++) uv.setX(k, (uv.getX(k) + i) / count);
-    plate.translate(x, Y + 1.25, z);
-    plates.push(plate);
+    plates.push(twoFaced(plate).translate(x, Y + 1.25, z));
   }
   addInstanced(c.group, new THREE.BoxGeometry(0.26, 0.9, 0.18), c.mats.white, posts, false);
   addInstanced(c.group, new THREE.BoxGeometry(0.28, 0.14, 0.2), c.mats.red, caps, false);
-  const mesh = new THREE.Mesh(mergeGeometries(plates)!, applyAtmosphere(new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.8, side: THREE.DoubleSide })));
+  const mesh = new THREE.Mesh(mergeGeometries(plates)!, applyAtmosphere(new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.8 })));
   c.group.add(mesh);
 }
 

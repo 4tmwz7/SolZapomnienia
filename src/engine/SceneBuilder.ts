@@ -2450,6 +2450,14 @@ function terrainVertexColor(s: TerrainSample, x: number, z: number, slope: numbe
   // strome zbocza → goły kamień
   out.lerp(hexed(_tcA, 0x817b6e), smoothstep(0.55, 1.2, slope) * (0.5 + 0.3 * n2));
 
+  // skraj doliny: jaśniejsza, sucha trawa przechodzi w ciemną zieleń krain dookoła (poza doliną autostrady)
+  const rim = smoothstep(1255, 1385, Math.max(Math.abs(x), Math.abs(z)) + (n2 - 0.5) * 60) * (z < -1200 ? smoothstep(200, 300, Math.abs(x - 10)) : 1);
+  if (rim > 0) {
+    out.r *= 1 - 0.42 * rim;
+    out.g *= 1 - 0.24 * rim;
+    out.b *= 1 - 0.46 * rim;
+  }
+
   // szlaki, drogi, nasypy, groble, kładki
   if (s.roadBlend > 0.01) {
     hexed(_tcA, 0x5c5a55).lerp(hexed(_tcB, 0x6b6860), n2);
@@ -3292,19 +3300,23 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       tile.mesh.geometry.setIndex(tile.lods[0]);
     }
 
-    // ── góry za granicą mapy: cztery pasy, po których widać dalszy ciąg pasma zamiast krawędzi świata ──
-    const rings = [0, 14, 34, 60, 95, 140, 200, 280];
+    // ── skraj doliny: pas zszywający jej siatkę z rzadszą siatką krain dookoła ──
+    // Idzie po prawdziwym gruncie, a na nieregularnym brzegu nurkuje pod sąsiednią ziemię.
+    const rings = [-8, 0, 5, 10, 1, 2];
     const H = WORLD_HALF_SIZE;
-    const N = 168;
+    const N = 350;
     for (let sideId = 0; sideId < 4; sideId++) {
       const pos: number[] = [];
       const nor: number[] = [];
       const col: number[] = [];
       const spl: number[] = [];
       const idx: number[] = [];
-      for (const out of rings) {
+      rings.forEach((ring, r) => {
         for (let i = 0; i <= N; i++) {
-          const along = (-1 + (2 * i) / N) * (H + out);
+          const t = -1 + (2 * i) / N;
+          const wide = 14 + 9 * Math.sin(i * 0.37 + sideId * 2) + 7 * Math.sin(i * 0.83 + sideId);
+          const out = r < 4 ? ring : Math.max(10.5, wide) + (r === 4 ? 0 : 7);
+          const along = t * (H + out);
           const px = sideId === 0 ? along : sideId === 1 ? H + out : sideId === 2 ? -along : -H - out;
           const pz = sideId === 0 ? -H - out : sideId === 1 ? along : sideId === 2 ? H + out : -along;
           const s = sampleTerrain(px, pz);
@@ -3312,18 +3324,22 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
           const gx = (getTerrainHeight(px + e, pz) - getTerrainHeight(px - e, pz)) / (2 * e);
           const gz = (getTerrainHeight(px, pz + e) - getTerrainHeight(px, pz - e)) / (2 * e);
           const slope = Math.hypot(gx, gz);
+          s.height = getTerrainHeight(px, pz);
           terrainVertexColor(s, px, pz, slope, tmp);
           terrainSplat(s, px, pz, slope, sp);
-          pos.push(px, s.height - (out > 0 ? 0 : 0.4) - (out >= 280 ? 60 : 0), pz);
+          // pierwszy rząd pod kaflem doliny, ostatni głęboko pod sąsiednim gruntem
+          pos.push(px, s.height + (r === 0 ? -2.5 : r === 5 ? -6 : 0.12), pz);
           const inv = 1 / Math.hypot(slope, 1);
           nor.push(-gx * inv, inv, -gz * inv);
           // 4 składowe jak w kaflach: ten sam materiał i program
           col.push(tmp.r, tmp.g, tmp.b, 1);
           spl.push(sp.x, sp.y, sp.z, sp.w);
         }
-      }
+      });
       for (let r = 0; r < rings.length - 1; r++) {
         for (let i = 0; i < N; i++) {
+          // na autostradzie grunt układa jej własna siatka
+          if (sideId === 0 && Math.abs((-1 + (2 * i) / N) * H - 10) < 236) continue;
           const a = r * (N + 1) + i;
           const b = a + N + 1;
           idx.push(a, a + 1, b, a + 1, b + 1, b);

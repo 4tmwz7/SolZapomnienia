@@ -58,6 +58,7 @@ import { HdrOutput } from './HdrOutput';
 import { PostPipeline } from './PostPipeline';
 import { patchThreeShaders, sortOpaque } from './ShaderPatches';
 import { packGeometries } from './packGeometry';
+import { rainOnRoads } from './paving';
 import { updateSceneMatrices } from './SceneMatrices';
 import { updateInstanceCulling } from './InstanceCulling';
 import {
@@ -6860,6 +6861,9 @@ export class GameEngine {
     this.wxHemiIntensity += (p.hemiIntensity - this.wxHemiIntensity) * k;
     this.wxExposure += (p.exposure - this.wxExposure) * k;
     this.wxRain += (p.rain - this.wxRain) * k;
+    // jezdnie mokną w kilka sekund, schną w minutę
+    const soak = this.weatherKind === 'rain' ? 1 : 0;
+    rainOnRoads.wet.value += (soak - rainOnRoads.wet.value) * Math.min(1, dt * (soak ? 0.25 : 0.03));
     const stormTarget = this.weatherKind === 'salt_storm' ? 1 : 0;
     this.saltStormBlend += (stormTarget - this.saltStormBlend) * k;
 
@@ -6907,6 +6911,7 @@ export class GameEngine {
     this.hemiLight.intensity = this.wxHemiIntensity * this.todHemiMul;
     this.renderer.toneMappingExposure = this.wxExposure * this.todExpoMul;
     this.outdoorBackground.copy(this.outdoorFog.color).lerp(this.todZenith, 0.5);
+    rainOnRoads.sky.value.copy(this.outdoorBackground);
 
     // wspólna atmosfera, niebo i woda (ShaderMaterial — nie reagują na światła sceny)
     const glare = 1 - 0.7 * night;

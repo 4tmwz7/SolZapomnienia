@@ -5,6 +5,7 @@
  * w bezruchu, poza zasięgiem komórek nic.
  */
 import * as THREE from 'three';
+import { twoFaced } from './twoFaced';
 import { cullInstances, instancesChanged } from './InstanceCulling';
 import { inCity } from '../data/cityStreets';
 import { LIFE_BARKS, LIFE_NIGHT_BARKS } from '../data/worldLife';
@@ -171,10 +172,10 @@ export class WorldLife {
       if (!MOVING_PROPS.has(kind)) cullInstances(pool.mesh);
       this.props.set(kind, pool);
     }
-    const plane = new THREE.PlaneGeometry(1, 0.5);
+    const plane = twoFaced(new THREE.PlaneGeometry(1, 0.5));
     for (const [lines, bg, fg] of SIGN_TEXTS) {
       const tex = createSignTexture(lines, bg, fg);
-      const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.3, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       this.signs.push(this.pool(plane, mat, 50));
     }
     this.fleet = bakeVehicles(FLEET);

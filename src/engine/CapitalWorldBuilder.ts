@@ -18,6 +18,8 @@ import { makeShrub } from './SceneBuilder';
 import { makeTwigs } from './ProceduralTextures';
 import { leafMaterial, treeKit, type TreeItem, type Wood } from './landTrees';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { patchLanes } from './paving';
+import { twoFaced } from './twoFaced';
 import { GROUND, type CollisionWorld, type LiveBox, type Shape } from './Collision';
 import { applyAtmosphere } from './Shaders';
 import { getHighwayZoneHeight } from './HighwayZoneBuilder';
@@ -992,8 +994,8 @@ function makeAssets() {
   materials.push(glow, bulb);
 
   const ground = patchCityGround(patchFields(std({ vertexColors: true, map: grain, roughness: 1 })));
-  const surface = std({ vertexColors: true, map: grain, roughness: 0.86, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const marking = std({ vertexColors: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const surface = patchLanes(std({ vertexColors: true, map: grain, roughness: 0.86, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  const marking = patchLanes(std({ vertexColors: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
   const water = std({ color: 0x2c4a52, roughness: 0.12, metalness: 0.35, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
 
   const points = (color: number, size: number, opacity: number): THREE.PointsMaterial => {
@@ -1027,8 +1029,8 @@ function makeAssets() {
   for (const [name, p] of Object.entries(prefabs)) kinds[name] = { geo: p.geo, mat: facade, cast: true };
   for (const [name, c] of Object.entries(CAR_SHAPES)) kinds[name] = { geo: carGeometry(c.body, c.glass, c.w, 0xffffff, c.axle), mat: carPaint, cast: true };
 
-  const signCache = new Map<string, { geo: THREE.PlaneGeometry; mat: THREE.Material }>();
-  const sign = (lines: string[], w: number, h: number, bg: string, fg: string): { geo: THREE.PlaneGeometry; mat: THREE.Material } => {
+  const signCache = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material }>();
+  const sign = (lines: string[], w: number, h: number, bg: string, fg: string): { geo: THREE.BufferGeometry; mat: THREE.Material } => {
     const key = `${lines.join('|')}:${w}:${h}:${bg}:${fg}`;
     let s = signCache.get(key);
     if (s) return s;
@@ -1047,7 +1049,7 @@ function makeAssets() {
       g.font = `bold ${size}px "Arial Narrow", "DejaVu Sans Condensed", Arial, sans-serif`;
       lines.forEach((line, i) => g.fillText(line, cw / 2, ch / 2 + (i - (lines.length - 1) / 2) * size * 1.14, cw * 0.92));
     }));
-    s = { geo: new THREE.PlaneGeometry(w, h), mat: std({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.45, side: THREE.DoubleSide }) };
+    s = { geo: twoFaced(new THREE.PlaneGeometry(w, h)), mat: std({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.45 }) };
     signCache.set(key, s);
     return s;
   };
@@ -1095,26 +1097,32 @@ interface Chunk {
 interface Inst { x: number; y: number; z: number; ry: number; sx: number; sy: number; sz: number; color: number; pitch?: number; roll?: number }
 const tilt = { pitch: 0, roll: 0 };
 
+/** Nawierzchnia rozpoznawana po kolorze, którym jest rysowana. */
+const LANE_KIND: Readonly<Record<number, number>> = { 0x3a3937: 6, 0x6f695c: 4, 0x8a775a: 7, 0x93805c: 7, 0xe4e0d0: 8 };
+
 class Surface {
   pos: number[] = [];
   col: number[] = [];
+  /** droga wzdłuż, odległość od osi, połowa szerokości, rodzaj (`SURF` w paving.ts) */
+  lane: number[] = [];
   private readonly c = new THREE.Color();
+
+  private put(p: number[], kind: number): void {
+    this.pos.push(p[0], p[1], p[2]);
+    this.col.push(this.c.r, this.c.g, this.c.b);
+    // plac bez osi: rodzaj nawierzchni z koloru, bez kolein i krawężnika
+    this.lane.push(p[0], p[2], 1000, kind);
+  }
 
   /** Czworokąt a-b-c-d (przeciwnie do zegara patrząc z góry). */
   quad(a: number[], b: number[], c: number[], d: number[], hex: number): void {
     this.c.set(hex);
-    for (const p of [a, b, c, a, c, d]) {
-      this.pos.push(p[0], p[1], p[2]);
-      this.col.push(this.c.r, this.c.g, this.c.b);
-    }
+    for (const p of [a, b, c, a, c, d]) this.put(p, LANE_KIND[hex] ?? 0);
   }
 
   tri(a: number[], b: number[], c: number[], hex: number): void {
     this.c.set(hex);
-    for (const p of [a, b, c]) {
-      this.pos.push(p[0], p[1], p[2]);
-      this.col.push(this.c.r, this.c.g, this.c.b);
-    }
+    for (const p of [a, b, c]) this.put(p, LANE_KIND[hex] ?? 0);
   }
 
   /** Wstęga wzdłuż odcinka; `off` przesuwa ją w bok, wysokość z `height` co `step` metrów. */
@@ -1133,6 +1141,12 @@ class Surface {
       const t0 = i / n;
       const t1 = (i + 1) / n;
       this.quad(at(t0, -1), at(t0, 1), at(t1, 1), at(t1, -1), hex);
+      // droga wzdłuż liczona z położenia, więc kolejne odcinki łączą się bez szwu
+      const alongX = Math.abs(bx_ - ax) > Math.abs(bz - az);
+      const run = (t: number): number => (alongX ? lerp(ax, bx_, t) : lerp(az, bz, t));
+      const a = run(t0), b = run(t1), kind = LANE_KIND[hex] ?? 0;
+      this.lane.length -= 24;
+      for (const [u, s] of [[a, -1], [a, 1], [b, 1], [a, -1], [b, 1], [b, -1]]) this.lane.push(u, off + s * half, half, kind);
     }
   }
 
@@ -1147,6 +1161,7 @@ class Surface {
       uv[j + 1] = this.pos[i + 2] / 6;
     }
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('aLane', new THREE.Float32BufferAttribute(this.lane, 4));
     g.computeVertexNormals();
     g.computeBoundingSphere();
     const m = new THREE.Mesh(g, mat);
