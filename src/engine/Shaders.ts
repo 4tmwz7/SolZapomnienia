@@ -157,8 +157,12 @@ float atmosAmount(vec3 wp, float dist) {
   float low = exp(-max(wp.y - uAtWater, 0.0) * 0.085);
   float d = uAtDensity * dist * mix(0.92, 1.42, low);
   // kurtyna na granicy zasiegu; szczyty i wieze przebijaja ja dluzej niz nizina
-  float veil = smoothstep(uAtRange * 0.62, uAtRange, dist) * (1.0 - 0.8 * smoothstep(16.0, 62.0, wp.y));
-  veil *= 1.0 - uAtOpen * smoothstep(1400.0, 1700.0, max(abs(wp.x), abs(wp.z)));
+  float edge = max(abs(wp.x), abs(wp.z));
+  // stoki wokol doliny wystaja ponad przyziemna mgle razem z lasem; gesta mgla pogodowa zakrywa je tak jak dotad
+  float clearHill = smoothstep(9.0, 46.0, wp.y) * (1.0 - smoothstep(1500.0, 1800.0, edge)) * (1.0 - smoothstep(0.0032, 0.0058, uAtDensity));
+  d *= 1.0 - 0.6 * clearHill;
+  float veil = smoothstep(uAtRange * 0.62, uAtRange, dist) * (1.0 - 0.8 * smoothstep(16.0, 62.0, wp.y)) * (1.0 - clearHill);
+  veil *= 1.0 - uAtOpen * smoothstep(1400.0, 1700.0, edge);
   return 1.0 - exp(-d * d) * (1.0 - veil);
 }
 `;
@@ -404,6 +408,9 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
     float dist = length(vAtPos - cameraPosition);
     vec4 g1 = texture2D(uAtGround, vAtPos.xz / 5.2);
     vec4 g2 = texture2D(uAtGround, vec2(vAtPos.z, -vAtPos.x) / 29.0 + 0.37);
+    // otoczaki w tej skali miałyby metr i udawałyby bruk na łąkach
+    float broad = atNoise(vAtPos.xz * 0.043 + 5.0), patchy = atNoise(vAtPos.xz * 0.29 + 11.0) * 0.6 + atNoise(vAtPos.xz * 0.81) * 0.4;
+    g2.z = 0.28 + 0.42 * patchy;
     vec4 w = max(vAtSplat * (0.35 + g1 * 0.9 + g2 * 0.4) - 0.2 * max(max(vAtSplat.x, vAtSplat.y), max(vAtSplat.z, vAtSplat.w)), 0.0);
     w /= max(w.x + w.y + w.z + w.w, 1e-3);
     float near = dot(w, g1);
@@ -414,6 +421,10 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
     // jesienna trawa: sloma na zdzblach, wilgotna zielen w glebi
     vec3 grassTint = mix(vec3(0.74, 0.92, 0.60), vec3(1.30, 1.10, 0.70), smoothstep(0.22, 0.66, near * 0.55 + far * 0.6));
     diffuseColor.rgb *= mix(vec3(1.0), grassTint, w.x);
+    // łaty: płowa trawa, wilgotna zieleń i prześwitująca ziemia
+    vec3 mottle = mix(vec3(0.80, 0.92, 0.70), vec3(1.24, 1.10, 0.86), smoothstep(0.3, 0.7, broad));
+    mottle = mix(mottle, vec3(0.74, 0.62, 0.50), smoothstep(0.60, 0.78, patchy) * 0.7);
+    diffuseColor.rgb *= mix(vec3(1.0), mottle, w.x * (0.4 + 0.6 * fade));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.69, 0.62) * (0.55 + near * 0.7), w.w * 0.42);
     atHeight = near * (1.0 - smoothstep(9.0, 42.0, dist)) * mix(mix(0.075, 0.042, w.z), 0.04, w.x);
     atRough = -w.y * 0.16 * smoothstep(0.62, 0.3, near);
@@ -485,9 +496,18 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
     // swiezo odslonieta, mokra powierzchnia nad lustrem wody
     float up = vAtPos.y - uAtWater;
     float wob = sin(vAtPos.x * 0.7 + vAtPos.z * 0.4) * 0.07 + sin(vAtPos.z * 1.3) * 0.05;
-    float wet = smoothstep(0.62, 0.05, up + wob);
-    diffuseColor.rgb *= mix(1.0, 0.46, wet);
-    atRough -= wet * 0.5;
+    #ifdef AT_GROUND
+      // mul wygladzony woda, lustra stoja tylko w zaglebieniach: caly mokry grunt blyszczalby jak chrom
+      float wet = smoothstep(0.46, 0.05, up + wob);
+      float pool = smoothstep(0.52, 0.66, atNoise(vAtPos.xz * 0.31 + 3.0) * 0.7 + atNoise(vAtPos.xz * 1.1) * 0.3);
+      diffuseColor.rgb *= mix(1.0, mix(0.70, 0.46, pool), wet);
+      atRough -= wet * mix(0.14, 0.56, pool);
+      atHeight *= 1.0 - wet * mix(0.45, 0.92, pool);
+    #else
+      float wet = smoothstep(0.62, 0.05, up + wob);
+      diffuseColor.rgb *= mix(1.0, 0.46, wet);
+      atRough -= wet * 0.5;
+    #endif
   }
   #endif`,
     );

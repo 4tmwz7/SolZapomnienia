@@ -10,12 +10,12 @@ import { freshPrints, trodden } from './footprints';
 import { path } from './placeProps';
 import { weatherMaterial } from './weathering';
 import { GROUND, type CollisionWorld, type LiveBox, type Shape } from './Collision';
-import { applyAtmosphere } from './Shaders';
+import { ATMOSPHERE, applyAtmosphere } from './Shaders';
 import { getTerrainHeight } from './Terrain';
 import { massifCover } from './massifTerrain';
 import { mountainCover } from './MountainZoneBuilder';
 import { highwayCover } from './HighwayZoneBuilder';
-import { makeLog, makeRock, makeShrub, makeTuft } from './SceneBuilder';
+import { makeLog, makeRock, makeShrub, makeTuft, valleyTurf } from './SceneBuilder';
 import { makeGrassTuft, makeReeds, makeTwigs } from './ProceduralTextures';
 import { Kit, blob, merge, paint, textPlane, type Sign } from './wildKit';
 import { RIVER_LINE, ROAD_HALF, ROAD_LINES, clamp, lakeLevelOf, pointInPoly, hash2, inWildForest, lerp, noise, smooth, wildReserved } from './wildTerrain';
@@ -452,15 +452,25 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
   const blades = pool(geo(makeBlades()), bladeMat, 7000, false);
   const BC = 12;
   const bladeCells = new Map<number, Float32Array>();
-  let bladeX = Infinity, bladeZ = Infinity;
+  let bladeX = Infinity, bladeZ = Infinity, bladeWater = 0;
   const bladeCell = (i: number, j: number): Float32Array => {
     const x0 = i * BC, z0 = j * BC;
     const list: number[] = [];
-    if (Math.abs(x0 + 6) < 1430 && Math.abs(z0 + 6) < 1430) return new Float32Array(0);
-    const lawn = urbanGap(x0 + BC / 2, z0 + BC / 2) < BC && inCity(x0 + BC / 2, z0 + BC / 2) ? cityLawn(x0, z0, BC) : null;
-    if (!lawn && urbanSquare(x0, z0, BC)) return new Float32Array(0);
+    const dale = Math.abs(x0 + 6) < 1394 && Math.abs(z0 + 6) < 1394;
+    if (!dale && Math.abs(x0 + 6) < 1406 && Math.abs(z0 + 6) < 1406) return new Float32Array(0);
+    const lawn = !dale && urbanGap(x0 + BC / 2, z0 + BC / 2) < BC && inCity(x0 + BC / 2, z0 + BC / 2) ? cityLawn(x0, z0, BC) : null;
+    if (!dale && !lawn && urbanSquare(x0, z0, BC)) return new Float32Array(0);
     const hs: number[] = [];
     for (let b = 0; b <= 4; b++) for (let a = 0; a <= 4; a++) hs.push(getTerrainHeight(x0 + a * 3, z0 + b * 3));
+    // dolina ma własny grunt: udział trawy z siatki 3 m, tak samo jak wysokość
+    const turf: number[] = [];
+    if (dale) {
+      for (let b = 0; b <= 4; b++) for (let a = 0; a <= 4; a++) {
+        const at = b * 5 + a, near = Math.max(Math.abs(hs[at] - hs[a < 4 ? at + 1 : at - 1]), Math.abs(hs[at] - hs[b < 4 ? at + 5 : at - 5])) / 3;
+        turf.push(valleyTurf(x0 + a * 3, z0 + b * 3, near));
+      }
+      if (Math.max(...turf) < 0.05) return new Float32Array(0);
+    }
     const step = 0.62 / Math.sqrt(quality.dense);
     const n = Math.floor(BC / step);
     for (let a = 0; a < n; a++) {
@@ -481,6 +491,12 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         const y = lerp(lerp(hs[at], hs[at + 1], fu), lerp(hs[at + 5], hs[at + 6], fu), fv);
         // wysoko w górach i na plaży trawy już nie ma
         const zone = zoneCover(x, z, y);
+        if (dale && !zone) {
+          const t = lerp(lerp(turf[at], turf[at + 1], fu), lerp(turf[at + 5], turf[at + 6], fu), fv);
+          if (h > t * (0.55 + lush * 0.6) || y < 0.5 || trodden(x, z) || collision.resolveCircle(x, z, 0.12, GROUND)) continue;
+          list.push(x, y, z, (0.5 + lush * 0.7 + h * 0.3) * (0.55 + 0.45 * t), h);
+          continue;
+        }
         if (zone < 0 || (zone === 1 && h > 0.45) || (zone && Math.hypot(hs[at + 1] - hs[at], hs[at + 5] - hs[at]) > 2.9)) continue;
         if ((!zone && y > 900) || urbanGap(x, z) < 1.5 || roadEdge(x, z) < 0.7 || waterEdge(x, z) < 0.4) continue;
         const crop = standingCrop(x, z);
@@ -510,11 +526,22 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
       for (let j = j0; j <= j1; j++) {
         const list = bladeCells.get(ckey(i, j));
         if (!list) continue;
+        const dale = Math.abs(i * BC + 6) < 1394 && Math.abs(j * BC + 6) < 1394;
         for (let n = 0; n < list.length; n += 5) {
           const dx = list[n] - px, dz = list[n + 2] - pz;
           if (dx * dx + dz * dz > (R + 5) * (R + 5)) continue;
+          // pod wodą rozlewiska trawy nie widać, a pływałaby na wierzchu
+          if (dale && list[n + 1] < ATMOSPHERE.uAtWater.value - 0.15) continue;
           const s = list[n + 3], h = list[n + 4];
-          put(blades, list[n], list[n + 1] - 0.02, list[n + 2], s, s * (0.75 + ((h * 17) % 1) * 0.55), h * 47, tint.setRGB(0.86 + ((h * 29) % 1) * 0.3, 0.9 + ((h * 13) % 1) * 0.2, 0.82 + ((h * 7) % 1) * 0.2));
+          tint.setRGB(0.86 + ((h * 29) % 1) * 0.3, 0.9 + ((h * 13) % 1) * 0.2, 0.82 + ((h * 7) % 1) * 0.2);
+          if (dale) {
+            // w dolinie trwa późna jesień: połacie wyschniętych źdźbeł między zielonymi
+            const dry = clamp((noise(list[n] / 17, list[n + 2] / 17, 527) - 0.3) * 2.2 + (h - 0.3) * 0.5, 0, 1);
+            tint.r *= 1 + 1.15 * dry;
+            tint.g *= 0.96 + 0.42 * dry;
+            tint.b *= 1.1 + 0.5 * dry;
+          }
+          put(blades, list[n], list[n + 1] - 0.02, list[n + 2], s, s * (0.75 + ((h * 17) % 1) * 0.55), h * 47, tint);
         }
       }
     }
@@ -1016,6 +1043,11 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         coverX = px;
         coverZ = pz;
       }
+    }
+    // fabuła opuszcza i podnosi wodę także wtedy, gdy gracz stoi w miejscu
+    if (Math.abs(ATMOSPHERE.uAtWater.value - bladeWater) > 0.25 && Math.abs(px) < 1430 && Math.abs(pz) < 1430) {
+      bladeWater = ATMOSPHERE.uAtWater.value;
+      if (bladeX < 1e6) bladeX = px + 10;
     }
     if (Math.abs(px - bladeX) > 3.5 || Math.abs(pz - bladeZ) > 3.5) {
       if (refreshBlades(px, pz, Math.abs(px - bladeX) > 60 || Math.abs(pz - bladeZ) > 60 ? 40 : 3)) {

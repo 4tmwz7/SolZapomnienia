@@ -2327,10 +2327,10 @@ const OUTER_GROUND: Partial<Record<RegionId, { a: number; b: number; patch: numb
   las_utopionych: { a: 0x4b4c38, b: 0x6a6343, patch: 0x3a372b, amount: 0.65, splat: [0.6, 0.85, 0, 0] },
   cmentarz_parafialny: { a: 0x63664c, b: 0x8a8468, patch: 0xc4bda8, amount: 0.5, splat: [0.8, 0.1, 0.15, 0.35] },
   osada_rybacka: { a: 0x7a705a, b: 0x9d9174, patch: 0x5b5141, amount: 0.45, splat: [0.42, 0.45, 0.25, 0] },
-  wyspa_radarowa: { a: 0x5a5e47, b: 0x7b775e, patch: 0x6f6d64, amount: 0.5, splat: [0.75, 0, 0.45, 0] },
+  wyspa_radarowa: { a: 0x5a5e47, b: 0x7b775e, patch: 0x6f6d64, amount: 0.5, splat: [0.95, 0, 0.18, 0] },
   zatopiona_katedra: { a: 0x7b7a68, b: 0xa7a28d, patch: 0xd3ccb8, amount: 0.65, splat: [0.42, 0.2, 0.2, 0.75] },
   miasteczko_widmo: { a: 0x55604f, b: 0x7f8168, patch: 0x7c8a8c, amount: 0.5, splat: [0.95, 0, 0.15, 0] },
-  bunkier_hydrologii: { a: 0x565b4a, b: 0x777461, patch: 0x6d6c66, amount: 0.5, splat: [0.7, 0.1, 0.4, 0] },
+  bunkier_hydrologii: { a: 0x565b4a, b: 0x777461, patch: 0x6d6c66, amount: 0.5, splat: [0.85, 0.1, 0.2, 0] },
   wielki_most: { a: 0x5f5a4b, b: 0x857a64, patch: 0x574d41, amount: 0.55, splat: [0.5, 0.25, 0.5, 0] },
   solna_pustynia: { a: 0xd2ccbc, b: 0xeae5d8, patch: 0xc3bcaa, amount: 0.4, splat: [0, 0, 0.04, 0] },
 };
@@ -2363,8 +2363,8 @@ function terrainVertexColor(s: TerrainSample, x: number, z: number, slope: numbe
 
   // dzicz — podmokłe łąki i rozlewisko
   if (s.wildWeight > 0.001) {
-    hexed(_tcA, 0x5d5a48).lerp(hexed(_tcB, 0x4d4a3e), n1);
-    _tcA.lerp(hexed(_tcB, 0x70694f), smoothstep(0.6, 0.86, n2) * 0.4);
+    hexed(_tcA, 0x66684a).lerp(hexed(_tcB, 0x54563c), n1);
+    _tcA.lerp(hexed(_tcB, 0x7d7452), smoothstep(0.6, 0.86, n2) * 0.4);
     acc(_tcA, s.wildWeight);
   }
 
@@ -2495,7 +2495,7 @@ function terrainVertexColor(s: TerrainSample, x: number, z: number, slope: numbe
     else if (Math.hypot(x + 250, z + 76) < 9) { fc = 0x8a8578; strength = 0.55; }
     else if (Math.hypot(x - 495, z + 37) < 26) { fc = 0x716858; strength = 0.6; }
     else if (Math.abs(x + 300) < 34 && z > -487 && z < -464) { fc = 0x86816f; strength = 0.5; }
-    else if (Math.hypot(x - 519, z + 442) < 44) { fc = 0x7d7c72; strength = 0.55; }
+    else if (Math.hypot(x - 519, z + 442) < 44) { fc = 0x7d7c72; strength = 0.3; }
     else if (Math.hypot(x - CEMETERY_GATE.x, z - CEMETERY_GATE.z) < 14) { fc = 0x7f7a68; strength = 0.5; }
     else if (Math.abs(x - CATHEDRAL_POS.x) < 74 && z > 960 && z < 1124) { fc = 0xbab3a0; strength = 0.62; }
     else if (Math.hypot(x - MIRROR_SQUARE.x, z - MIRROR_SQUARE.z) < 84) { fc = 0x6f7272; strength = 0.85; }
@@ -2540,6 +2540,14 @@ function damCrest(s: TerrainSample, h: number): number {
   return smoothstep(0.35, 0.7, s.influences.elektrownia_wodna ?? 0) * smoothstep(DAM_FACE.crest - 0.7, DAM_FACE.crest - 0.15, h);
 }
 
+const _turf = new THREE.Vector4();
+/** Ile trawy rośnie w punkcie doliny (0–1): od wierzchołków gruntu, bez dróg, placów, błota i soli. */
+export function valleyTurf(x: number, z: number, slope: number): number {
+  const s = sampleTerrain(x, z);
+  const g = terrainSplat(s, x, z, slope, _turf);
+  return smoothstep(0.12, 0.42, g.x / (g.x + g.y + g.z + g.w)) * (1 - smoothstep(0.12, 0.4, s.pathBlend)) * (1 - smoothstep(0.55, 0.92, s.flatBlend));
+}
+
 /** Udziały detalu gruntu: trawa, glina, szuter, sól (mieszane w shaderze terenu). */
 function terrainSplat(s: TerrainSample, x: number, z: number, slope: number, out: THREE.Vector4): THREE.Vector4 {
   const inf = s.influences;
@@ -2548,9 +2556,9 @@ function terrainSplat(s: TerrainSample, x: number, z: number, slope: number, out
   const n2 = noise2(x * 0.13 + 7.1, z * 0.13 - 3.4, 5);
   const high = smoothstep(2.4, 3.1, h);
   let grass =
-    (inf.stary_przyplaw ?? 0) + (inf.nowy_brzeg ?? 0) * 0.9 + (inf.archipelag_kapliczek ?? 0) * (0.15 + 0.75 * high) + s.wildWeight * 0.75 +
+    (inf.stary_przyplaw ?? 0) + (inf.nowy_brzeg ?? 0) * 0.9 + (inf.archipelag_kapliczek ?? 0) * (0.15 + 0.75 * high) + s.wildWeight * 1.05 +
     (inf.wiezienie_solne ?? 0) * 0.45 + (inf.zatopiona_stacja ?? 0) * 0.45 + (inf.cmentarzysko_barek ?? 0) * 0.35 + (inf.solne_wyrobiska ?? 0) * 0.25;
-  let mud = 0.3 + (inf.dno_rzeki ?? 0) * 0.75 + (inf.zatopiona_stacja ?? 0) * 0.4 + (inf.cmentarzysko_barek ?? 0) * 0.5 + smoothstep(0.55, 0.85, n2) * 0.35;
+  let mud = 0.3 - 0.17 * high + (inf.dno_rzeki ?? 0) * 0.75 + (inf.zatopiona_stacja ?? 0) * 0.4 + (inf.cmentarzysko_barek ?? 0) * 0.5 + smoothstep(0.55, 0.85, n2) * 0.35;
   let gravel = 0.12 + (inf.wiezienie_solne ?? 0) * 0.6;
   let salt = (inf.solne_wyrobiska ?? 0) * smoothstep(0.45, 0.95, s.baseHeight + (n1 - 0.5) * 0.4) * 1.3 + (inf.dno_rzeki ?? 0) * smoothstep(0.5, 0.85, n2) * 0.7;
   for (const id of OUTER_IDS) {
@@ -2576,7 +2584,7 @@ function terrainSplat(s: TerrainSample, x: number, z: number, slope: number, out
   grass = Math.max(grass, smoothstep(13, 30, h) * 0.9);
   let wet = 0;
   for (const wl of [4.8, 2.3, 0.2]) wet = Math.max(wet, 1 - smoothstep(0.1, 0.75, Math.abs(h - wl)));
-  grass *= (1 - smoothstep(0.15, 0.75, hard)) * (1 - smoothstep(0.25, 0.85, s.trailBlend) * 0.85) * (1 - steep) * (1 - wet * 0.65) * (1 - s.flatBlend * 0.45) * smoothstep(0.25, 0.8, h);
+  grass *= (1 - smoothstep(0.15, 0.75, hard)) * (1 - smoothstep(0.25, 0.85, s.trailBlend) * 0.85) * (1 - steep) * (1 - wet * (0.65 - 0.4 * s.wildWeight)) * (1 - s.flatBlend * 0.45) * smoothstep(0.25 - 0.15 * s.wildWeight, 0.8 - 0.3 * s.wildWeight, h);
   gravel += hard * 1.3 + steep * (h > 20 ? 0.45 : 0.9) + s.flatBlend * 0.25;
   mud += s.trailBlend * 0.6 + wet * 0.6;
   return out.set(grass * (0.7 + n1 * 0.6), mud, gravel, salt);
