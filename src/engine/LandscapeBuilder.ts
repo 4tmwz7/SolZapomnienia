@@ -6,6 +6,7 @@
 
 import { inCity } from '../data/cityStreets';
 import * as THREE from 'three';
+import { arrival, rushNow } from './arrival';
 import { freshPrints, trodden } from './footprints';
 import { path } from './placeProps';
 import { weatherMaterial } from './weathering';
@@ -962,6 +963,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
   let queue: Array<[number, number]> = [];
   let job: Generator<void, void, void> | null = null;
   let centerKey = '';
+  let rush = false;
   let jobKey = '';
   let nearX = Infinity, nearZ = Infinity;
   let coverX = Infinity, coverZ = Infinity;
@@ -1079,6 +1081,14 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         cells.delete(k);
         changed = true;
       }
+      if (job) {
+        // rozpoczęty kafel, od którego gracz uciekł (teleport), nie może blokować pilnych
+        const [jx, jz] = jobKey.split(':').map(Number);
+        if (Math.max(Math.abs(jx - pcx), Math.abs(jz - pcz)) > CELL_RADIUS) {
+          job = null;
+          jobKey = '';
+        }
+      }
       queue = [];
       for (let dx = -CELL_RADIUS; dx <= CELL_RADIUS; dx++) {
         for (let dz = -CELL_RADIUS; dz <= CELL_RADIUS; dz++) {
@@ -1090,9 +1100,10 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
     }
     // po starcie i teleporcie najbliższe kafle od razu, potem po kawałku na klatkę
     const jumped = Math.abs(px - nearX) > 250 || Math.abs(pz - nearZ) > 250;
+    rush = jumped || (rush && arrival.on);
     const urgent = (cx: number, cz: number): boolean => {
       const x0 = cx * CELL, z0 = cz * CELL;
-      return jumped && Math.hypot(Math.max(x0 - px, 0, px - x0 - CELL), Math.max(z0 - pz, 0, pz - z0 - CELL)) < quality.near + 40;
+      return rush && Math.hypot(Math.max(x0 - px, 0, px - x0 - CELL), Math.max(z0 - pz, 0, pz - z0 - CELL)) < quality.near + 40;
     };
     for (let guard = 0; guard < 4000; guard++) {
       if (!job) {
@@ -1108,7 +1119,11 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         jobKey = '';
         changed = true;
       }
-      if (!now) break;
+      if (!now) {
+        rush = false;
+        break;
+      }
+      if (!rushNow()) break;
     }
 
     if (changed || Math.abs(px - nearX) > 18 || Math.abs(pz - nearZ) > 18) {
@@ -1138,7 +1153,8 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
     if (stale) coverDirty = true;
     if (coverDirty || Math.abs(px - coverX) > 7 || Math.abs(pz - coverZ) > 7) {
       const far = Math.abs(px - coverX) > 120 || Math.abs(pz - coverZ) > 120;
-      coverDirty = !refreshCover(px, pz, far ? 60 : 2);
+      coverDirty = !refreshCover(px, pz, far ? (arrival.on ? 12 : 60) : 2);
+      if (coverDirty && far) arrival.pending = true;
       if (!coverDirty) {
         coverX = px;
         coverZ = pz;
@@ -1150,10 +1166,10 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
       if (bladeX < 1e6) bladeX = px + 10;
     }
     if (Math.abs(px - bladeX) > 3.5 || Math.abs(pz - bladeZ) > 3.5) {
-      if (refreshBlades(px, pz, Math.abs(px - bladeX) > 60 || Math.abs(pz - bladeZ) > 60 ? 40 : 3)) {
+      if (refreshBlades(px, pz, Math.abs(px - bladeX) > 60 || Math.abs(pz - bladeZ) > 60 ? (arrival.on ? 10 : 40) : 3)) {
         bladeX = px;
         bladeZ = pz;
-      }
+      } else if (Math.abs(px - bladeX) > 60 || Math.abs(pz - bladeZ) > 60) arrival.pending = true;
     }
     if (changed || Math.abs(px - boxX) > 15 || Math.abs(pz - boxZ) > 15) {
       boxX = px;

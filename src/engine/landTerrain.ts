@@ -123,12 +123,15 @@ let gapGrid: Float32Array | null = null;
 function distToLine(x: number, z: number, pts: ReadonlyArray<readonly [number, number]>): number {
   let best = Infinity;
   for (let i = 1; i < pts.length; i++) {
-    const [ax, az] = pts[i - 1];
+    const ax = pts[i - 1][0], az = pts[i - 1][1];
     const dx = pts[i][0] - ax, dz = pts[i][1] - az;
-    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
-    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+    const ox = x - ax, oz = z - az;
+    let t = (ox * dx + oz * dz) / (dx * dx + dz * dz || 1);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = ox - dx * t, ez = oz - dz * t, d2 = ex * ex + ez * ez;
+    if (d2 < best) best = d2;
   }
-  return best;
+  return Math.sqrt(best);
 }
 
 /** Odległość od zabudowy Solnogrodu (obrys i obwodnica); 0 w mieście. Próbkowana co 40 m. */

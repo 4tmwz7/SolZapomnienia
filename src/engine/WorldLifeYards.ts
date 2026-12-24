@@ -4,6 +4,7 @@
  * ścieżki i drobiazgi do 350 m. Wszystko instancjonowane, układ kwartału jest deterministyczny i liczony raz.
  */
 import * as THREE from 'three';
+import { arrival, rushNow, sliceEnd } from './arrival';
 import { leafySkin } from './weathering';
 import { cullInstances, instancesChanged } from './InstanceCulling';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -229,8 +230,11 @@ function buildBlock(i: number, j: number): Block {
   const keeps = cityKeepPoints().filter((k) => Math.abs(k.x - mx) < 160 + k.r && Math.abs(k.z - mz) < 160 + k.r);
   const taken: Array<[number, number, number]> = [];
   const free = (x: number, z: number, r: number): boolean => {
-    for (const [tx, tz, tr] of taken) if (Math.abs(x - tx) < r + tr && Math.abs(z - tz) < r + tr) return false;
-    for (const k of keeps) if (Math.abs(x - k.x) < r + 4 && Math.abs(z - k.z) < r + 4) return false;
+    for (let i = 0; i < taken.length; i++) {
+      const t = taken[i], reach = r + t[2];
+      if (Math.abs(x - t[0]) < reach && Math.abs(z - t[1]) < reach) return false;
+    }
+    for (let i = 0; i < keeps.length; i++) if (Math.abs(x - keeps[i].x) < r + 4 && Math.abs(z - keeps[i].z) < r + 4) return false;
     return inCity(x, z) && cityOpen(x, z, r) && !inPlaza(x, z, r);
   };
   const put = (list: Item[], x: number, z: number, r: number, it: Item): boolean => {
@@ -519,6 +523,9 @@ export class CityYards {
     this.lastX = Infinity;
   }
 
+  /** ile najbliższych kwartałów trzeba jeszcze zbudować pilnie (po teleporcie) */
+  private rush = 0;
+
   update(px: number, pz: number): void {
     const jumped = Math.abs(px - this.lastX) > 200 || Math.abs(pz - this.lastZ) > 200;
     if (jumped || Math.abs(px - this.lastX) > 30 || Math.abs(pz - this.lastZ) > 30) {
@@ -535,14 +542,15 @@ export class CityYards {
       this.queue.sort((a, b) => Math.hypot(a[0] * BLOCK + 125 - px, a[1] * BLOCK + 125 - pz) - Math.hypot(b[0] * BLOCK + 125 - px, b[1] * BLOCK + 125 - pz));
     }
     // po teleporcie najbliższe kwartały od razu, reszta w budżecie klatki
-    const until = performance.now() + 3;
-    let sync = jumped ? 9 : 0;
-    while (this.queue.length && (sync-- > 0 || performance.now() < until)) {
+    const until = sliceEnd(3);
+    this.rush = jumped ? 9 : arrival.on ? this.rush : 0;
+    while (this.queue.length && (this.rush > 0 ? rushNow() : performance.now() < until)) {
+      if (this.rush > 0) this.rush--;
       const [i, j] = this.queue.shift()!;
       this.blocks.set(i * 10000 + j, buildBlock(i, j));
       this.dirty = true;
     }
-    if (this.dirty && (jumped || !this.queue.length || (this.blocks.size & 31) === 0)) this.fill(px, pz);
+    if (this.dirty && ((jumped && !this.rush) || !this.queue.length || (this.blocks.size & 31) === 0)) this.fill(px, pz);
   }
 
   private fill(px: number, pz: number): void {

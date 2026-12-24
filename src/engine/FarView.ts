@@ -4,10 +4,12 @@
  */
 
 import * as THREE from 'three';
+import { sliceEnd } from './arrival';
 import { CAPITAL_CITY_BOUNDS, PROVINCE_VILLAGES } from './CapitalWorldBuilder';
 import { WILD_LAKES } from '../data/wildlands';
 import { pointInPoly } from './wildTerrain';
 import { getTerrainHeight } from './Terrain';
+import { farHeight, inMassif } from './massifTerrain';
 import { AIRPORT_MAP, inAirport } from '../data/airport';
 import { coastX, SEA_Y } from './SeaBuilder';
 import { CITY_RING, inCity, cityAreaAt } from '../data/cityStreets';
@@ -27,6 +29,9 @@ const hash = (a: number, b: number): number => {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
+
+/** Góry mają własną sylwetkę: zgrubna wysokość zamiast liczenia ich dokładnych kafli (100 ms na sztukę). */
+const ground = (x: number, z: number): number => (inMassif(x, z) ? farHeight(x, z) : getTerrainHeight(x, z));
 
 /** Wycięcia na strefy rysowane osobno. */
 const CUT_RECTS = [[-1400, 1400, -1400, 1400], [-230, 250, -2620, -545], [-2260, -105, -3560, -1540], [8400, 15000, -15000, -9200]];
@@ -157,34 +162,53 @@ export function buildFarView(parent: THREE.Object3D): FarView {
   const N = 300;
   const heights = new Float32Array((N + 1) * (N + 1));
   for (let j = 0; j <= N; j++) {
-    for (let i = 0; i <= N; i++) heights[j * (N + 1) + i] = getTerrainHeight(-15000 + i * STEP, -15000 + j * STEP);
-    yield;
+    for (let i = 0; i <= N; i++) {
+      if (i % 75 === 0) yield;
+      heights[j * (N + 1) + i] = ground(-15000 + i * STEP, -15000 + j * STEP);
+    }
   }
   // kolory z tekstury (ok. 29 m na piksel), żeby działki, lasy i rzeki miały prawdziwe kształty
   const map = yield* paintProvince();
   const pos = new Float32Array((N + 1) * (N + 1) * 3);
   const uv = new Float32Array((N + 1) * (N + 1) * 2);
-  const index: number[] = [];
+  const normal = new Float32Array((N + 1) * (N + 1) * 3);
+  const index = new Uint32Array(N * N * 6);
+  let ni = 0;
+  const level = (i: number, j: number): number => {
+    const wx = -15000 + i * STEP, wz = -15000 + j * STEP;
+    // nieco niżej niż prawdziwy teren, żeby nie przebijać obiektów stałych
+    return wx < coastX(wz) ? SEA_Y - 1.2 : heights[j * (N + 1) + i] - 3;
+  };
   for (let j = 0; j <= N; j++) {
+    if (j % 6 === 5) yield;
     for (let i = 0; i <= N; i++) {
       const at = j * (N + 1) + i;
       const wx = -15000 + i * STEP;
       const wz = -15000 + j * STEP;
-      // nieco niżej niż prawdziwy teren, żeby nie przebijać obiektów stałych
-      pos.set([wx, wx < coastX(wz) ? SEA_Y - 1.2 : heights[at] - 3, wz], at * 3);
-      uv.set([i / N, 1 - j / N], at * 2);
+      pos[at * 3] = wx;
+      pos[at * 3 + 1] = level(i, j);
+      pos[at * 3 + 2] = wz;
+      uv[at * 2] = i / N;
+      uv[at * 2 + 1] = 1 - j / N;
+      // normalna prosto z różnic wysokości sąsiadów
+      const i0 = Math.max(0, i - 1), i1 = Math.min(N, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(N, j + 1);
+      const gx = (level(i1, j) - level(i0, j)) / ((i1 - i0) * STEP), gz = (level(i, j1) - level(i, j0)) / ((j1 - j0) * STEP);
+      const l = Math.sqrt(gx * gx + gz * gz + 1);
+      normal[at * 3] = -gx / l;
+      normal[at * 3 + 1] = 1 / l;
+      normal[at * 3 + 2] = -gz / l;
       if (i === N || j === N) continue;
       const mx = wx + STEP / 2;
       const mz = wz + STEP / 2;
       if (CUT_RECTS.some(([x0, x1, z0, z1]) => mx > x0 && mx < x1 && mz > z0 && mz < z1)) continue;
-      index.push(at, at + N + 1, at + 1, at + N + 1, at + N + 2, at + 1);
+      for (const v of [at, at + N + 1, at + 1, at + N + 1, at + N + 2, at + 1]) index[ni++] = v;
     }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geo.setIndex(index);
-  geo.computeVertexNormals();
+  geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  geo.setIndex(new THREE.BufferAttribute(index.slice(0, ni), 1));
   geo.computeBoundingSphere();
   const landMat = holed(new THREE.MeshLambertMaterial({ map }));
   group.add(new THREE.Mesh(geo, landMat));
@@ -211,7 +235,7 @@ export function buildFarView(parent: THREE.Object3D): FarView {
       const key = `${Math.floor(x / 5000)}:${Math.floor(z / 5000)}`;
       let list = tiles.get(key);
       if (!list) tiles.set(key, (list = []));
-      list.push(x, getTerrainHeight(x, z) - 3.5, z, h, own === 'bor' ? 0 : own === 'brzezina' ? 2 : 3);
+      list.push(x, ground(x, z) - 3.5, z, h, own === 'bor' ? 0 : own === 'brzezina' ? 2 : 3);
     }
   }
   const fm = new THREE.Matrix4();
@@ -256,8 +280,9 @@ export function buildFarView(parent: THREE.Object3D): FarView {
     group,
     update(x, z, agl) {
       if (job) {
-        const end = performance.now() + 5;
-        while (job && performance.now() < end) if (job.next().done) job = null;
+        const end = sliceEnd(5);
+        do if (job.next().done) job = null;
+        while (job && performance.now() < end);
       }
       group.visible = agl > 12 || Math.abs(x) > 1400 || Math.abs(z) > 1400;
       const x0 = (Math.floor(x / 500) - 2) * 500;

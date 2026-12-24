@@ -5,6 +5,7 @@
  */
 
 import * as THREE from 'three';
+import { TileLoader, arrival, rushNow } from './arrival';
 import { weatherMaterial } from './weathering';
 import { WILD_DAM, WILD_FORESTS, WILD_PLACES, WILD_PONDS } from '../data/wildlands';
 import { GROUND, type CollisionWorld, type LiveBox, type Shape } from './Collision';
@@ -624,7 +625,8 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
   const grove = (x: number, z: number): number => noise(x / 230, z / 230, 305) * 0.8 + noise(x / 70, z / 70, 306) * 0.2;
   const POLIGON = WILD_PLACES.find((p) => p.kind === 'poligon')!;
   const KINDS: TreeKind[] = ['swierk', 'sosna', 'brzoza', 'dab'];
-  const buildCell = (cx: number, cz: number): TreeCell => {
+  /** Kafel lasu w porcjach (`yield`), żeby nie zatrzymywać klatki. */
+  function* buildCell(cx: number, cz: number): Generator<void, TreeCell, void> {
     const root = new THREE.Group();
     const cell: TreeCell = { group: root, boxes: [], meshes: [], woods: null };
     const items: TreeItem[] = [];
@@ -654,6 +656,7 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
       return e + (node(i, j + 1) - e) * (1 - fu) + (node(i + 1, j) - e) * (1 - fv);
     };
     for (let i = 0; i < n; i++) {
+      if (i % 3 === 2) yield;
       for (let j = 0; j < n; j++) {
         const gx = cx * n + i;
         const gz = cz * n + j;
@@ -707,6 +710,8 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
       items.push(it);
       trunk(it.x, it.z, 0.35 * it.s);
     }
+    yield;
+    // dalej bez przerw: drzewa rejestrują się we wspólnym zestawie
     if (items.length) {
       cell.woods = kit3.cluster(items);
       root.add(cell.woods.group);
@@ -718,7 +723,7 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     ]) if (im) cell.meshes.push(im);
     group.add(root);
     return cell;
-  };
+  }
   const dropCell = (c: TreeCell): void => {
     group.remove(c.group);
     for (const im of c.meshes) im.dispose();
@@ -842,12 +847,17 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
   // ── pętla ──
   const owned = new Set<LiveBox>();
   let treeKey = '';
-  let queue: Array<[number, number]> = [];
   let lastX = Infinity;
   let lastZ = Infinity;
   let lastT = 0;
   let dirty = true;
   let stripCursor = 0;
+  /** po teleporcie: pilne są drogi, stawy i miejsca tuż obok */
+  let rush = false;
+  const loader = new TileLoader<TreeCell>(buildCell, (cx, cz, cell) => {
+    cells.set(`${cx}:${cz}`, cell);
+    dirty = true;
+  });
 
   const refreshCollision = (x: number, z: number): void => {
     const others = collision.live.filter((b) => !owned.has(b));
@@ -865,6 +875,8 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     const dt = Math.min(0.1, Math.max(0, t - lastT));
     lastT = t;
     const jumped = Math.abs(playerX - lastX) > 250 || Math.abs(playerZ - lastZ) > 250;
+    rush = jumped || (rush && arrival.on);
+    let left = false;
 
     // miejsca: jedno na klatkę (po teleporcie najbliższe od razu)
     let built = false;
@@ -873,7 +885,11 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
       const d = Math.hypot(playerX - p.x, playerZ - p.z);
       const root = places.get(p.id);
       if (root) root.visible = d < 2400;
-      else if (d < (jumped ? 700 : 1600) && !built) {
+      else if (d < (rush ? 700 : 1600)) {
+        if (built || (rush && !rushNow())) {
+          left ||= rush;
+          continue;
+        }
         buildPlace(i);
         built = true;
       }
@@ -887,7 +903,11 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
       const dz = Math.abs(playerZ - p.z);
       const g = ponds[i].group;
       if (g) g.visible = dx < 1600 && dz < 1600;
-      else if (dx < 1100 && dz < 1100 && (!pondBuilt || (jumped && dx < 600 && dz < 600))) {
+      else if (dx < 1100 && dz < 1100 && (!pondBuilt || (rush && dx < 600 && dz < 600))) {
+        if (rush && !rushNow()) {
+          left = true;
+          continue;
+        }
         buildPond(i);
         pondBuilt = true;
       }
@@ -896,8 +916,13 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     // odcinki dróg
     for (const s of strips) {
       if (s.group) s.group.visible = Math.abs(playerX - s.x) < 2400 && Math.abs(playerZ - s.z) < 2400;
-      else if (jumped && Math.abs(playerX - s.x) < 700 && Math.abs(playerZ - s.z) < 700) buildStrip(s);
+      else if (rush && Math.abs(playerX - s.x) < 700 && Math.abs(playerZ - s.z) < 700) {
+        if (rushNow()) buildStrip(s);
+        else left = true;
+      }
     }
+    if (left) arrival.pending = true;
+    else rush = false;
     for (let k = 0; k < 40; k++) {
       const s = strips[(stripCursor = (stripCursor + 1) % strips.length)];
       if (!s.group && Math.abs(playerX - s.x) < 1500 && Math.abs(playerZ - s.z) < 1500) {
@@ -919,19 +944,9 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
         cells.delete(k);
         dirty = true;
       }
-      queue = [];
-      for (let dx = -TREE_RADIUS; dx <= TREE_RADIUS; dx++) {
-        for (let dz = -TREE_RADIUS; dz <= TREE_RADIUS; dz++) if (!cells.has(`${pcx + dx}:${pcz + dz}`)) queue.push([pcx + dx, pcz + dz]);
-      }
-      queue.sort((a, b) => (a[0] - pcx) ** 2 + (a[1] - pcz) ** 2 - ((b[0] - pcx) ** 2 + (b[1] - pcz) ** 2));
+      loader.retarget(pcx, pcz, TREE_RADIUS, (k) => cells.has(k));
     }
-    let budget = 1;
-    while (queue.length && (budget > 0 || (jumped && Math.max(Math.abs(queue[0][0] - pcx), Math.abs(queue[0][1] - pcz)) <= 1))) {
-      const [cx, cz] = queue.shift()!;
-      cells.set(`${cx}:${cz}`, buildCell(cx, cz));
-      dirty = true;
-      budget--;
-    }
+    loader.run(pcx, pcz, jumped, 3);
     farCenter.value.set(playerX, playerZ);
     kit3.refresh();
     for (const c of cells.values()) c.woods?.update(playerX, playerZ);
@@ -962,6 +977,7 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
   const dispose = (): void => {
     for (const c of cells.values()) dropCell(c);
     cells.clear();
+    loader.clear();
     collision.live = collision.live.filter((b) => !owned.has(b));
     owned.clear();
     for (const s of shapes) s.mask = 0;

@@ -14,6 +14,7 @@
  */
 
 import * as THREE from 'three';
+import { TileLoader } from './arrival';
 import { makeShrub } from './SceneBuilder';
 import { makeTwigs } from './ProceduralTextures';
 import { leafMaterial, treeKit, type TreeItem, type Wood } from './landTrees';
@@ -551,11 +552,14 @@ function riverBridges(): NonNullable<typeof bridges> {
   for (const s of CITY_STREETS) {
     if (s.kind === 'bulwar') continue;
     for (let i = 1; i < s.pts.length; i++) {
-      const [ax, az] = s.pts[i - 1];
-      const [bx, bz] = s.pts[i];
+      const ax = s.pts[i - 1][0], az = s.pts[i - 1][1];
+      const bx = s.pts[i][0], bz = s.pts[i][1];
+      const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), z0 = Math.min(az, bz), z1 = Math.max(az, bz);
       for (let j = 1; j < river.length; j++) {
-        const [cx, cz] = river[j - 1];
-        const [dx, dz] = river[j];
+        const cx = river[j - 1][0], cz = river[j - 1][1];
+        const dx = river[j][0], dz = river[j][1];
+        // prawie wszystkie pary leżą daleko od siebie: szybkie odrzucenie po obrysach
+        if ((cx < x0 && dx < x0) || (cx > x1 && dx > x1) || (cz < z0 && dz < z0) || (cz > z1 && dz > z1)) continue;
         const den = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx);
         if (Math.abs(den) < 1e-6) continue;
         const t = ((cx - ax) * (dz - cz) - (cz - az) * (dx - cx)) / den;
@@ -1277,7 +1281,7 @@ class ChunkBuilder {
 
   // ── teren ──
 
-  private terrain(): void {
+  private *terrain(): Generator<void, void, void> {
     const axis = (from: number, to: number, cuts: number[]): number[] => {
       const set = new Set<number>();
       for (let v = from; v <= to; v += 20) set.add(v);
@@ -1354,6 +1358,7 @@ class ChunkBuilder {
     /** pole: cztery własne wierzchołki komórki, żeby granice upraw były ostre */
     const fieldCells: Array<[number, number, number]> = [];
     for (let j = 0; j < zs.length - 1; j++) {
+      if (j % 4 === 3) yield;
       for (let i = 0; i < nx - 1; i++) {
         if (cut(i, j)) continue;
         const mx = (xs[i] + xs[i + 1]) / 2;
@@ -1382,39 +1387,51 @@ class ChunkBuilder {
       vertex(i, j + 1);
       vertex(i + 1, j + 1);
     }
-    const P = Array.from(pos);
-    const K = Array.from(col);
-    const U = Array.from(uv);
+    yield;
+    let base = nx * zs.length;
+    const total = base + fieldCells.length * 4 + skirt.length;
+    const P = new Float32Array(total * 3), K = new Float32Array(total * 3), U = new Float32Array(total * 2);
+    P.set(pos);
+    K.set(col);
+    U.set(uv);
+    /** kopia wierzchołka `v` na końcu tablic: obniżona o `drop`, z kolorem (r, g, b) */
+    let at = base;
+    const copy = (v: number, drop: number, r: number, g: number, b: number): void => {
+      P[at * 3] = pos[v * 3];
+      P[at * 3 + 1] = pos[v * 3 + 1] - drop;
+      P[at * 3 + 2] = pos[v * 3 + 2];
+      K[at * 3] = r;
+      K[at * 3 + 1] = g;
+      K[at * 3 + 2] = b;
+      U[at * 2] = uv[v * 2];
+      U[at * 2 + 1] = uv[v * 2 + 1];
+      at++;
+    };
     for (const [i, j, crop] of fieldCells) {
-      const base = P.length / 3;
+      base = at;
       // bruzdy i ścieżki technologiczne: co drugi pas odrobinę ciemniejszy
       const stripe = (crop === 1 ? 0.84 : 0.94) + ((i % 2) * (crop === 1 ? 0.16 : 0.06));
       c.set(CROPS[crop]).multiplyScalar(stripe * (0.96 + 0.08 * noise(xs[i] / 130, zs[j] / 130, 64)));
       for (const v of [j * nx + i, j * nx + i + 1, (j + 1) * nx + i, (j + 1) * nx + i + 1]) {
-        P.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
-        K.push(c.r, c.g, c.b);
-        U.push(uv[v * 2], uv[v * 2 + 1]);
+        copy(v, 0, c.r, c.g, c.b);
       }
       index.push(base, base + 2, base + 1, base + 2, base + 3, base + 1);
     }
     for (let s = 0; s < skirt.length; s += 2) {
       const a = skirt[s];
       const b = skirt[s + 1];
-      const base = P.length / 3;
-      for (const v of [a, b]) {
-        P.push(pos[v * 3], pos[v * 3 + 1] - 4, pos[v * 3 + 2]);
-        K.push(col[v * 3], col[v * 3 + 1], col[v * 3 + 2]);
-        U.push(uv[v * 2], uv[v * 2 + 1]);
-      }
+      base = at;
+      for (const v of [a, b]) copy(v, 4, col[v * 3], col[v * 3 + 1], col[v * 3 + 2]);
       index.push(a, b, base, b, base + 1, base);
     }
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(K, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(K, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
     geo.setIndex(index);
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
+    yield;
     landPaint(geo);
     const mesh = new THREE.Mesh(geo, this.a.ground);
     mesh.receiveShadow = true;
@@ -2247,29 +2264,41 @@ class ChunkBuilder {
 
   // ── złożenie ──
 
-  build(): Chunk {
+  /** Kafel powstaje porcjami (`yield`), żeby nie zatrzymywać klatki. */
+  *build(): Generator<void, Chunk, void> {
     const R = CAPITAL_RING;
     const chunk = this.chunk;
     if (this.x1 <= -HALF || this.x0 >= HALF || this.z1 <= -HALF || this.z0 >= HALF) return chunk;
-    this.terrain();
+    yield* this.terrain();
+    yield;
     for (const s of CAPITAL_FOREST_CABINS) if (this.here(s.x, s.z)) this.cabin(s.x, s.z);
     for (const v of VILLAGES) if (this.here(v.x, v.z)) this.village(v.name, v.x, v.z);
     this.services();
     this.landmarks();
+    yield;
     const city = this.x1 > R.minX && this.x0 < R.maxX && this.z1 > R.minZ && this.z0 < R.maxZ;
     if (city) {
       this.river();
+      yield;
       this.parks();
-      for (const dx of [0, 250]) for (const dz of [0, 250]) this.block(this.x0 + dx, this.z0 + dz);
+      yield;
+      for (const dx of [0, 250]) {
+        for (const dz of [0, 250]) {
+          this.block(this.x0 + dx, this.z0 + dz);
+          yield;
+        }
+      }
     }
     this.streetside();
     this.seaRoad();
+    yield;
     if (!(this.x0 >= R.minX && this.x1 <= R.maxX && this.z0 >= R.minZ && this.z1 <= R.maxZ)) this.wilderness();
-    this.flush();
+    yield;
+    yield* this.flush();
     return chunk;
   }
 
-  private flush(): void {
+  private *flush(): Generator<void, void, void> {
     const chunk = this.chunk;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -2299,7 +2328,9 @@ class ChunkBuilder {
         chunk.group.add(low);
         chunk.instanced.push(low);
       }
+      if (list.length > 60) yield;
     }
+    // od tego miejsca bez przerw: drzewa i tłum rejestrują się we wspólnych zestawach
     if (this.trees.length) {
       chunk.wood = treeKit().wood(this.trees);
       chunk.group.add(chunk.wood.group);
@@ -2474,7 +2505,6 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
   group.add(landscape.group);
 
   const chunks = new Map<string, Chunk>();
-  let queue: Array<[number, number]> = [];
   let centerKey = '';
   let lastX = Infinity;
   let lastZ = Infinity;
@@ -2490,29 +2520,29 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
     chunk.group.clear();
   };
 
-  const load = (cx: number, cz: number): void => {
-    const chunk = new ChunkBuilder(assets, cx, cz).build();
-    chunks.set(`${cx}:${cz}`, chunk);
-    group.add(chunk.group);
-    dirty = true;
-  };
-
   const setNear = (chunk: Chunk, near: boolean): void => {
     for (const o of chunk.details) o.visible = near;
   };
 
-  const retarget = (pcx: number, pcz: number): void => {
+  let pcx = 0, pcz = 0;
+  const loader = new TileLoader<Chunk>(
+    (cx, cz) => new ChunkBuilder(assets, cx, cz).build(),
+    (cx, cz, chunk) => {
+      chunks.set(`${cx}:${cz}`, chunk);
+      group.add(chunk.group);
+      setNear(chunk, Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= 1);
+      dirty = true;
+    },
+  );
+
+  const retarget = (): void => {
     for (const [key, chunk] of chunks) {
       if (Math.max(Math.abs(chunk.cx - pcx), Math.abs(chunk.cz - pcz)) <= RADIUS) continue;
       drop(chunk);
       chunks.delete(key);
       dirty = true;
     }
-    queue = [];
-    for (let dx = -RADIUS; dx <= RADIUS; dx++) {
-      for (let dz = -RADIUS; dz <= RADIUS; dz++) if (!chunks.has(`${pcx + dx}:${pcz + dz}`)) queue.push([pcx + dx, pcz + dz]);
-    }
-    queue.sort((p, q) => (p[0] - pcx) ** 2 + (p[1] - pcz) ** 2 - ((q[0] - pcx) ** 2 + (q[1] - pcz) ** 2));
+    loader.retarget(pcx, pcz, RADIUS, (key) => chunks.has(key));
     for (const chunk of chunks.values()) {
       const near = Math.max(Math.abs(chunk.cx - pcx), Math.abs(chunk.cz - pcz)) <= 1;
       setNear(chunk, near);
@@ -2532,23 +2562,16 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
   };
 
   const update = (t: number, playerX: number, playerZ: number): void => {
-    const pcx = Math.floor(playerX / CHUNK_SIZE);
-    const pcz = Math.floor(playerZ / CHUNK_SIZE);
+    pcx = Math.floor(playerX / CHUNK_SIZE);
+    pcz = Math.floor(playerZ / CHUNK_SIZE);
     const key = `${pcx}:${pcz}`;
     const jumped = Math.abs(playerX - lastX) > 250 || Math.abs(playerZ - lastZ) > 250;
     if (key !== centerKey) {
       centerKey = key;
-      retarget(pcx, pcz);
+      retarget();
     }
-    // po starcie i teleporcie od razu 3 × 3, potem po jednym chunku na klatkę
-    let budget = 1;
-    while (queue.length && (budget > 0 || (jumped && Math.max(Math.abs(queue[0][0] - pcx), Math.abs(queue[0][1] - pcz)) <= 1))) {
-      const [cx, cz] = queue.shift()!;
-      load(cx, cz);
-      const near = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= 1;
-      setNear(chunks.get(`${cx}:${cz}`)!, near);
-      budget--;
-    }
+    // po starcie i teleporcie od razu 3 × 3, potem porcjami w budżecie klatki
+    loader.run(pcx, pcz, jumped, 4);
     if (dirty || jumped || Math.abs(playerX - lastX) > 15 || Math.abs(playerZ - lastZ) > 15) {
       refreshCollision(playerX, playerZ);
       lastX = playerX;
@@ -2588,7 +2611,7 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
   const dispose = (): void => {
     for (const chunk of chunks.values()) drop(chunk);
     chunks.clear();
-    queue = [];
+    loader.clear();
     centerKey = '';
     collision.live = collision.live.filter((b) => !owned.has(b));
     owned.clear();

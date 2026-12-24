@@ -7,6 +7,7 @@
  * materiale, więc całe miasteczko to kilkadziesiąt wywołań rysowania, a z dala od brzegu znika.
  */
 import * as THREE from 'three';
+import { rushNow, sliceEnd } from './arrival';
 import { GROUND, type CollisionWorld } from './Collision';
 import { FIAT, bodyPaint, carDistance, carModel, type CarShape } from './parkedCars';
 import { bench, box, cyl, hull, lampPost, merged, paint, quad, rod, roof, tris, umbrella } from './ResortBuilder';
@@ -41,6 +42,47 @@ class Block {
   signs: Geo[] = [];
 }
 
+/** Narożniki szyby (dwa trójkąty) w połówkach szerokości i wysokości. */
+const PANE = [-1, 1, -1, -1, 1, 1, -1, -1, 1, -1, 1, 1];
+
+let cube: { pos: ArrayLike<number>; nor: ArrayLike<number> } | null = null;
+const tone = new THREE.Color();
+
+/**
+ * Prostopadłościany jednego koloru w jednej siatce: po sześć liczb (w, h, d, x, y dołu, z) na sztukę,
+ * całość obrócona o `ry` i przesunięta. Okna i ściany to tysiące sztuk, więc bez obiektów pośrednich.
+ */
+function boxes(list: number[], hex: number, ry = 0, ox = 0, oy = 0, oz = 0): Geo {
+  if (!cube) {
+    const g = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+    cube = { pos: g.getAttribute('position').array, nor: g.getAttribute('normal').array };
+  }
+  const c = Math.cos(ry), s = Math.sin(ry), n = list.length / 6;
+  const pos = new Float32Array(n * 108), nor = new Float32Array(n * 108), rgb = new Float32Array(n * 108);
+  tone.set(hex);
+  let o = 0;
+  for (let b = 0; b < list.length; b += 6) {
+    const w = list[b], h = list[b + 1], d = list[b + 2], x = list[b + 3], y = list[b + 4] + h / 2, z = list[b + 5];
+    for (let i = 0; i < 108; i += 3, o += 3) {
+      const px = cube.pos[i] * w + x, pz = cube.pos[i + 2] * d + z, nx = cube.nor[i], nz = cube.nor[i + 2];
+      pos[o] = px * c + pz * s + ox;
+      pos[o + 1] = cube.pos[i + 1] * h + y + oy;
+      pos[o + 2] = -px * s + pz * c + oz;
+      nor[o] = nx * c + nz * s;
+      nor[o + 1] = cube.nor[i + 1];
+      nor[o + 2] = -nx * s + nz * c;
+      rgb[o] = tone.r;
+      rgb[o + 1] = tone.g;
+      rgb[o + 2] = tone.b;
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+  return g;
+}
+
 /** Budynek liczony w układzie działki: front ku +z, środek w (0, 0), grunt na 0. */
 class Local {
   readonly parts: Geo[] = [];
@@ -63,29 +105,44 @@ class Local {
     this.parts.push(...g);
   }
   box(w: number, h: number, d: number, x: number, y: number, z: number, hex: number): void {
-    this.parts.push(box(w, h, d, x, y, z, hex));
+    this.parts.push(boxes([w, h, d, x, y, z], hex));
   }
   /** okno z ramą i parapetem na ścianie o normalnej `side` (0 przód, 1 tył, 2 lewa, 3 prawa) */
   window(w: number, h: number, u: number, y: number, side: number, at: number, frame = WHITE): void {
-    const g = new THREE.PlaneGeometry(w, h).toNonIndexed();
     // ciemna rama to witryna; sąsiednie szyby jednego sklepu mają ten sam los, więc ten sam towar
     const shop = frame !== WHITE && h > 2 && w > 2, luck = this.rnd();
     this.trade ??= Math.floor(luck * 256) / 256;
-    const at0 = g.getAttribute('position'), pane = new Float32Array(at0.count * 4), half = new Float32Array(at0.count * 2);
-    for (let i = 0; i < at0.count; i++) {
-      pane.set([at0.getX(i), at0.getY(i), shop ? (this.trade + Math.floor(u / 7) * 0.37 + 9) % 1 : luck, shop ? 2 : luck < 0.55 ? 1 : 0], i * 4);
-      half.set([w / 2, h / 2], i * 2);
-    }
-    g.setAttribute('aPane', new THREE.BufferAttribute(pane, 4)).setAttribute('aHalf', new THREE.BufferAttribute(half, 2));
-    const parts = [
-      box(w + 0.22, 0.11, 0.1, 0, h / 2, 0, frame), box(w + 0.34, 0.09, 0.24, 0, -h / 2 - 0.09, 0.06, frame),
-      box(0.11, h, 0.1, -w / 2 - 0.05, -h / 2, 0, frame), box(0.11, h, 0.1, w / 2 + 0.05, -h / 2, 0, frame), box(0.06, h, 0.07, 0, -h / 2, 0.02, frame),
-    ];
     const ry = [0, Math.PI, -Math.PI / 2, Math.PI / 2][side];
     const x = side === 0 ? u : side === 1 ? -u : side === 2 ? -at : at;
     const z = side === 0 ? at : side === 1 ? -at : u;
-    for (const p of parts) this.detail.push(p.rotateY(ry).translate(x, y, z));
-    g.translate(0, 0, 0.03).rotateY(ry).translate(x, y, z);
+    this.detail.push(boxes([
+      w + 0.22, 0.11, 0.1, 0, h / 2, 0,
+      w + 0.34, 0.09, 0.24, 0, -h / 2 - 0.09, 0.06,
+      0.11, h, 0.1, -w / 2 - 0.05, -h / 2, 0,
+      0.11, h, 0.1, w / 2 + 0.05, -h / 2, 0,
+      0.06, h, 0.07, 0, -h / 2, 0.02,
+    ], frame, ry, x, y, z));
+    // szyba: dwa trójkąty 3 cm przed ścianą
+    const c = Math.cos(ry), s = Math.sin(ry);
+    const pos = new Float32Array(18), nor = new Float32Array(18), pane = new Float32Array(24), half = new Float32Array(12);
+    const ware = shop ? (this.trade + Math.floor(u / 7) * 0.37 + 9) % 1 : luck, kind = shop ? 2 : luck < 0.55 ? 1 : 0;
+    for (let i = 0; i < 6; i++) {
+      const px = (PANE[i * 2] * w) / 2, py = (PANE[i * 2 + 1] * h) / 2;
+      pos[i * 3] = px * c + 0.03 * s + x;
+      pos[i * 3 + 1] = py + y;
+      pos[i * 3 + 2] = -px * s + 0.03 * c + z;
+      nor[i * 3] = s;
+      nor[i * 3 + 2] = c;
+      pane[i * 4] = px;
+      pane[i * 4 + 1] = py;
+      pane[i * 4 + 2] = ware;
+      pane[i * 4 + 3] = kind;
+      half[i * 2] = w / 2;
+      half[i * 2 + 1] = h / 2;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)).setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('aPane', new THREE.BufferAttribute(pane, 4)).setAttribute('aHalf', new THREE.BufferAttribute(half, 2));
     this.glass.push(g);
   }
   sign(text: string, w: number, x: number, y: number, z: number): void {
@@ -375,7 +432,7 @@ export function buildSeasideTown(collision: CollisionWorld): SeasideTown {
         const d = Math.hypot(px + 10400, pz - 2400);
         if (d > 6000) return;
         job ??= assemble(collision, group);
-        const until = performance.now() + (d < 1300 ? 1e9 : 4);
+        const until = sliceEnd(4);
         do {
           const step = job.next();
           if (step.done) {
@@ -383,7 +440,7 @@ export function buildSeasideTown(collision: CollisionWorld): SeasideTown {
             job = null;
             break;
           }
-        } while (performance.now() < until);
+        } while (d < 1300 ? rushNow() : performance.now() < until);
       }
       live?.(t, night, px, pz);
     },

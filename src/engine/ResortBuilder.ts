@@ -78,7 +78,11 @@ export function paint(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometr
   const c = new THREE.Color(hex);
   const count = n.getAttribute('position').count;
   const col = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) col.set([c.r, c.g, c.b], i * 3);
+  for (let i = 0; i < col.length; i += 3) {
+    col[i] = c.r;
+    col[i + 1] = c.g;
+    col[i + 2] = c.b;
+  }
   n.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return n;
 }

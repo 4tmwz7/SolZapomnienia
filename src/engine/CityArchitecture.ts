@@ -9,6 +9,7 @@
 
 import { SHOP_GLSL } from './shopDisplay';
 import * as THREE from 'three';
+import { arrival, sliceEnd } from './arrival';
 import { applyAtmosphere } from './Shaders';
 import { BLOCK, CITY_CELLS, planBlock, type BlockPlan, type CityItem } from './CityPlan';
 import { buildCityStreetsMesh } from './CityStreetsMesh';
@@ -121,14 +122,16 @@ function footing(it: CityItem): { y: number; sink: number } {
   return f;
 }
 
+/** Liczb na wierzchołek: położenie, normalna, kolor (po 3), aFac i aB (po 4). */
+const WIDTH = 17;
+/** Bufory robocze wracają tu po zbudowaniu siatki: bez nich każdy kwartał zostawiał megabajty śmieci. */
+const spare: Array<{ data: Float32Array; idx: Uint32Array }> = [];
+
 class Mesher {
-  private readonly pos: number[] = [];
-  private readonly nor: number[] = [];
-  private readonly rgb: number[] = [];
-  private readonly fac: number[] = [];
-  private readonly info: number[] = [];
-  private readonly idx: number[] = [];
+  private data: Float32Array;
+  private idx: Uint32Array;
   private n = 0;
+  private ni = 0;
   // bieżący budynek
   private ox = 0;
   private oz = 0;
@@ -142,7 +145,23 @@ class Mesher {
   private y0 = 0;
   private sink = 0;
 
-  constructor(private readonly atlas: Atlas) {}
+  constructor(private readonly atlas: Atlas) {
+    const old = spare.pop();
+    this.data = old?.data ?? new Float32Array(WIDTH * 16384);
+    this.idx = old?.idx ?? new Uint32Array(32768);
+  }
+
+  private tri(a: number, b: number, c: number): void {
+    if (this.ni + 3 > this.idx.length) {
+      const next = new Uint32Array(this.idx.length * 2);
+      next.set(this.idx);
+      this.idx = next;
+    }
+    this.idx[this.ni] = a;
+    this.idx[this.ni + 1] = b;
+    this.idx[this.ni + 2] = c;
+    this.ni += 3;
+  }
 
   begin(it: CityItem, slot: number): void {
     this.ox = it.x;
@@ -161,12 +180,47 @@ class Mesher {
 
   private v(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, w: number, s: number): number {
     const c = this.cos, t = this.sin;
-    this.pos.push(this.ox + x * c + z * t, this.y0 + y, this.oz - x * t + z * c);
-    this.nor.push(nx * c + nz * t, ny, -nx * t + nz * c);
-    this.rgb.push(col.r, col.g, col.b);
-    this.fac.push(u, v, w, s);
-    this.info.push(this.b0, this.b1, this.seed, this.slot);
+    let o = this.n * WIDTH;
+    if (o + WIDTH > this.data.length) {
+      const next = new Float32Array(this.data.length * 2);
+      next.set(this.data);
+      this.data = next;
+    }
+    const d = this.data;
+    d[o++] = this.ox + x * c + z * t;
+    d[o++] = this.y0 + y;
+    d[o++] = this.oz - x * t + z * c;
+    d[o++] = nx * c + nz * t;
+    d[o++] = ny;
+    d[o++] = -nx * t + nz * c;
+    d[o++] = col.r;
+    d[o++] = col.g;
+    d[o++] = col.b;
+    d[o++] = u;
+    d[o++] = v;
+    d[o++] = w;
+    d[o++] = s;
+    d[o++] = this.b0;
+    d[o++] = this.b1;
+    d[o++] = this.seed;
+    d[o] = this.slot;
     return this.n++;
+  }
+
+  /** Pionowa ściana od (x0, z0) do (x1, z1); góra może być przesunięta (dachy, wieże). */
+  private wall(x0: number, z0: number, x1: number, z1: number, x2: number, z2: number, x3: number, z3: number, y0: number, y1: number, ul: number, vh: number, w: number, s: number): void {
+    // to samo co quad([p0, p3, p2, p1]), ale bez tablic pośrednich
+    const h = y1 - y0;
+    const ax = x2 - x0, az = z2 - z0, bx = x1 - x3, bz = z1 - z3;
+    let nx = h * bz + az * h, ny = az * bx - ax * bz, nz = -ax * h - h * bx;
+    const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    const base = this.v(x0, y0, z0, nx, ny, nz, 0, 0, w, s);
+    this.v(x3, y1, z3, nx, ny, nz, 0, vh, w, s);
+    this.v(x2, y1, z2, nx, ny, nz, ul, vh, w, s);
+    this.v(x1, y0, z1, nx, ny, nz, ul, 0, w, s);
+    this.tri(base, base + 1, base + 2);
+    this.tri(base, base + 2, base + 3);
   }
 
   /** czworokąt p0-p1-p2-p3 przeciwnie do zegara od strony widzianej; uv = [u,v] na wierzchołek */
@@ -179,8 +233,13 @@ class Mesher {
     nx = (nx / l) * f; ny = (ny / l) * f; nz = (nz / l) * f;
     const base = this.n;
     for (let i = 0; i < 4; i++) this.v(p[i][0], p[i][1], p[i][2], nx, ny, nz, uv[i][0], uv[i][1], w, s);
-    if (flip) this.idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
-    else this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    if (flip) {
+      this.tri(base, base + 2, base + 1);
+      this.tri(base, base + 3, base + 2);
+    } else {
+      this.tri(base, base + 1, base + 2);
+      this.tri(base, base + 2, base + 3);
+    }
   }
 
   private cap(ring: V2[], y: number, up: boolean, s: number): void {
@@ -190,8 +249,8 @@ class Mesher {
     for (const [x, z] of ring) this.v(x, y, z, 0, up ? 1 : -1, 0, x, z, 100, s);
     for (const [a, b, c] of tris) {
       const cross = (ring[b][0] - ring[a][0]) * (ring[c][1] - ring[a][1]) - (ring[b][1] - ring[a][1]) * (ring[c][0] - ring[a][0]);
-      if (cross > 0 === up) this.idx.push(base + a, base + c, base + b);
-      else this.idx.push(base + a, base + b, base + c);
+      if (cross > 0 === up) this.tri(base + a, base + c, base + b);
+      else this.tri(base + a, base + b, base + c);
     }
   }
 
@@ -214,14 +273,10 @@ class Mesher {
         const j = (i + 1) % n;
         const [x0, z0] = ring[i], [x1, z1] = ring[j], [x2, z2] = top[j], [x3, z3] = top[i];
         const len = Math.hypot(x1 - x0, z1 - z0), h = p.y1 - p.y0;
-        this.quad(
-          [[x0, p.y0, z0], [x3, p.y1, z3], [x2, p.y1, z2], [x1, p.y0, z1]],
-          [[0, 0], [0, h], [len, h], [len, 0]],
-          len, p.s,
-        );
+        this.wall(x0, z0, x1, z1, x2, z2, x3, z3, p.y0, p.y1, len, h, len, p.s);
         // na stoku ściana schodzi podmurówką do gruntu
         if (p.y0 < 0.1 && this.sink > 0.1) {
-          this.quad([[x0, -this.sink, z0], [x0, p.y0, z0], [x1, p.y0, z1], [x1, -this.sink, z1]], [[0, 0], [0, 1], [1, 1], [1, 0]], 1, S.BLANK);
+          this.wall(x0, z0, x1, z1, x1, z1, x0, z0, -this.sink, p.y0, 1, 1, 1, S.BLANK);
         }
       }
       col.set(p.o.cap ?? p.c);
@@ -243,7 +298,7 @@ class Mesher {
         for (let i = 0; i < seg; i++) {
           const a = (i / seg) * Math.PI * 2, b = ((i + 1) / seg) * Math.PI * 2;
           const x0 = p.x + Math.cos(a) * r, z0 = p.z + Math.sin(a) * r, x1 = p.x + Math.cos(b) * r, z1 = p.z + Math.sin(b) * r;
-          this.quad([[x0, -this.sink, z0], [x0, y0, z0], [x1, y0, z1], [x1, -this.sink, z1]], [[0, 0], [0, 1], [1, 1], [1, 0]], 1, S.BLANK);
+          this.wall(x0, z0, x1, z1, x1, z1, x0, z0, -this.sink, y0, 1, 1, 1, S.BLANK);
         }
       }
       for (let k = 0; k < p.prof.length - 1; k += step) {
@@ -258,7 +313,8 @@ class Mesher {
         }
         for (let i = 0; i < seg; i++) {
           const a = base + i * 2;
-          this.idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
+          this.tri(a, a + 1, a + 3);
+          this.tri(a, a + 3, a + 2);
         }
       }
     } else if (p.k === 'h') {
@@ -334,12 +390,16 @@ class Mesher {
   build(mat: THREE.Material): THREE.Mesh | null {
     if (!this.n) return null;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.rgb, 3));
-    g.setAttribute('aFac', new THREE.Float32BufferAttribute(this.fac, 4));
-    g.setAttribute('aB', new THREE.Float32BufferAttribute(this.info, 4));
-    g.setIndex(this.idx);
+    let from = 0;
+    for (const [name, size] of [['position', 3], ['normal', 3], ['color', 3], ['aFac', 4], ['aB', 4]] as const) {
+      const out = new Float32Array(this.n * size);
+      for (let i = 0, k = 0, o = from; i < this.n; i++, o += WIDTH) for (let c = 0; c < size; c++) out[k++] = this.data[o + c];
+      g.setAttribute(name, new THREE.BufferAttribute(out, size));
+      from += size;
+    }
+    const idx = this.idx.subarray(0, this.ni);
+    g.setIndex(new THREE.BufferAttribute(this.n > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1));
+    if (spare.length < 4) spare.push({ data: this.data, idx: this.idx });
     g.computeBoundingSphere();
     const m = new THREE.Mesh(g, mat);
     m.matrixAutoUpdate = false;
@@ -668,6 +728,7 @@ export function buildCityArchitecture(): CityRenderer {
   let farItems: CityItem[] = [];
   let lastX = Infinity;
   let lastZ = Infinity;
+  let rush = false;
 
   const add = (mesher: Mesher, mat: THREE.Material, cast: boolean): THREE.Mesh | null => {
     const mesh = mesher.build(mat);
@@ -813,7 +874,13 @@ export function buildCityArchitecture(): CityRenderer {
       chunks.delete(key);
     }
     // po teleporcie od razu 3 × 3, potem po kawałku w budżecie klatki
-    const until = performance.now() + BUDGET;
+    rush = jumped || (rush && arrival.on);
+    /** pilna część (3 × 3 i detale pod nogami) nie zmieściła się w tej klatce */
+    let late = false;
+    const hurry = (key: string, make: () => Generator<void, void>): void => {
+      if (late || !step(key, make, arrival.on ? arrival.end : Infinity)) late = true;
+    };
+    const until = sliceEnd(BUDGET);
     let holeReady = true;
     let wanted: [number, number] | null = null;
     for (let ring = 0; ring <= RADIUS; ring++) {
@@ -822,8 +889,10 @@ export function buildCityArchitecture(): CityRenderer {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
           const cx = pcx + dx, cz = pcz + dz;
           if (chunks.has(`${cx}:${cz}`) || !(inCity(cx * 2, cz * 2) || inCity(cx * 2 + 1, cz * 2 + 1))) continue;
-          if (jumped && ring <= 1) step(`c${cx}:${cz}`, () => chunkJob(cx, cz), Infinity);
-          else {
+          if (rush && ring <= 1) {
+            hurry(`c${cx}:${cz}`, () => chunkJob(cx, cz));
+            if (late) holeReady = false;
+          } else {
             holeReady = false;
             wanted ??= [cx, cz];
           }
@@ -852,7 +921,7 @@ export function buildCityArchitecture(): CityRenderer {
       for (let bj = bj0; bj <= bj1; bj++) {
         const d = blockDist(bi, bj, playerX, playerZ);
         if (d >= radius || details.has(`${bi}:${bj}`) || !inCity(bi, bj)) continue;
-        if (jumped && d < radius * 0.6) step(`d${bi}:${bj}`, () => detailJob(bi, bj), Infinity);
+        if (rush && d < radius * 0.6) hurry(`d${bi}:${bj}`, () => detailJob(bi, bj));
         else if (d < best) {
           best = d;
           bestI = bi;
@@ -862,12 +931,14 @@ export function buildCityArchitecture(): CityRenderer {
     }
     // kolejność: szczegóły pod nogami, brakujące chunki, dalsze szczegóły, na końcu sylwetka
     const near = best < 140;
-    if (near) step(`d${bestI}:${bestJ}`, () => detailJob(bestI, bestJ), until);
+    if (late) arrival.pending = true;
+    else if (near) step(`d${bestI}:${bestJ}`, () => detailJob(bestI, bestJ), until);
     else if (wanted) {
       const [cx, cz] = wanted;
       step(`c${cx}:${cz}`, () => chunkJob(cx, cz), until);
     } else if (best < Infinity) step(`d${bestI}:${bestJ}`, () => detailJob(bestI, bestJ), until);
     else buildFar(playerX, playerZ, until);
+    if (!late) rush = false;
     // porzucone zadania nie mogą zalegać w pamięci
     if (jumped || jobs.size > 8) for (const key of [...jobs.keys()].slice(0, -4)) jobs.delete(key);
     for (const c of chunks.values()) {

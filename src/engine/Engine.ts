@@ -54,6 +54,7 @@
  */
 
 import * as THREE from 'three';
+import { arrival, beginFrameBudget } from './arrival';
 import { HdrOutput } from './HdrOutput';
 import { PostPipeline } from './PostPipeline';
 import { patchThreeShaders, sortOpaque } from './ShaderPatches';
@@ -295,6 +296,8 @@ const FPP_PITCH_LIMIT = 1.05;
 const FPP_BOB_HEIGHT = 0.045;
 const FPP_LANTERN_AHEAD = 0.7;
 
+/** najdłuższy czas planszy po przeniesieniu; dalsza okolica i tak dobudowuje się w tle */
+const VEIL_LIMIT_MS = 9000;
 const HEMI_OUTSIDE = 0.85;
 const HEMI_INSIDE = 0.3;
 const EXPOSURE_OUTSIDE = 1.06;
@@ -2977,6 +2980,14 @@ export class GameEngine {
   private transitDestZ = 0;
   private transitOnComplete: (() => void) | null = null;
   private transitOverlayEl: HTMLDivElement | null = null;
+  /** plansza zasłaniająca świat, gdy po przeniesieniu gracza powstaje nowa okolica */
+  private veilEl: HTMLDivElement | null = null;
+  private veilSince = 0;
+  /** ile klatek z gotową okolicą narysowano już pod planszą */
+  private veilReady = 0;
+  /** ostatnie miejsce, wokół którego zbudowano świat */
+  private builtX = Infinity;
+  private builtZ = Infinity;
   private transitKeyHandler: ((ev: KeyboardEvent) => void) | null = null;
   private transitAudioTimer: number | null = null;
   private transitAudioCtx: AudioContext | null = null;
@@ -3892,6 +3903,40 @@ export class GameEngine {
     this.mountTransitOverlay('LINIA M-47 · PRZEJAZD TUNELOWY · [SPACJA] Pomiń');
     this.startMetroClackAudio();
     this.applyTransitFrame(0);
+  }
+
+  /**
+   * Przeniesienie daleko od zbudowanej okolicy: świat powstaje porcjami pod planszą,
+   * więc gra ani na chwilę nie staje. Przy starcie (bez obrazu) budowa idzie od razu.
+   */
+  private beginArrival(x: number, z: number): void {
+    if (!this.shadersReady || !this.running || this.transitActive || this.cinematicActive) return;
+    if (Math.abs(x - this.builtX) < 250 && Math.abs(z - this.builtZ) < 250) return;
+    arrival.on = true;
+    this.veilSince = performance.now();
+    this.veilReady = 0;
+    beginFrameBudget();
+    if (!this.veilEl) {
+      this.veilEl = document.createElement('div');
+      this.veilEl.className = 'sz-veil';
+      document.body.appendChild(this.veilEl);
+    }
+    this.veilEl.classList.remove('is-gone');
+  }
+
+  /** Koniec klatki pod planszą; true = tej klatki nie trzeba rysować. */
+  private stepArrival(): boolean {
+    if (!arrival.on) return false;
+    if (arrival.pending && performance.now() - this.veilSince < VEIL_LIMIT_MS) {
+      this.veilReady = 0;
+      return true;
+    }
+    // dwie klatki pod planszą: karta graficzna dostaje nowe siatki i shadery, zanim gracz je zobaczy
+    if (this.veilReady++ >= 2) {
+      arrival.on = false;
+      this.veilEl?.classList.add('is-gone');
+    }
+    return false;
   }
 
   private mountTransitOverlay(caption: string): void {
@@ -5294,6 +5339,8 @@ export class GameEngine {
     if (this.disposed) return;
     this.disposed = true;
     this.stop();
+    arrival.on = false;
+    this.veilEl?.remove();
     window.removeEventListener('keydown', this.handleKeyDown);
     this.plane.dispose();
     window.removeEventListener('keyup', this.handleKeyUp);
@@ -5601,10 +5648,15 @@ export class GameEngine {
         this.updateDynamicResolution();
       }
     }
+    beginFrameBudget();
+    // pod planszą gracz stoi, a walka czeka
+    if (arrival.on) this.keys.clear();
     this.pollGamepad(dt);
-    if (!this.pausedFlag) this.simulate(dt);
+    // przenosiny kończą się także w pauzie (menu otwarte tuż po podróży)
+    if (!this.pausedFlag || arrival.on) this.simulate(dt);
     this.resize();
     if (!this.shadersReady) return;
+    if (this.stepArrival()) return;
     if (!this.pausedFlag || !this.sunLight.shadow.map) this.updateShadowThrottle();
     this.renderFrame();
     if (this.perfHudVisible) this.updatePerfHud();
@@ -5856,7 +5908,7 @@ export class GameEngine {
       else if (this.taxiBoarded) this.stepTaxi(dt);
       else this.stepExterior(dt);
       // pod nakładkami (tytuł, dialog, kodeks, minigra, panele) walka stoi
-      if (this.inputEnabled) {
+      if (this.inputEnabled && !arrival.on) {
         this.updateEnemies(dt);
         this.updateProjectiles(dt);
       }
@@ -6259,6 +6311,8 @@ export class GameEngine {
 
   /** Wywołuje exterior.update z bieżącym stanem (woda, gracz, sonar, postęp). */
   private syncExterior(dt: number): void {
+    this.builtX = this.playerX;
+    this.builtZ = this.playerZ;
     const pulseAlpha = this.pulseActive ? Math.max(0, 1 - this.pulseTime / SONAR_DURATION) : 0;
     this.sonarOrigin.set(this.playerX, this.currentWaterHeight + 0.06, this.playerZ);
     const night = this.nightFactor;
@@ -7323,6 +7377,7 @@ export class GameEngine {
       nx = this.collision.out.x;
       nz = this.collision.out.z;
     }
+    this.beginArrival(nx, nz);
     this.playerX = nx;
     this.playerZ = nz;
     const deck = this.explorationMode || this.waterLevelValue <= 2 ? this.rail.walkableY(nx, nz) : null;
