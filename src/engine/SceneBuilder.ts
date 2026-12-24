@@ -70,6 +70,7 @@ import {
   WORLD_HALF_SIZE,
   getTerrainHeight,
   sampleTerrain,
+  VALLEY_CELLS,
   type CorridorDef,
   type TerrainSample,
   HANDCAR_PATH,
@@ -3163,7 +3164,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
   // i co czwarty węzeł (te same wierzchołki, inny indeks), a za kurtyną mgły znikają. Fartuch wokół
   // kafla zasłania szczeliny między poziomami detalu.
   const TERRAIN_TILES = 14;
-  const TILE_SEG = 60;
+  const TILE_SEG = VALLEY_CELLS / TERRAIN_TILES;
   const TERRAIN_SIDE = TERRAIN_TILES * TILE_SEG + 1;
   const terrainMat = applyAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 }), { ground: tex.ground });
   const terrainHeights = new Float32Array(TERRAIN_SIDE * TERRAIN_SIDE);
@@ -3337,7 +3338,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     // ── skraj doliny: pas zszywający jej siatkę z rzadszą siatką krain dookoła ──
     // Leży na trójkątach sąsiedniej siatki (węzły co 5 m trafiają w jej oczko 20 m) i na zewnątrz
     // rozpływa się w jej kolorze, zamiast kończyć się ostrą krawędzią na linii 1400 m.
-    const rings = [-8, 0, 5, 10, 15, 20, 25, 30, 35, 40, 45];
+    const rings = [-0.4, 0, 5, 10, 15, 20, 25, 30, 35, 40, 45];
     const H = WORLD_HALF_SIZE;
     const N = (2 * H) / 5;
     const EXTRA = 9; // rogi: pas sąsiedniego boku zachodzi za narożnik
@@ -3365,12 +3366,10 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
           const gz = (getTerrainHeight(px, pz + e) - getTerrainHeight(px, pz - e)) / (2 * e);
           const slope = Math.hypot(gx, gz);
           s.height = getTerrainHeight(px, pz);
-          // na samej linii: wyższa z dwóch siatek, żeby żadna nie wystawała spod pasa
-          if (r === 1) s.height = Math.max(s.height, sideId % 2 ? getTerrainHeight(px + sign * 0.001, pz) : getTerrainHeight(px, pz + sign * 0.001));
           terrainVertexColor(s, px, pz, slope, tmp);
           terrainSplat(s, px, pz, slope, sp);
           // pierwszy rząd pod kaflem doliny
-          pos.push(px, s.height + (r === 0 ? -2.5 : 0.05), pz);
+          pos.push(px, s.height + (r === 0 ? -0.9 : 0.05), pz);
           const inv = 1 / Math.hypot(slope, 1);
           nor.push(-gx * inv, inv, -gz * inv);
           // zanik liczony od krawędzi doliny (narożnik ma dwie), poszarpany szumem

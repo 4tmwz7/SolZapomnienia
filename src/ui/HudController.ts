@@ -124,6 +124,7 @@ import {
 } from '../data/narrative';
 import type { Objective } from '../data/objectives';
 import { STORY_TITLES, isStoryFinished, resolveStoryEnding, type StoryEnding } from '../data/storyEndings';
+import { addFoundThing } from '../data/foundThings';
 import { storyRecap } from '../data/recap';
 import { drawProvince } from './ProvinceMap';
 import { navRoute } from '../engine/NavRoute';
@@ -1070,6 +1071,8 @@ export class HudController {
         };
       }
     }
+
+    addFoundThing(nodes, npc.id, npc.name, nodeId, this.latest.flags);
 
     this.photoMode = false;
     this.codexTab = null;
@@ -2163,6 +2166,7 @@ export class HudController {
 
   /** Opcje schowane przez fabułę (rozegrane sceny, tajemnice) nie zaśmiecają listy. */
   private isChoiceVisible(choice: DialogueChoice): boolean {
+    if (choice.hideWhenLocked && !this.canChoose(choice).ok) return false;
     return evaluateCapitalChoice(choice as CapitalDialogueChoice, this.latest.flags).visible;
   }
 

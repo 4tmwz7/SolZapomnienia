@@ -160,7 +160,8 @@ float atmosAmount(vec3 wp, float dist) {
   // kurtyna na granicy zasiegu; szczyty i wieze przebijaja ja dluzej niz nizina
   float edge = max(abs(wp.x), abs(wp.z));
   // stoki wokol doliny wystaja ponad przyziemna mgle razem z lasem; gesta mgla pogodowa zakrywa je tak jak dotad
-  float clearHill = smoothstep(9.0, 46.0, wp.y) * (1.0 - smoothstep(1500.0, 1800.0, edge)) * (1.0 - smoothstep(0.0032, 0.0058, uAtDensity));
+  // z grani patrzy sie ponad mgla: dno doliny odslania sie razem z czubkami drzew, inaczej stalyby na bieli
+  float clearHill = max(smoothstep(9.0, 46.0, wp.y), 0.8 * smoothstep(24.0, 84.0, cameraPosition.y)) * (1.0 - smoothstep(1500.0, 1800.0, edge)) * (1.0 - smoothstep(0.0032, 0.0058, uAtDensity));
   d *= 1.0 - 0.6 * clearHill;
   float veil = smoothstep(uAtRange * 0.62, uAtRange, dist) * (1.0 - 0.8 * smoothstep(16.0, 62.0, wp.y)) * (1.0 - clearHill);
   veil *= 1.0 - uAtOpen * smoothstep(1400.0, 1700.0, edge);
@@ -366,6 +367,11 @@ float atNoise(vec2 p) {
   return mix(mix(atHash(i).x, atHash(i + vec2(1.0, 0.0)).x, f.x), mix(atHash(i + vec2(0.0, 1.0)).x, atHash(i + vec2(1.0, 1.0)).x, f.x), f.y);
 }
 #endif
+#ifdef AT_GROUND
+float atRock(vec2 p) {
+  return atNoise(p * vec2(1.7, 2.3)) * 0.45 + atNoise(p * vec2(5.3, 6.1)) * 0.3 + atNoise(p * vec2(0.6, 0.8)) * 0.25;
+}
+#endif
 float atRough = 0.0;
 float atHeight = 0.0;
 #ifdef AT_LIT
@@ -414,13 +420,16 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
   #ifdef AT_GROUND
   {
     float dist = length(vAtPos - cameraPosition);
-    vec4 g1 = texture2D(uAtGround, vAtPos.xz / 5.2);
+    // normalna wygladzona miedzy wezlami: liczona z trojkata (dFdx) rysowala na stokach kanciaste laty
+    vec3 fn = abs(inverseTransformDirection(normalize(vNormal), viewMatrix));
+    float level = smoothstep(0.86, 0.95, fn.y);
+    // rzut z gory siega na stromiznie najdrobniejszego poziomu tekstury i trawa iskrzy ziarnem
+    vec4 g1 = texture2D(uAtGround, vAtPos.xz / 5.2, 1.4 - 1.4 * level);
     vec4 g2 = texture2D(uAtGround, vec2(vAtPos.z, -vAtPos.x) / 29.0 + 0.37);
     // otoczaki w tej skali miałyby metr i udawałyby bruk na łąkach
     float broad = atNoise(vAtPos.xz * 0.043 + 5.0), patchy = atNoise(vAtPos.xz * 0.29 + 11.0) * 0.6 + atNoise(vAtPos.xz * 0.81) * 0.4;
     g2.z = 0.28 + 0.42 * patchy;
     // zwarty bruk tylko tam, gdzie zwir rzadzi (ulice i place); na lace otoczaki wychodza latami
-    float level = smoothstep(0.86, 0.95, abs(normalize(cross(dFdx(vAtPos), dFdy(vAtPos))).y));
     float cobbled = level * smoothstep(0.5, 0.72, vAtSplat.z / max(vAtSplat.x + vAtSplat.y + vAtSplat.z + vAtSplat.w, 1e-3));
     g1.z = mix(0.30 + 0.34 * g1.y, g1.z, max(cobbled, level * smoothstep(0.56, 0.72, patchy)));
     vec4 w = max(vAtSplat * (0.35 + g1 * 0.9 + g2 * 0.4) - 0.2 * max(max(vAtSplat.x, vAtSplat.y), max(vAtSplat.z, vAtSplat.w)), 0.0);
@@ -441,17 +450,16 @@ vec3 atBump(vec3 pos, vec3 n, float h, float fd) {
     atHeight = near * (1.0 - smoothstep(9.0, 42.0, dist)) * mix(mix(0.075, 0.042, w.z), 0.04, w.x);
     atRough = -w.y * 0.16 * smoothstep(0.62, 0.3, near);
     // sciany skalne w gorach: rysunek rzutowany z boku, ulozone warstwy i rysy zamiast rozciagnietego zwiru
-    vec3 px = dFdx(vAtPos);
-    vec3 py = dFdy(vAtPos);
     if (w.z > 0.2) {
-      vec3 fn = abs(normalize(cross(px, py)));
       float k = smoothstep(0.2, 0.55, w.z) * mix(smoothstep(0.86, 0.72, fn.y), smoothstep(0.9, 0.74, fn.y), smoothstep(9.0, 15.0, vAtPos.y));
       if (k > 0.01) {
         float side = smoothstep(0.35, 0.65, fn.x / (fn.x + fn.z + 1e-4));
         // szum zamiast tekstury otoczakow: na scianie rysowala plaster miodu
-        float along = mix(vAtPos.x, vAtPos.z, side);
-        float r1 = atNoise(vec2(along * 1.7, vAtPos.y * 2.3)) * 0.45 + atNoise(vec2(along * 5.3, vAtPos.y * 6.1)) * 0.3 + atNoise(vec2(along * 0.6, vAtPos.y * 0.8)) * 0.25;
-        along = vAtPos.x * 0.83 + vAtPos.z * 0.57;
+        // miesza sie dwa gotowe rysunki, nie wspolrzedne: x i z dzieli nawet kilkanascie km i kazda zmiana kierunku stoku robila z tego ziarno
+        float r1 = 0.0;
+        if (side < 0.99) r1 += (1.0 - side) * atRock(vAtPos.xy);
+        if (side > 0.01) r1 += side * atRock(vAtPos.zy);
+        float along = vAtPos.x * 0.83 + vAtPos.z * 0.57;
         float warp = atNoise(vec2(along * 0.05, vAtPos.y * 0.03)) * 5.0 + atNoise(vec2(along * 0.012 + 7.0, vAtPos.y * 0.01)) * 22.0;
         float tilt = vAtPos.y + along * 0.3 + warp;
         float band = atNoise(vec2(tilt * 0.24, along * 0.02)) - 0.5;
@@ -771,10 +779,13 @@ void main() {
   float NoV = clamp(dot(N, V), 0.0, 1.0);
   float fresnel = 0.022 + 0.978 * pow(1.0 - NoV, 5.0);
   fresnel = mix(fresnel, 0.62, smoothstep(60.0, 520.0, camDist) * 0.35);
+  // w oddali jeden piksel obejmuje wiele fal: widac ich zwrocone ku nam stoki, a nie lustro z pasem mgly
+  float rough01 = smoothstep(120.0, 900.0, camDist);
+  fresnel = mix(fresnel, min(fresnel, 0.46), rough01);
 
   // odbicie nieba z chmurami, lekko rozciagniete w pionie
   vec3 R = reflect(-V, normalize(vec3(-slope.x, 1.35, -slope.y)));
-  R.y = abs(R.y) + 0.004;
+  R.y = abs(R.y) + 0.004 + 0.16 * rough01;
   R = normalize(R);
   vec3 refl = skyGradient(R, uSkyZenith, uSkyHorizon);
   vec2 cuv = R.xz / (R.y + 0.22) * vec2(0.62, 0.98) + vec2(t * 0.006, t * 0.0035);

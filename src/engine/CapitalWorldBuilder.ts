@@ -507,16 +507,21 @@ function nodeHeight(i: number, j: number): number {
 let gridCuts: [number[], number[]] | null = null;
 const offGrid = (list: number[]): number[] => list.filter((v) => v % GRID !== 0);
 
+/** Końce oczka siatki, w którym leży współrzędna `t` (oś 0 = x, 1 = z). Dolina kładzie na nich swój brzeg. */
+export function landGridSpan(axis: 0 | 1, t: number): [number, number] {
+  gridCuts ??= [offGrid(CUTS.flatMap((c) => [c.x0, c.x1])), offGrid([...CUTS.flatMap((c) => [c.z0, c.z1]), FARM.z0])];
+  let a = Math.floor(t / GRID) * GRID, b = a + GRID;
+  for (const c of gridCuts[axis]) if (c > a && c < b) { if (t < c) b = c; else a = c; }
+  return [a, b];
+}
+
 /**
  * Wysokość widocznego gruntu: dokładnie te trójkąty, z których `terrain()` składa siatkę.
  * Wzór ciągły rozchodził się z nimi na stokach nawet o kilka metrów i wszystko, co na nim stało, wisiało albo tonęło.
  */
 function meshHeight(x: number, z: number): number {
-  gridCuts ??= [offGrid(CUTS.flatMap((c) => [c.x0, c.x1])), offGrid([...CUTS.flatMap((c) => [c.z0, c.z1]), FARM.z0])];
   const i = Math.floor(x / GRID), j = Math.floor(z / GRID);
-  let ax = i * GRID, bx = ax + GRID, az = j * GRID, bz = az + GRID;
-  for (const c of gridCuts[0]) if (c > ax && c < bx) { if (x < c) bx = c; else ax = c; }
-  for (const c of gridCuts[1]) if (c > az && c < bz) { if (z < c) bz = c; else az = c; }
+  const [ax, bx] = landGridSpan(0, x), [az, bz] = landGridSpan(1, z);
   const u = (x - ax) / (bx - ax), v = (z - az) / (bz - az);
   const whole = bx - ax === GRID && bz - az === GRID;
   const right = whole ? nodeHeight(i + 1, j) : rawHeight(bx, az);

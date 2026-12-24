@@ -6500,6 +6500,10 @@ export class GameEngine {
     // w otwartym kraju panorama domyka horyzont za załadowanymi kaflami (lasy, pola, woda)
     if (!this.plane.flying) this.plane.updateFarFromGround(x, z, inOpenWorld ? Math.max(1, y - 110) : y - 110);
     this.exterior.massif.update(this.elapsed, x, z, this.camera, this.nightFactor);
+    // stoki i grań wokół doliny: im wyżej, tym więcej jej dna widać (bez tego las stał na białej kurtynie)
+    if (!this.plane.flying && Math.max(Math.abs(x), Math.abs(z)) < 1650) {
+      ATMOSPHERE.uAtRange.value = Math.max(ATMOSPHERE.uAtRange.value, clamp(640 + (y - 18) * 46, 640, 2200));
+    }
     if (altK > 0.01) {
       this.outdoorFog.density = Math.max(0.00012, this.outdoorFog.density * (1 - altK * 0.88));
       // z powietrza mgła przyziemna zostaje pod nami — inaczej miasta nie widać

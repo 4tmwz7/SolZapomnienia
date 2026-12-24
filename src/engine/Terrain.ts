@@ -58,7 +58,7 @@ import { WORLD_HALF_SIZE, type RegionId, type WaterLevel } from '../types/game';
 import { getHighwayZoneHeight, HIGHWAY_X } from './HighwayZoneBuilder';
 import { getMountainZoneHeight, isInsideMountainBounds } from './MountainZoneBuilder';
 import { getMassifHeight } from './massifTerrain';
-import { getCapitalWorldHeight } from './CapitalWorldBuilder';
+import { getCapitalWorldHeight, landGridSpan } from './CapitalWorldBuilder';
 
 export { WORLD_HALF_SIZE };
 
@@ -1457,7 +1457,41 @@ function evalCorridor(c: CorridorRuntime, x: number, z: number): number {
 
 let corridorBlendTmp = 0;
 
+/** Ostatnie metry doliny schodzą na proste odcinki siatki krain za linią 1400 m (jej oczko ma 20 m). */
+const EDGE_BLEND = 40;
+const edgeNodes = [new Map<number, number>(), new Map<number, number>(), new Map<number, number>(), new Map<number, number>()];
+let edgeScratch: InternalSample | null = null;
+
+function edgeFix(side: number, t: number): number {
+  const axis = side < 2 ? 1 : 0, at = side % 2 ? -WORLD_HALF_SIZE : WORLD_HALF_SIZE;
+  const raw = (v: number): number => {
+    edgeScratch ??= makeInternal();
+    if (axis) sampleRaw(at, v, edgeScratch);
+    else sampleRaw(v, at, edgeScratch);
+    return edgeScratch.height;
+  };
+  const node = (v: number): number => {
+    let h = edgeNodes[side].get(v);
+    if (h === undefined) edgeNodes[side].set(v, (h = raw(v)));
+    return h;
+  };
+  const [a, b] = landGridSpan(axis, t);
+  if (t === a) return 0;
+  return node(a) + ((node(b) - node(a)) * (t - a)) / (b - a) - raw(t);
+}
+
 function sampleInternal(x: number, z: number, out: InternalSample): void {
+  sampleRaw(x, z, out);
+  const gx = WORLD_HALF_SIZE - Math.abs(x), gz = WORLD_HALF_SIZE - Math.abs(z);
+  if (gx >= EDGE_BLEND && gz >= EDGE_BLEND) return;
+  if (gx < 0 || gz < 0) return;
+  let fix = 0;
+  if (gx < EDGE_BLEND) fix += edgeFix(x > 0 ? 0 : 1, z) * (1 - smoothstep(0, EDGE_BLEND, gx));
+  if (gz < EDGE_BLEND) fix += edgeFix(z > 0 ? 2 : 3, x) * (1 - smoothstep(0, EDGE_BLEND, gz));
+  out.height += fix;
+}
+
+function sampleRaw(x: number, z: number, out: InternalSample): void {
   out.bestRegion = 0;
   out.bestT = Infinity;
   out.wild = 0;
@@ -1639,6 +1673,38 @@ function makePublicSample(_x: number, _z: number): TerrainSample {
   };
 }
 
+/** Oczka siatki gruntu doliny na jej boku (SceneBuilder składa z nich kafle). */
+export const VALLEY_CELLS = 840;
+/** Od tej odległości od środka zaczyna się stroma grań: tam wzór ciągły odstaje od trójkątów siatki nawet o 2,5 m. */
+const RIM_FROM = 1160;
+const rimNodes = new Map<number, number>();
+
+function rimNode(i: number, j: number): number {
+  const key = j * (VALLEY_CELLS + 1) + i;
+  let h = rimNodes.get(key);
+  if (h === undefined) {
+    const step = (2 * WORLD_HALF_SIZE) / VALLEY_CELLS;
+    sampleInternal(-WORLD_HALF_SIZE + i * step, -WORLD_HALF_SIZE + j * step, (rimScratch ??= makeInternal()));
+    rimNodes.set(key, (h = rimScratch.height));
+  }
+  return h;
+}
+let rimScratch: InternalSample | null = null;
+
+/** Wysokość widocznych trójkątów siatki doliny. */
+function rimMeshHeight(x: number, z: number): number {
+  const fx = ((x + WORLD_HALF_SIZE) / (2 * WORLD_HALF_SIZE)) * VALLEY_CELLS, fz = ((z + WORLD_HALF_SIZE) / (2 * WORLD_HALF_SIZE)) * VALLEY_CELLS;
+  const i = Math.min(VALLEY_CELLS - 1, Math.floor(fx)), j = Math.min(VALLEY_CELLS - 1, Math.floor(fz));
+  const u = fx - i, v = fz - j;
+  const right = rimNode(i + 1, j), down = rimNode(i, j + 1);
+  if (u + v <= 1) {
+    const h = rimNode(i, j);
+    return h + (right - h) * u + (down - h) * v;
+  }
+  const h = rimNode(i + 1, j + 1);
+  return h + (down - h) * (1 - u) + (right - h) * (1 - v);
+}
+
 /** Wysokość terenu w punkcie (deterministyczna, ciągła). */
 export function getTerrainHeight(x: number, z: number): number {
   const mtn = getMountainZoneHeight(x, z);
@@ -1650,7 +1716,8 @@ export function getTerrainHeight(x: number, z: number): number {
   const cap = getCapitalWorldHeight(x, z);
   if (cap !== null) return cap;
   sampleInternal(x, z, scratch);
-  return scratch.height;
+  const rim = smoothstep(RIM_FROM, RIM_FROM + 40, Math.max(Math.abs(x), Math.abs(z)));
+  return rim > 0 ? scratch.height * (1 - rim) + rimMeshHeight(x, z) * rim : scratch.height;
 }
 
 /** Region, w którym leży punkt (najmniejsza znormalizowana odległość od środka). */

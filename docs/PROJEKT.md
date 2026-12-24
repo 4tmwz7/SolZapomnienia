@@ -38,12 +38,15 @@ Zanim coś zbudujesz od nowa, sprawdź te moduły; dają od razu fakturę, koliz
 - **`WorldLifeSites.buildCell`:** odrzucony stragan albo ławka zabiera ze sobą szyld, sprzedawcę i siedzących.
 - **Opaska łuku** (`archBand`) musi być kilka centymetrów węższa niż otwór w murze (`ogive`), bo wspólna płaszczyzna migocze.
 - **Mgła góry** (`thinFog`) jest osłabiona dopiero od pewnej wysokości; u podnóża musi być taka jak na polach obok.
+- **Skraj doliny:** brzeg na linii 1400 m leży na odcinkach siatki krain (`landGridSpan`), a od 1160 m `getTerrainHeight` czyta trójkąty siatki (`VALLEY_CELLS`). Zmiana oczka jednej z siatek musi przejść przez te dwa miejsca.
+- **Shader ziemi:** nachylenie bierz z wygładzonej normalnej, nie z `dFdx` (kanciaste łaty). Nie mieszaj współrzędnych świata (`mix(x, z, k)`), tylko gotowe wzory: przy wartościach rzędu kilometrów wychodzi z tego ziarno.
 
 - **Punkty interakcji:** wygrywa najbliższy; niezabrany trop (`CLUE_PULL`) i drzwi (`DOOR_PULL`) liczą się jak bliższe. Dwa punkty w tym samym miejscu zasłaniają się nawzajem (tak zablokowane było wejście do Archiwum Obiektu 04).
 
 ### Fabuła
 - **Sceny filmowe:** teksty w `CutscenePlayer.ts`, trasa kamery i pora w `Engine.ts` (`CINEMATIC_PATHS`, `startCinematicCutscene`), wyzwalacze w `main.ts` (subskrypcja zeznań, `openStory`). Sceny po zeznaniach czekają w kolejce `storyCutscenes` na zamknięcie Kodeksu; każda czeka na czarnym ekranie, aż okolica się zbuduje. Widoczność z wysokości liczy `applyAltitudeView` z miejsca kamery.
 - **Notatnik śledztwa:** `src/data/recap.ts`. Nowe zeznanie wymaga jednego zdania i jednego pytania; zdanie może zależeć od flagi wyboru.
+- **Oddane rzeczy:** `src/data/foundThings.ts`: krótkie sceny, w których gracz oddaje znaleziony dowód właścicielowi (jedna na postać, flaga `gift_<npc>`). Dokłada je `openDialogue`, zdanie trafia do Notatnika. Wybór z `hideWhenLocked` jest ukryty, dopóki brakuje któregokolwiek warunku, także dowodu.
 
 ## Wydajność
 
