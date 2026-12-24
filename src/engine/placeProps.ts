@@ -395,3 +395,52 @@ export function rails(k: Kit, ax: number, az: number, bx: number, bz: number): v
     k.beam(x0, k.h(x0, z0) + 0.15, z0, x1, k.h(x1, z1) + 0.15, z1, 0.045, 0x6a5a50, 4);
   }
 }
+
+/** Ciągnik Ursus: maska z kratą, kabina na słupkach, błotniki, komin i koła z bieżnikiem. Przodem do +z. */
+export function tractor(k: Kit, x: number, z: number, ry = 0, hex = 0xb03a30): void {
+  const p = new Spot(k, x, z, ry);
+  p.round(0.78, 0.72, 1.9, 0, 0.95, 0.95, hex, 0.12);
+  p.box(0.7, 0.62, 0.06, 0, 1, 1.92, 0x1d1f20);
+  for (let i = 0; i < 5; i++) p.box(0.72, 0.03, 0.03, 0, 1.06 + i * 0.12, 1.96, 0x9a9c98);
+  for (const s of [-1, 1]) {
+    p.geo(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 12).rotateX(Math.PI / 2), 0xf2e6b8, s * 0.24, 1.44, 1.97);
+    for (let i = 0; i < 4; i++) p.box(0.02, 0.26, 0.05, s * 0.4, 1.08, 0.5 + i * 0.3, 0x2a1512);
+  }
+  p.box(0.5, 0.42, 2.7, 0, 0.55, 0.3, IRON);
+  p.cyl(0.04, 0.05, 0.95, 0.27, 1.6, 1.3, 0x2b2c2d, 8);
+  p.cyl(0.06, 0.06, 0.3, 0.27, 1.85, 1.3, 0x55504a, 8);
+  // kabina: słupki, szyby, dach, fotel i kierownica
+  for (const s of [-1, 1]) {
+    p.beam(s * 0.62, 1.1, 0.02, s * 0.6, 2.42, -0.1, 0.035, hex);
+    p.beam(s * 0.62, 1.1, -1.25, s * 0.6, 2.42, -1.2, 0.035, hex);
+    p.box(0.02, 0.92, 1.1, s * 0.62, 1.46, -0.62, 0x53656c);
+  }
+  p.box(1.18, 0.86, 0.02, 0, 1.52, -0.02, 0x53656c);
+  p.box(1.18, 0.8, 0.02, 0, 1.55, -1.25, 0x53656c);
+  p.round(1.46, 0.14, 1.6, 0, 2.4, -0.64, hex, 0.06);
+  p.box(1.24, 0.5, 1.3, 0, 0.95, -0.62, 0x2b2c2d);
+  for (const s of [-1, 1]) {
+    // koła z klockami bieżnika
+    for (const [r, w, lx, lz] of [[0.74, 0.36, 0.86, -0.72], [0.4, 0.22, 0.7, 1.42]] as const) {
+      p.wheel(r, w, s * lx, lz, 0xd9b23a);
+      const n = r > 0.5 ? 18 : 12;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        p.geo(new THREE.BoxGeometry(w * 0.52, 0.07, 0.09).rotateX(-a), RUBBER, s * lx + (i % 2 ? 1 : -1) * w * 0.24, r + Math.cos(a) * r, lz + Math.sin(a) * r);
+      }
+    }
+    p.geo(new THREE.CylinderGeometry(0.9, 0.9, 0.42, 14, 1, true, -0.2, 2.5).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2 + 0.2), hex, s * 0.86, 0.74, -0.72);
+  }
+  p.beam(0, 0.6, -1.3, 0, 0.5, -1.75, 0.05, IRON);
+  p.solid(1.1, 1.75, 0, 0.3);
+}
+
+/** Bela słomy: leżący walec z nawiniętymi warstwami na czole. */
+export function bale(k: Kit, x: number, z: number, ry = 0, up = 0): void {
+  const y = k.h(x, z) + up;
+  k.as(Skin.Thatch, () => k.add(new THREE.CylinderGeometry(0.75, 0.75, 1.25, 16).rotateZ(Math.PI / 2), 0xc2a252, x, y + 0.72, z, ry, 0.2));
+  for (const s of [-1, 1]) for (const r of [0.6, 0.4, 0.2]) {
+    k.add(new THREE.TorusGeometry(r, 0.018, 4, 14).rotateY(Math.PI / 2), 0x8f7434, x + Math.cos(ry) * s * 0.63, y + 0.72, z - Math.sin(ry) * s * 0.63, ry);
+  }
+  if (!up) k.round_block(x, z, 0.8);
+}

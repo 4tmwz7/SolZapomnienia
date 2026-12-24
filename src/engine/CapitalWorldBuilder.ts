@@ -42,6 +42,7 @@ import { treadRect } from './footprints';
 import { cityY, configureUplands, onCityGround, slopeAt, uplandAt } from './uplands';
 import { configureLand, landDeck, landHeight, landPaint, patchFields, waterEdge } from './landTerrain';
 import { inlandWater, lakeGeometry, quarryWater } from './InlandWater';
+import { buildFarmstead } from './farmstead';
 import { buildLandscape } from './LandscapeBuilder';
 import { POIS, ECHOES, ARTIFACTS, SALVAGE_SPOTS } from '../data/world';
 import { NPCS } from '../data/narrative';
@@ -1098,7 +1099,7 @@ interface Inst { x: number; y: number; z: number; ry: number; sx: number; sy: nu
 const tilt = { pitch: 0, roll: 0 };
 
 /** Nawierzchnia rozpoznawana po kolorze, którym jest rysowana. */
-const LANE_KIND: Readonly<Record<number, number>> = { 0x3a3937: 6, 0x6f695c: 4, 0x8a775a: 7, 0x93805c: 7, 0xe4e0d0: 8 };
+const LANE_KIND: Readonly<Record<number, number>> = { 0x3a3937: 6, 0x6f695c: 4, 0x8a8478: 1, 0x8a775a: 7, 0x93805c: 7, 0xe4e0d0: 8 };
 
 class Surface {
   pos: number[] = [];
@@ -2205,33 +2206,21 @@ class ChunkBuilder {
     const h = (px: number, pz: number): number => rawHeight(px, pz);
     // zjazd z obwodnicy prosto przez podwórze w pola
     this.surf.ribbon(x, CAPITAL_RING.maxZ + 11, x, FARM.z0 + 20, 3.4, 0x93805c, 0.22, h);
-    this.box(x, y - 0.3, z, 76, 0.36, 46, 0x8a8478);
-    for (let i = 0; i < 3; i++) {
-      const sx = x - 30 + i * 11;
-      this.cyl(sx, y, z - 12, 4.8, 17, 0xc9ccc6);
-      this.put('cone', sx, y + 17, z - 12, 10, 3.6, 10, 0x8a8f8c);
-      for (const k of [5, 11]) this.cyl(sx, y + k, z - 12, 4.95, 0.3, 0x8a8f8c);
-      this.solid(sx, z - 12, 9, 9);
-    }
-    this.box(x + 24, y, z - 8, 24, 7, 17, 0x8f4a36);
-    this.put('gable', x + 24, y + 7, z - 8, 25, 4, 18, 0x55524c);
-    this.box(x + 18, y, z + 0.55, 7, 5, 0.12, 0x3f4f55);
-    this.box(x + 30, y, z + 0.55, 7, 5, 0.12, 0x1b1b1d);
-    this.solid(x + 24, z - 8, 24, 17);
-    // ciągniki na postoju
-    for (const [dx, color] of [[14, 0xb03a30], [21, 0x3f7a58]] as const) {
-      this.box(x + dx, y + 0.8, z + 10, 1.3, 0.9, 3.2, color);
-      this.box(x + dx, y + 1.7, z + 9.2, 1.4, 1.4, 1.4, 0x2c3a44);
-      for (const s of [-0.9, 0.9]) {
-        this.box(x + dx + s, y, z + 9.2, 0.45, 1.7, 1.7, 0x141414);
-        this.box(x + dx + s, y, z + 11.2, 0.35, 0.9, 0.9, 0x141414);
+    // podwórze: żwir, a pod silosami, stodołą i maszynami beton; budynki stawia farmstead.ts
+    const pad = (x0: number, x1: number, z0: number, z1: number, lift: number, hex: number): void => {
+      for (let px = x0; px < x1; px += 8) for (let pz = z0; pz < z1; pz += 8) {
+        const ex = Math.min(x1, px + 8), ez = Math.min(z1, pz + 8);
+        const at = (vx: number, vz: number): number[] => [vx, h(vx, vz) + lift, vz];
+        this.surf.quad(at(px, pz), at(px, ez), at(ex, ez), at(ex, pz), hex);
       }
-      this.solid(x + dx, z + 10, 2.3, 3.6);
-    }
-    this.sign(['GOSPODARSTWO ROLNE', '„ZŁOTY KŁOS”'], x - 14, y + 4.4, z - 0.5, 11, 2.8, 0, '#2f4a24', '#ffe9a8');
+    };
+    pad(x - 38, x + 38, z - 23, z + 23, 0.07, 0x6f695c);
+    pad(x - 37, x - 4.5, z - 19, z - 4, 0.11, 0x8a8478);
+    pad(x + 11, x + 37, z - 1.4, z + 17.5, 0.11, 0x8a8478);
+    this.sign(['GOSPODARSTWO ROLNE', '„ZŁOTY KŁOS”'], x - 12, y + 3.6, z + 23.4, 9, 2.3, 0, '#2f4a24', '#ffe9a8');
     for (const s of [-4.6, 4.6]) {
-      this.box(x - 14 + s, y, z - 0.6, 0.25, 4.4, 0.15, 0x6b5138);
-      this.solid(x - 14 + s, z - 0.6, 0.3, 0.3);
+      this.box(x - 12 + s * 0.8, y, z + 23.3, 0.22, 4.6, 0.15, 0x6b5138);
+      this.solid(x - 12 + s * 0.8, z + 23.3, 0.3, 0.3);
     }
     this.lamp(x - 36, z + 20, y);
     this.lamp(x + 36, z + 20, y);
@@ -2515,6 +2504,9 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
 
   const airport = buildAirport(collision);
   group.add(airport.group);
+  const farmSpot = CAPITAL_SERVICE_SPOTS.find((s) => s.kind === 'farm_hq')!;
+  const farmstead = buildFarmstead(collision, farmSpot.x, farmSpot.z);
+  group.add(farmstead.group);
   const city = buildCityArchitecture();
   group.add(city.group);
   const landscape = buildLandscape(collision);
@@ -2617,6 +2609,7 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
     }
 
     airport.update(t, playerX, playerZ);
+    farmstead.update(playerX, playerZ);
 
     city.update(playerX, playerZ);
     landscape.update(t, playerX, playerZ);

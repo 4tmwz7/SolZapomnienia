@@ -490,8 +490,8 @@ const FRAG_COLOR = /* glsl */ `
       c *= 1.0 - 0.2 * grain * smoothstep(0.7, 0.76, cN(vec2(u, v) * 1.7 + seed * 2.0) * 0.8 + cN(vec2(u, v) * 7.0) * 0.2);
       float yg = vCity.z;
       c *= 0.72 + 0.28 * smoothstep(0.0, 2.6, yg);
-      float salt = smoothstep(0.62, 0.8, cN(vec2(vCity.w * 0.9, yg * 1.7)) * 0.7 + cN(vec2(vCity.w * 4.0, yg * 5.0)) * 0.3) * (1.0 - smoothstep(0.3, 1.9, yg));
-      c = mix(c, vec3(0.66, 0.66, 0.62), salt * 0.8);
+      float salt = smoothstep(0.56, 0.92, cN(vec2(vCity.w * 0.9, yg * 1.7)) * 0.7 + cN(vec2(vCity.w * 4.0, yg * 5.0)) * 0.3) * (1.0 - smoothstep(0.3, 1.9, yg));
+      c = mix(c, c * 0.45 + vec3(0.32, 0.32, 0.30), salt * 0.6);
       // szkło i światła
       float h = cH(id + vec2(seed, seed * 1.7));
       vec3 glassC = mix(vec3(0.012, 0.022, 0.034), vec3(0.075, 0.11, 0.15), cH(id * 1.31 + seed) * 0.6 + f.y * 0.4);

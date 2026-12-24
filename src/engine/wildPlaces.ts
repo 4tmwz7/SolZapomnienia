@@ -10,7 +10,7 @@ import { damLevel, hash2 } from './wildTerrain';
 import { tread, treadRect } from './footprints';
 import { Skin } from './weathering';
 import type { TreeKind } from './landTrees';
-import { Spot, barrel, beehive, combine, crate, garden, hayCart, hedge, laundry, path, pickets, picnic, poles, rails, rowboat, saltCart, tent, trailer, waterTower } from './placeProps';
+import { Spot, barrel, beehive, combine, crate, garden, hayCart, hedge, laundry, path, pickets, picnic, poles, rails, rowboat, saltCart, tent, tractor, trailer, waterTower } from './placeProps';
 
 export interface Spin { obj: THREE.Object3D; axis: 'x' | 'y' | 'z'; speed: number }
 export interface PlaceCtx {
@@ -69,7 +69,7 @@ function bench(k: Kit, x: number, z: number, ry: number): void {
   k.block(x, z, 0.95, 0.3, ry);
 }
 
-function fence(k: Kit, pts: Array<[number, number]>, hex = WOOD): void {
+export function fence(k: Kit, pts: Array<[number, number]>, hex = WOOD): void {
   for (let i = 1; i < pts.length; i++) {
     const [ax, az] = pts[i - 1];
     const [bx, bz] = pts[i];
@@ -942,7 +942,7 @@ function poligon(ctx: PlaceCtx): void {
 }
 
 /** Krowa czerwona polska albo łaciata, na pastwisku. */
-function cow(k: Kit, x: number, z: number, ry: number, i: number): void {
+export function cow(k: Kit, x: number, z: number, ry: number, i: number): void {
   const p = new Spot(k, x, z, ry);
   const hide = i % 3 ? 0x7a3c26 : 0xe2dccd, spot = i % 3 ? 0x6a3220 : 0x26221e;
   const graze = i % 2 === 0;
@@ -1020,18 +1020,7 @@ function pgr(ctx: PlaceCtx): void {
     k.add(new THREE.CylinderGeometry(1.2, 1.2, 1.7, 16).rotateZ(Math.PI / 2), 0xc7a648, bx, k.h(bx, bz) + 1.1, bz, 0.15 * (i % 3));
     k.round_block(bx, bz, 1.2);
   }
-  const tx = x - 6;
-  const tz = z - 16;
-  const y = k.h(tx, tz);
-  k.round(1.4, 1, 3.4, tx, y + 0.9, tz, 0xb03a30);
-  k.round(1.6, 1.6, 1.6, tx, y + 1.8, tz - 0.9, 0x2c3a44, 0, 0.3);
-  k.round(1.8, 0.14, 1.8, tx, y + 3.4, tz - 0.9, 0xb03a30);
-  for (const s of [-1, 1]) {
-    k.add(new THREE.TorusGeometry(0.68, 0.28, 8, 18).rotateY(Math.PI / 2), 0x17171a, tx + s, y + 0.9, tz - 1);
-    k.add(new THREE.TorusGeometry(0.34, 0.17, 8, 14).rotateY(Math.PI / 2), 0x17171a, tx + s * 0.85, y + 0.5, tz + 1.3);
-    k.add(new THREE.CylinderGeometry(0.42, 0.42, 0.3, 14).rotateZ(Math.PI / 2), 0xd9b23a, tx + s, y + 0.9, tz - 1);
-  }
-  k.block(tx, tz, 1.3, 2);
+  tractor(k, x - 6, z - 15, 0.1);
   board(ctx, ['PGR „PRZODOWNIK”', 'ŻNIWA NASZĄ SPRAWĄ'], x - 28, z + 6, Math.PI / 2, 6, 1.5, '#7a2018', '#f4ead0', 2.8);
 }
 
