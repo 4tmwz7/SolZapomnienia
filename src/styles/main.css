@@ -6232,6 +6232,12 @@ body {
   box-shadow: 0 12px 28px rgba(8, 6, 4, 0.42);
 }
 
+/* myśl bohatera leży w tym samym miejscu: karta samouczka ustępuje jej na chwilę */
+body:has(.sz-narrator.is-visible:not([hidden])) .coach {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .coach[hidden] {
   display: none;
 }

@@ -555,7 +555,7 @@ export function makeMaterials() {
   const water = waterTexture();
   return {
     water,
-    ground: mottleGround(std(0xffffff, { map: grain, vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }, 7, false), 'min(min(p.x + 2260.0, p.y + 3560.0), min(-1540.0 - p.y + 999.0 * step(-230.0, p.x), -105.0 - p.x + 999.0 * step(-2620.0, p.y)))'),
+    ground: mottleGround(std(0xffffff, { map: grain, vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }, 7, false), 'min(min(p.x + 2260.0, p.y + 3560.0), min(-1540.0 - p.y + max(p.x + 230.0, 0.0), -105.0 - p.x + max(p.y + 2620.0, 0.0)))'),
     road: std(0x8a806c, { map: gravel, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }, 3, false),
     stream: std(0xffffff, { map: water, vertexColors: true, roughness: 0.12, metalness: 0.15, emissive: 0x0a1614, transparent: true, opacity: 0.88, side: THREE.DoubleSide }, 3, false),
     wood: std(0x7a5a3c, { map: grain }, 1.5),

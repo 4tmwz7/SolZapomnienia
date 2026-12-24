@@ -456,6 +456,7 @@ function buildGround(c: Ctx): void {
   const forest = new THREE.Color(0x566039);
   const rockC = new THREE.Color(0x7a7369);
   const mud = new THREE.Color(0x4c4636);
+  const slope = new THREE.Color(0x4c5a35);
   const tmp = new THREE.Color();
 
   const vertex = (dx: number, j: number): [number, number, number] => [HIGHWAY_X + dx, heights[j * offsets.length + offsets.indexOf(dx)] - 0.03, zs[j]];
@@ -467,6 +468,8 @@ function buildGround(c: Ctx): void {
       else tmp.copy(soil);
     }
     else tmp.copy(soil).lerp(forest, smooth01((h - Y) / 6)).lerp(rockC, smooth01((h - 30) / 14));
+    // przy Górze Solnej (x < -105, z < -1540) skarpa przechodzi w jej las, bez szarej krawędzi na styku siatek
+    if (h > Y + 0.4) tmp.lerp(slope, 1 - smooth01((Math.hypot(Math.max(x + 105, 0), Math.max(z + 1540, 0)) - 6) / 44));
     const n = 0.9 + 0.18 * (0.5 + 0.5 * Math.sin(x * 0.17 + z * 0.11) * Math.sin(z * 0.053 - x * 0.071));
     return tmp.multiplyScalar(n);
   };

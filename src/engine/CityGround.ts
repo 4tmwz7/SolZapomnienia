@@ -3,6 +3,7 @@
  * Maska dzielnic w teksturze: R = trawa, G = bruk, B = płyty i parkingi, A = plac przemysłowy.
  * Granice są rozmyte i poszarpane szumem.
  */
+import { meadowGlsl } from './weathering';
 import * as THREE from 'three';
 import { cityAreaAt, inCity } from '../data/cityStreets';
 
@@ -135,6 +136,20 @@ vec3 cityGround(vec3 base, vec2 p) {
   cgCol = c;
   return mix(base, c, smoothstep(0.0, 0.7, sum));
 }
+
+/** Pas przy Autostradzie i Górze Solnej: ta sama trawa co po drugiej stronie granicy (mottleGround). */
+vec3 borderMeadow(vec3 base, vec2 p) {
+  vec2 a = abs(p - vec2(10.0, -1582.5)) - vec2(240.0, 1037.5), b = abs(p - vec2(-1182.5, -2550.0)) - vec2(1077.5, 1010.0);
+  float edge = min(length(max(a, 0.0)), length(max(b, 0.0)));
+  if (edge > 90.0) return base;
+  float n = cgNoise(p / 23.0) * 0.6 + cgNoise(p / 6.1) * 0.4;
+  float mid = cgNoise(p * 0.31 + 9.0) * 0.6 + cgNoise(p * 0.83) * 0.4;
+  float fine = (cgNoise(p * 3.1) * 0.55 + cgNoise(p * 9.0) * 0.45) - 0.5;
+  float green = smoothstep(0.02, 0.16, (base.g - base.b) / max(base.g, 0.001));
+  float far = smoothstep(0.03, 0.16, max(fwidth(p.x), fwidth(p.y)));
+  vec3 meadow = ${meadowGlsl('mid', 'n', 'p')} * (1.0 + fine * 0.5 * (1.0 - far));
+  return mix(base, meadow, green * (1.0 - smoothstep(-0.12, 0.12, edge / 80.0 - n * 1.05 + 0.1)));
+}
 `;
 
 /** Dokłada grunt miasta do materiału terenu (po innych łatkach). */
@@ -148,8 +163,8 @@ export function patchCityGround<T extends THREE.Material>(mat: T): T {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG)
       .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = cityGround(diffuseColor.rgb, vCityXZ);')
-      .replace('#include <roughnessmap_fragment>', '  diffuseColor.rgb = mix(diffuseColor.rgb, cgCol, cgHard);\n#include <roughnessmap_fragment>');
+      .replace('#include <roughnessmap_fragment>', '  diffuseColor.rgb = mix(borderMeadow(diffuseColor.rgb, vCityXZ), cgCol, cgHard);\n#include <roughnessmap_fragment>');
   };
-  mat.customProgramCacheKey = () => key + '|city-ground3';
+  mat.customProgramCacheKey = () => key + '|city-ground4';
   return mat;
 }
