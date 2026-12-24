@@ -39,6 +39,7 @@ Zanim coś zbudujesz od nowa, sprawdź te moduły; dają od razu fakturę, koliz
 - **Opaska łuku** (`archBand`) musi być kilka centymetrów węższa niż otwór w murze (`ogive`), bo wspólna płaszczyzna migocze.
 - **Mgła góry** (`thinFog`) jest osłabiona dopiero od pewnej wysokości; u podnóża musi być taka jak na polach obok.
 - **Skraj doliny:** brzeg na linii 1400 m leży na odcinkach siatki krain (`landGridSpan`), a od 1160 m `getTerrainHeight` czyta trójkąty siatki (`VALLEY_CELLS`). Zmiana oczka jednej z siatek musi przejść przez te dwa miejsca.
+- **Szwy stref:** wysokość po obu stronach granicy musi być ta sama. Góry schodzą na odcinki siatki krain w `seamFix`, dolina do skarpy autostrady w `sampleRaw` (`HIGHWAY_SLOPE`), a granice stref bierz ze stałych `CUT_*`, nie z liczb wpisanych z ręki. Kolor gruntu przy granicy dopasowuje drugi argument `mottleGround`.
 - **Shader ziemi:** nachylenie bierz z wygładzonej normalnej, nie z `dFdx` (kanciaste łaty). Nie mieszaj współrzędnych świata (`mix(x, z, k)`), tylko gotowe wzory: przy wartościach rzędu kilometrów wychodzi z tego ziarno.
 
 - **Punkty interakcji:** wygrywa najbliższy; niezabrany trop (`CLUE_PULL`) i drzwi (`DOOR_PULL`) liczą się jak bliższe. Dwa punkty w tym samym miejscu zasłaniają się nawzajem (tak zablokowane było wejście do Archiwum Obiektu 04).

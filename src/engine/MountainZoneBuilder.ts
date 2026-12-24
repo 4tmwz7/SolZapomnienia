@@ -14,6 +14,7 @@ import { mottleGround } from './weathering';
 import { alpinePlants, treeKit, type TreeItem } from './landTrees';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DECK, GROUND, type CollisionWorld } from './Collision';
+import { landGridSpan } from './CapitalWorldBuilder';
 import { getHighwayZoneHeight } from './HighwayZoneBuilder';
 import { applyAtmosphere, farFog } from './Shaders';
 
@@ -554,7 +555,7 @@ export function makeMaterials() {
   const water = waterTexture();
   return {
     water,
-    ground: mottleGround(std(0xffffff, { map: grain, vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }, 7, false)),
+    ground: mottleGround(std(0xffffff, { map: grain, vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }, 7, false), 'min(min(p.x + 2260.0, p.y + 3560.0), min(-1540.0 - p.y + 999.0 * step(-230.0, p.x), -105.0 - p.x + 999.0 * step(-2620.0, p.y)))'),
     road: std(0x8a806c, { map: gravel, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }, 3, false),
     stream: std(0xffffff, { map: water, vertexColors: true, roughness: 0.12, metalness: 0.15, emissive: 0x0a1614, transparent: true, opacity: 0.88, side: THREE.DoubleSide }, 3, false),
     wood: std(0x7a5a3c, { map: grain }, 1.5),
@@ -693,7 +694,42 @@ function findCrossings(): Crossing[] {
 
 
 /** Wysokość samej bryły: pod wstęgą drogi obniżona, pod mostkami wycięte koryto. */
+/** Ostatnie metry gór schodzą na proste odcinki siatki krain (oczko 20 m), żeby na szwie nie było uskoków. */
+const SEAM = 40;
+const seamNodes = new Map<string, number>();
+
+/** Wysokość na samej krawędzi strefy; z niej bierze ją teren województwa. */
+export function mountainSeamHeight(x: number, z: number): number {
+  const key = `${x}:${z}`;
+  let h = seamNodes.get(key);
+  if (h === undefined) seamNodes.set(key, (h = groundHeight(x, z)));
+  return h;
+}
+
+function seamFix(x: number, z: number): number {
+  let fix = 0;
+  const side = (off: number, axis: 0 | 1, at: number, t: number, lo: number, hi: number, weight = 1): void => {
+    if (off >= SEAM || weight <= 0) return;
+    t = clamp(t, lo + 0.001, hi - 0.001);
+    const [a, b] = landGridSpan(axis, t);
+    const h = (v: number): number => (axis ? mountainSeamHeight(at, v) : mountainSeamHeight(v, at));
+    const here = axis ? groundHeight(at, t) : groundHeight(t, at);
+    fix += (h(a) + ((h(b) - h(a)) * (t - a)) / (b - a) - here) * weight * (1 - smooth(Math.max(0, off) / SEAM));
+  };
+  side(x - EXT.minX, 1, EXT.minX, z, EXT.minZ, EXT.maxZ);
+  // z pasem autostrady (wschód od z = −2620, południe od x = −230) góry mają osobne dopasowanie
+  side(EXT.maxX - x, 1, EXT.maxX, z, EXT.minZ, -2620, smooth((-2620 - z) / 20));
+  side(z - EXT.minZ, 0, EXT.minZ, x, EXT.minX, EXT.maxX);
+  side(EXT.maxZ - z, 0, EXT.maxZ, x, EXT.minX, EXT.maxX, smooth((-205 - x) / 25));
+  return fix;
+}
+
 function meshHeight(x: number, z: number, crossings: Crossing[]): number {
+  const h = meshShape(x, z, crossings);
+  return x < EXT.minX + SEAM || x > EXT.maxX - SEAM || z < EXT.minZ + SEAM || z > EXT.maxZ - SEAM ? h + seamFix(x, z) : h;
+}
+
+function meshShape(x: number, z: number, crossings: Crossing[]): number {
   let h = groundHeight(x, z);
   if (queryRoad(x, z) && road.d < ROAD_HALF + 5.5 && !(x > -170 && h <= BASE_Y + 0.01)) h = Math.min(h, road.y) - 0.3;
   if (queryStream(x, z) && streamHit.d < 7) {

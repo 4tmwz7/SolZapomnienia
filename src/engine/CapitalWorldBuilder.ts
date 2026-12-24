@@ -24,7 +24,7 @@ import { twoFaced } from './twoFaced';
 import { GROUND, type CollisionWorld, type LiveBox, type Shape } from './Collision';
 import { applyAtmosphere } from './Shaders';
 import { getHighwayZoneHeight } from './HighwayZoneBuilder';
-import { getMountainZoneHeight } from './MountainZoneBuilder';
+import { mountainSeamHeight } from './MountainZoneBuilder';
 import { getTerrainHeight } from './Terrain';
 import { coastX, seaProfile, seaRoadDistance, seaRoadProfile, seaRoadZ, SEA_ROAD, seaTownGap, SEA_Y } from './SeaBuilder';
 import { cityLook, createCrowd, CROWD_WALK, type Crowd } from './models/CrowdKit';
@@ -419,7 +419,7 @@ function baseHeight(x: number, z: number): number {
   };
   edge(CUT_VALLEY, 300, getTerrainHeight);
   edge(CUT_HIGHWAY, 260, (px, pz) => getHighwayZoneHeight(clamp(px, -229, 249), Math.min(pz, -1410)));
-  edge(CUT_MOUNTAIN, 320, getMountainZoneHeight);
+  edge(CUT_MOUNTAIN, 320, mountainSeamHeight);
   if (weights > 0) h = lerp(h, sum / weights, pull);
   return h;
 }
@@ -487,6 +487,9 @@ function rawHeight(x: number, z: number): number {
 // masyw północno-wschodni dokleja swoją górę do tego terenu
 setMassifBase(rawHeight);
 
+/** Wysokość gruntu na samym brzegu wycięcia, od strony województwa. */
+export const landRimHeight = (x: number, z: number): number => rawHeight(x, z);
+
 /** Oczko siatki terenu i kafel pamięci jej węzłów. */
 const GRID = 20;
 const TILE_NODES = 32;
@@ -538,7 +541,7 @@ export function getCapitalWorldHeight(x: number, z: number): number | null {
   if (Math.abs(x) > HALF || Math.abs(z) > HALF) return null;
   if (Math.abs(x) <= 1400 && Math.abs(z) <= 1400) return null;
   if (z >= -2620 && z <= -545 && Math.abs(x - 10) < 240) return null;
-  if (x >= -2260 && x <= -95 && z >= -3560 && z <= -1540) return null;
+  if (x >= CUT_MOUNTAIN.x0 && x <= CUT_MOUNTAIN.x1 && z >= CUT_MOUNTAIN.z0 && z <= CUT_MOUNTAIN.z1) return null;
   if (x >= MASSIF_RECT.x0 && x <= MASSIF_RECT.x1 && z >= MASSIF_RECT.z0 && z <= MASSIF_RECT.z1) return null;
   const h = meshHeight(x, z);
   return wildDeck(x, z) ?? landDeck(x, z) ?? h;

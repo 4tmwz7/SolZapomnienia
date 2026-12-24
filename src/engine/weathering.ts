@@ -90,7 +90,7 @@ float skNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
  * Runo na jednolitym gruncie gór i skarp: plamy trawy, ściółki, igliwia i jaśniejszych kęp
  * w trzech skalach. Skała i droga (kolor bez zieleni) zostają nietknięte.
  */
-export function mottleGround<T extends THREE.MeshStandardMaterial>(mat: T): T {
+export function mottleGround<T extends THREE.MeshStandardMaterial>(mat: T, edge = ''): T {
   const base = mat.onBeforeCompile;
   const key = mat.customProgramCacheKey.call(mat);
   mat.onBeforeCompile = (shader, renderer) => {
@@ -114,9 +114,18 @@ float mgNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
     c = mix(c, c * vec3(0.74, 0.82, 0.70), smoothstep(0.44, 0.26, mid) * 0.6);
     c *= 1.0 + fine * 0.62 * (1.0 - smoothstep(18.0, 90.0, d));
     diffuseColor.rgb = mix(diffuseColor.rgb, c * 1.12, green);
+    ${edge && `float edge = ${edge}; // metry do granicy strefy
+    if (edge < 90.0) {
+      // przy granicy strefa zarasta płatami tą samą trawą, która rośnie za nią
+      float n = mgNoise(p / 23.0) * 0.6 + mgNoise(p / 6.1) * 0.4;
+      vec3 meadow = vec3(0.108, 0.138, 0.040) * (0.72 + 0.56 * mid);
+      vec3 straw = mix(vec3(0.109, 0.102, 0.019), vec3(0.283, 0.235, 0.054), mid * 0.7) * (0.8 + 0.4 * n);
+      meadow = mix(meadow, straw, 0.6 * smoothstep(-1640.0, -1480.0, p.y));
+      diffuseColor.rgb = mix(diffuseColor.rgb, meadow * (1.0 + fine * 0.5 * (1.0 - smoothstep(18.0, 90.0, d))), 1.0 - smoothstep(-0.12, 0.12, edge / 80.0 - n * 1.05 + 0.1));
+    }`}
   }`);
   };
-  mat.customProgramCacheKey = () => key + '|runo';
+  mat.customProgramCacheKey = () => key + '|runo' + edge;
   return mat;
 }
 

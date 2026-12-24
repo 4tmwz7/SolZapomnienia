@@ -31,9 +31,9 @@ export const HIGHWAY_BASE_Y = 11.2;
 const Y = HIGHWAY_BASE_Y;
 const ZONE_SOUTH = -545;
 const ZONE_NORTH = -2640;
-const ZONE_HALF = 250;
+export const ZONE_HALF = 250;
 /** Do tego z strefa to tylko grobla drogi: obok biegną stare drogi i korona zapory. */
-const CAUSEWAY_END = -660;
+export const CAUSEWAY_END = -660;
 const CAUSEWAY_HALF = 18;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -257,7 +257,7 @@ function makeMaterials() {
   const tinMap = corrugatedTexture();
   const paint = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
   return {
-    ground: mottleGround(std(0xffffff, { map: grain, vertexColors: true, roughness: 1 }, 7)),
+    ground: mottleGround(std(0xffffff, { map: grain, vertexColors: true, roughness: 1 }, 7), 'min(240.0 - abs(p.x - 10.0), p.y + 2620.0) + smoothstep(-1540.0, -1550.0, p.y) * smoothstep(-90.0, -100.0, p.x) * 999.0'),
     // jezdnia A-47, dalej dojazd do Szybu-7; place obok nie mają osi
     asphalt: patchLanes(std(0x55534f, { map: asphaltMap, roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }, 6), `(vLaneXZ.y > -2415.0 && abs(vLaneXZ.x - ${HIGHWAY_X.toFixed(1)}) < ${ROAD_HALF.toFixed(1)}
       ? vec4(vLaneXZ.y, vLaneXZ.x - ${HIGHWAY_X.toFixed(1)}, ${ROAD_HALF.toFixed(1)}, 6.0) : vec4(vLaneXZ.yx, 1000.0, 6.0))`),

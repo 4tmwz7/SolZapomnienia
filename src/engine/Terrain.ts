@@ -55,10 +55,10 @@
  */
 
 import { WORLD_HALF_SIZE, type RegionId, type WaterLevel } from '../types/game';
-import { getHighwayZoneHeight, HIGHWAY_X } from './HighwayZoneBuilder';
+import { CAUSEWAY_END, getHighwayZoneHeight, HIGHWAY_X, ZONE_HALF } from './HighwayZoneBuilder';
 import { getMountainZoneHeight, isInsideMountainBounds } from './MountainZoneBuilder';
 import { getMassifHeight } from './massifTerrain';
-import { getCapitalWorldHeight, landGridSpan } from './CapitalWorldBuilder';
+import { getCapitalWorldHeight, landGridSpan, landRimHeight } from './CapitalWorldBuilder';
 
 export { WORLD_HALF_SIZE };
 
@@ -1461,6 +1461,7 @@ let corridorBlendTmp = 0;
 const EDGE_BLEND = 40;
 const edgeNodes = [new Map<number, number>(), new Map<number, number>(), new Map<number, number>(), new Map<number, number>()];
 let edgeScratch: InternalSample | null = null;
+let edgeBusy = false;
 
 function edgeFix(side: number, t: number): number {
   const axis = side < 2 ? 1 : 0, at = side % 2 ? -WORLD_HALF_SIZE : WORLD_HALF_SIZE;
@@ -1472,11 +1473,16 @@ function edgeFix(side: number, t: number): number {
   };
   const node = (v: number): number => {
     let h = edgeNodes[side].get(v);
-    if (h === undefined) edgeNodes[side].set(v, (h = raw(v)));
+    if (h !== undefined) return h;
+    // profil autostrady sam pyta o wysokość doliny: w środku tego liczenia wystarcza jej własny wzór
+    if (edgeBusy) return raw(v);
+    edgeBusy = true;
+    h = axis ? landRimHeight(at, v) : landRimHeight(v, at);
+    edgeBusy = false;
+    edgeNodes[side].set(v, h);
     return h;
   };
   const [a, b] = landGridSpan(axis, t);
-  if (t === a) return 0;
   return node(a) + ((node(b) - node(a)) * (t - a)) / (b - a) - raw(t);
 }
 
@@ -1491,7 +1497,20 @@ function sampleInternal(x: number, z: number, out: InternalSample): void {
   out.height += fix;
 }
 
+/** Zbocza doliny schodzą na tej szerokości do skarpy autostrady; bez tego kończyły się pionową ścianą na 45 m. */
+const HIGHWAY_SLOPE = 120;
+
+/** Wzór doliny z dociągnięciem do pasa autostrady, jeszcze bez wyrównania brzegu na linii 1400 m. */
 function sampleRaw(x: number, z: number, out: InternalSample): void {
+  sampleFields(x, z, out);
+  const off = Math.abs(x - HIGHWAY_X) - ZONE_HALF;
+  if (off >= HIGHWAY_SLOPE || z >= CAUSEWAY_END) return;
+  const road = getHighwayZoneHeight(off > 0 ? HIGHWAY_X + Math.sign(x - HIGHWAY_X) * (ZONE_HALF - 0.01) : x, z);
+  // droga nadbrzeżna i brzeg przy zaporze zostają na swoim miejscu
+  if (road !== null) out.height += (road - out.height) * (1 - smoothstep(0, HIGHWAY_SLOPE, off)) * smoothstep(0, 60, CAUSEWAY_END - z);
+}
+
+function sampleFields(x: number, z: number, out: InternalSample): void {
   out.bestRegion = 0;
   out.bestT = Infinity;
   out.wild = 0;
@@ -1685,7 +1704,8 @@ function rimNode(i: number, j: number): number {
   if (h === undefined) {
     const step = (2 * WORLD_HALF_SIZE) / VALLEY_CELLS;
     sampleInternal(-WORLD_HALF_SIZE + i * step, -WORLD_HALF_SIZE + j * step, (rimScratch ??= makeInternal()));
-    rimNodes.set(key, (h = rimScratch.height));
+    h = rimScratch.height;
+    if (!edgeBusy) rimNodes.set(key, h); // w trakcie liczenia brzegu wynik jest tymczasowy
   }
   return h;
 }
