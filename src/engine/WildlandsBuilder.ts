@@ -631,7 +631,6 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     const snags: number[] = [];
     const bushes: number[] = [];
     const young: number[] = [];
-    const heather: number[] = [];
     const trunk = (x: number, z: number, r: number): void => {
       cell.boxes.push({ minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r });
     };
@@ -681,12 +680,7 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
             else bushAt(bushes, ux, uy, uz, 0.45 + h * 0.8, hash2(gx, gz, 85 + m));
           }
         } else if (onRange) {
-          // wrzosowisko z brzozowymi kępami
-          for (let m = 0; m < 3; m++) {
-            const hx = x + (hash2(gx, gz, 48 + m) - 0.5) * 9;
-            const hz = z + (hash2(gx, gz, 51 + m) - 0.5) * 9;
-            if (hash2(gx, gz, 54 + m) < 0.75 && !wildReserved(hx, hz, 0)) heather.push(hx, ground(hx, hz) - 0.03, hz, 0.45 + hash2(gx, gz, 57 + m) * 0.4, hash2(gx, gz, 60 + m));
-          }
+          // brzozowe kępy; sam wrzos rośnie w runie (LandscapeBuilder)
           if (noise(x / 90, z / 90, 307) > 0.6 && roll > 0.5 && Math.hypot(x - POLIGON.x, z - POLIGON.z) > 130) kind = roll > 0.92 ? 1 : 2;
         } else {
           // między miejscami: zagajniki z podszytem i samotne krzaki
@@ -721,7 +715,6 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
       instances(dead, snags, root),
       ...thickets(bushes, root),
       instances(under.sapling, young, root, youngMat, [0xffffff, 0xd8e8c0, 0xf0ecb8]),
-      instances(plants.heather, heather, root),
     ]) if (im) cell.meshes.push(im);
     group.add(root);
     return cell;

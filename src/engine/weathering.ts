@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 
-export const enum Skin { Plain, Plaster, Tile, Plank, Thatch, Brick, Concrete, Wood }
+export const enum Skin { Plain, Plaster, Tile, Plank, Thatch, Brick, Concrete, Wood, Rock }
 
 /** Brązy drewna: na nich domyślnie rysuje się słoje. */
 export function woodish(hex: number): boolean {
@@ -56,6 +56,14 @@ float skNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
       float row = h * 1.5 + skNoise(vec2(u * 1.3, h)) * 0.5;
       k = 0.86 + 0.3 * (skNoise(vec2(u * 15.0, h * 2.2)) - 0.5) * (0.4 + 0.6 * near) + 0.2 * fract(row) + 0.16 * (skNoise(vec2(u, h) * 0.5) - 0.5);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.16, 0.06), 0.45 * smoothstep(0.55, 0.85, skNoise(vec2(u, h) * 0.7 + 9.0)));
+    } else if (skin == 8) {
+      // głaz: ławice, ziarno i spękania; z góry liczone z rzutu, z boku wzdłuż ściany
+      float top = smoothstep(0.45, 0.8, abs(sn.y));
+      float a1 = mix(skNoise(vec2(u, h) * 0.9), skNoise(vAtPos.xz * 0.9), top), a2 = mix(skNoise(vec2(u * 2.3, h * 6.0)), skNoise(vAtPos.xz * 3.1 + 5.0), top);
+      float a3 = mix(skNoise(vec2(u, h) * 15.0), skNoise(vAtPos.xz * 15.0), top);
+      float cr = 1.0 - smoothstep(0.0, 0.05, abs(mix(skNoise(vec2(u * 1.5, h * 0.9) + 17.0), skNoise(vAtPos.xz * 1.4 + 17.0), top) - 0.5));
+      k = (0.66 + 0.5 * a1) * (0.84 + 0.3 * a2) * (1.0 + (a3 - 0.5) * 0.4 * near) * (1.0 - 0.32 * cr * near);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.70, 0.50), smoothstep(0.55, 0.8, a1) * 0.7);
     } else if (skin == 5) {
       float row = h * 12.5, w = fwidth(row) + fwidth(u * 4.0);
       vec2 b = vec2(u * 4.0 + mod(floor(row), 2.0) * 0.5, row);

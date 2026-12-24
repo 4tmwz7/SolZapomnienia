@@ -18,7 +18,7 @@ import { highwayCover } from './HighwayZoneBuilder';
 import { makeLog, makeRock, makeTuft, valleyTurf } from './SceneBuilder';
 import { makeGrassTuft, makeReeds, makeTwigs } from './ProceduralTextures';
 import { Kit, blob, merge, paint, textPlane, type Sign } from './wildKit';
-import { RIVER_LINE, ROAD_HALF, ROAD_LINES, clamp, lakeLevelOf, pointInPoly, hash2, inWildForest, lerp, nearPond, noise, smooth, streamDistance, wildReserved } from './wildTerrain';
+import { RIVER_LINE, ROAD_HALF, ROAD_LINES, clamp, heathAt, lakeLevelOf, pointInPoly, hash2, inWildForest, lerp, nearPond, noise, smooth, streamDistance, wildReserved } from './wildTerrain';
 import {
   LAND_ALLOTMENTS, LAND_AVENUES, LAND_DITCHES, LAND_HOUSES, LAND_SHRINES, type WoodKind,
 } from '../data/landscape';
@@ -201,6 +201,22 @@ const berryTex = (): THREE.CanvasTexture => plantTexture(67, (g, r) => {
     if (r() < 0.4) dot(g, ex - 6, ey + 24, 4, 4, '#2b2f4c');
   }
 }, '#486428');
+
+/** Wrzos: krzewinka z wielu cienkich pędów, od połowy obsypanych drobnymi dzwonkami. */
+const heatherTex = (): THREE.CanvasTexture => plantTexture(73, (g, r) => {
+  for (let i = 0; i < 46; i++) {
+    const x = 26 + r() * 204, a = (r() - 0.5) * 0.9 + (x - 128) / 300, len = 90 + r() * 140;
+    const ex = x + Math.sin(a) * len * 0.6, ey = 256 - Math.cos(a) * len;
+    stroke(g, 2.6, i % 3 ? '#4c4a2a' : '#5c4a32', x, 256, x, (256 + ey) / 2, ex, ey);
+    const bloom = r() < 0.72, tone = ['#83587a', '#97688a', '#6e4a68', '#a87c92'][i % 4];
+    for (let k = 2; k < 18; k++) {
+      const t = k / 17, px = x + (ex - x) * t * t, py = 256 + (ey - 256) * t;
+      const col = bloom && t > 0.45 ? tone : i % 2 ? '#56622e' : '#6a6a34';
+      // dzwonki siedzą na pędzie nierówno: równe pary dawały rysunek rybiej ości
+      for (const s of [-1, 1]) if (r() < 0.86) dot(g, px + s * (2 + r() * 3.6), py + (r() - 0.5) * 9, 2.6 + r() * 1.8, 2.4 + r() * 1.4, col, r() * 3);
+    }
+  }
+}, '#5c4c46');
 
 function mushrooms(hex: number, dotted: boolean): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
@@ -479,6 +495,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
     { tex: track(cornTex()), w: 1.6, h: 2.1, cards: 3, cap: 4200, tint: 0xffffff },
     { tex: track(beetTex()), w: 1, h: 0.45, cards: 4, cap: 5200, tint: 0xffffff },
     { tex: track(berryTex()), w: 1.15, h: 0.42, cards: 4, cap: 3200, tint: 0xffffff }, // jagodziny
+    { tex: track(heatherTex()), w: 1.5, h: 0.52, cards: 4, cap: 3600, tint: 0xffffff }, // wrzos
   ];
   const coverPools = COVERS.map((c) => pool(geo(makeTuft(c.cards, c.w, c.h, 0.5, 71)), leafMat(c.tex, 0.07, rCover, true, c.tint), c.cap, false));
 
@@ -546,6 +563,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
         if (brook && inBrook(x, z)) continue;
         const w = woodAt(x, z);
         if (w.kind && w.d > 6 && h > 0.3) continue;
+        if (h > 0.16 && h > 1 - heathAt(x, z) * 1.6) continue;
         list.push(x, y, z, 0.62 + lush * 0.75 + h * 0.3, h);
       }
     }
@@ -635,7 +653,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
           continue;
         }
         if (x < -9500 && (x - coastX(z) < 200 || townPaved(x, z))) continue;
-        if (roadEdge(x, z) < 1 || waterEdge(x, z) < 0.5 || paved(x, z) || trodden(x, z) || (nearKeep(x, z, -8) && !placeLawn(x, z))) continue;
+        if (roadEdge(x, z) < 1 || waterEdge(x, z) < 0.5 || paved(x, z) || trodden(x, z) || (nearKeep(x, z, -8) && !placeLawn(x, z) && heathAt(x, z) < 0.12)) continue;
         if (Math.abs(x) < 1420 && Math.abs(z) < 1420) continue;
         if (inBrook(x, z)) continue;
         const meadow = noise(x / 34, z / 34, 494);
@@ -650,10 +668,17 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
           else if (h < (zone === 2 ? 0.75 : 0.42)) put(0, x, z, 0.7 + meadow * 0.7 * (0.6 + h * 0.6), h);
           continue;
         }
-        const w = woodAt(x, z);
+        const w = woodAt(x, z), heath = heathAt(x, z);
+        if (heath > 0.12 && !(w.kind && w.d > 6)) {
+          // kępy zrośnięte w dywany, między nimi prześwity z trawą
+          const bush = noise(x / 13, z / 13, 497);
+          if (h < heath * 1.9 * (0.35 + bush)) put(8, x, z, 0.75 + bush * 0.5 + h * 0.35, h);
+          else if (h > 0.86) put(0, x, z, 0.8 + meadow * 0.5, h);
+          continue;
+        }
         if (w.kind && w.kind !== 'sad' && w.d > 6) {
           const bed = noise(x / 26, z / 26, 495);
-          if (h > 0.988) put(h > 0.9955 ? 9 : 8, x, z, 0.8 + hash2(gz, gx, 496) * 0.6, h);
+          if (h > 0.988) put(h > 0.9955 ? 10 : 9, x, z, 0.8 + hash2(gz, gx, 496) * 0.6, h);
           else if (bed > 0.55 && h < 0.6) put(2, x, z, 0.6 + h, h);
           else if (bed < 0.47 && h < 0.85) put(7, x, z, 0.75 + h * 0.6, h);
           else if (h < 0.3) put(0, x, z, 0.6 + h, h);

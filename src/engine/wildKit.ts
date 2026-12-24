@@ -4,11 +4,12 @@
  */
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { GROUND, type CollisionWorld, type Shape } from './Collision';
 import { getTerrainHeight } from './Terrain';
 import { tread, treadRect } from './footprints';
+import { makeRock } from './SceneBuilder';
 import { Skin, woodish } from './weathering';
 import { hash2 } from './wildTerrain';
 
@@ -56,6 +57,22 @@ export function blob(r: number, detail: number, jitter: number, seed: number, so
     }
   }
   return g;
+}
+
+const boulders = new Map<number, THREE.BufferGeometry>();
+/** Obły głaz o promieniu `s`: ścięte płaszczyzny z wygładzonymi krawędziami; duże mają gęstszą siatkę. */
+export function boulder(s: number, i: number): THREE.BufferGeometry {
+  const fine = s > 2.6, id = (i % 6) * 2 + (fine ? 1 : 0);
+  let g = boulders.get(id);
+  if (!g) {
+    const raw = makeRock(40 + (i % 6), fine ? 2 : 1);
+    raw.deleteAttribute('uv');
+    raw.deleteAttribute('normal');
+    const smooth = mergeVertices(raw, 1e-4);
+    smooth.computeVertexNormals();
+    boulders.set(id, (g = smooth.toNonIndexed()));
+  }
+  return g.clone().scale(s * 2, s * 2, s * 2);
 }
 
 /** Kolor w bajtach, a w alfie rodzaj powierzchni dla `weatherMaterial`. */
@@ -314,8 +331,8 @@ export function textPlane(lines: string[], w: number, h: number, bg: string, fg:
   return { geo: new THREE.PlaneGeometry(w, h), mat: new THREE.MeshBasicMaterial({ map: tex, color: 0xb8b2a6 }), tex };
 }
 
-/** Kępa trzcin z pałkami i kępka wrzosu. */
-export function lowPlants(): { reed: THREE.BufferGeometry; heather: THREE.BufferGeometry } {
+/** Kępa trzcin z pałkami. */
+export function lowPlants(): { reed: THREE.BufferGeometry } {
   const reed: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 22; i++) {
     const a = i * 2.39996;
@@ -325,14 +342,5 @@ export function lowPlants(): { reed: THREE.BufferGeometry; heather: THREE.Buffer
     reed.push(paint(blade, i % 3 ? 0x8a9448 : 0xb3a45a, 0.2));
     if (i % 5 === 0) reed.push(paint(new THREE.CylinderGeometry(0.06, 0.06, 0.32, 5).translate(Math.cos(a) * r, h + 0.1, Math.sin(a) * r), 0x5a3420));
   }
-  const heather: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 48; i++) {
-    const a = i * 2.39996;
-    const r = 1.05 * Math.sqrt(i / 48);
-    const size = 0.15 - r * 0.05 + hash2(i, 83) * 0.05;
-    const tone = [0x7e5670, 0x8a6282, 0x6e5e40, 0x67683f][i % 4];
-    const tuft = blob(size, 0, 0.7, i + 85).scale(0.85, 1.15, 0.85).translate(Math.cos(a) * r, size * 0.25, Math.sin(a) * r);
-    heather.push(paint(tuft, tone, 0.45));
-  }
-  return { reed: merge(reed), heather: merge(heather) };
+  return { reed: merge(reed) };
 }

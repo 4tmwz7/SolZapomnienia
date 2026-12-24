@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { WILD_CACHES, WILD_POIS, type WildPlaceKind, type WildPlace } from '../data/wildlands';
-import { Kit, blob, paint, merge, textPlane, type Sign } from './wildKit';
+import { Kit, blob, boulder, paint, merge, textPlane, type Sign } from './wildKit';
 import { damLevel, hash2 } from './wildTerrain';
 import { tread, treadRect } from './footprints';
 import { Skin } from './weathering';
@@ -360,7 +360,15 @@ function kamieniolom(ctx: PlaceCtx): void {
     const s = 1.6 + hash2(i, 3) * 4.2;
     const tone = [0xe4ded0, 0xcfc7b4, 0xbdb4a2, 0xf0ebdf][i % 4];
     const by = k.h(bx, bz);
-    k.add(blob(s, 0, 0.6, i).scale(1.35, 0.75, 1), tone, bx, by + s * 0.25, bz, hash2(i, 4) * 6.3);
+    k.as(Skin.Rock, () => {
+      k.add(boulder(s, i).scale(1.25, 0.82, 1), tone, bx, by + s * 0.25, bz, hash2(i, 4) * 6.3);
+      // drobnica osypana u stóp
+      for (let c = 0; c < 3; c++) {
+        const u = hash2(i, 20 + c) * 6.283, r = s * (1.3 + hash2(i, 24 + c) * 0.9), px = bx + Math.cos(u) * r, pz = bz + Math.sin(u) * r;
+        const w = 0.18 + hash2(i, 28 + c) * 0.42;
+        k.add(boulder(w, i + c + 1).scale(1.2, 0.7, 1), tone, px, k.h(px, pz) + w * 0.2, pz, u);
+      }
+    });
     if (ring < 1.05) k.round_block(bx, bz, s);
     else if (s > 3) k.round_block(bx, bz, s * 0.8);
   }
@@ -742,7 +750,7 @@ function zamek(ctx: PlaceCtx): void {
   for (let i = 0; i < 46; i++) {
     const rx = x + (hash2(i, 11) - 0.5) * 60;
     const rz = z + (hash2(i, 12) - 0.5) * 50;
-    k.add(blob(0.3 + hash2(i, 13) * 0.9, 0, 0.7, i).scale(1.3, 0.7, 1), 0x857c6c, rx, k.h(rx, rz) + 0.1, rz);
+    k.as(Skin.Rock, () => k.add(boulder(0.3 + hash2(i, 13) * 0.9, i).scale(1.3, 0.75, 1), 0x857c6c, rx, k.h(rx, rz) + 0.1, rz, i * 1.7));
   }
   k.cyl(1.6, 1.8, 0.9, x + 6, k.h(x + 6, z) - 0.2, z, 0x857c6c, 14);
   k.round_block(x + 6, z, 1.7);

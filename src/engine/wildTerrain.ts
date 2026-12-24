@@ -557,6 +557,17 @@ const GROUND_PATCHES: Array<[number, number, number, number, number]> = [
   [3300, -13300, 800, 0x8a7d4a, 0.5], [3200, -14000, 520, 0xb29a5e, 0.75], [-7200, -3600, 260, 0x5f6e36, 0.8], [-2600, -12900, 500, 0x6b7f40, 0.5],
 ];
 
+/** Gdzie ziemię porasta wrzos: 0..1, z tych samych plam co kolor gruntu. */
+export function heathAt(x: number, z: number): number {
+  for (const i of [0, 4, 7]) {
+    const [px, pz, r] = GROUND_PATCHES[i];
+    if (Math.abs(x - px) > r * 1.3 || Math.abs(z - pz) > r * 1.3) continue;
+    const d = Math.hypot(x - px, z - pz) / r + (noise(x / 90, z / 90, 208) - 0.5) * 0.5;
+    if (d < 1) return smooth((1 - d) * 3) * (0.55 + noise(x / 37, z / 37, 207) * 0.45);
+  }
+  return 0;
+}
+
 const tint = new THREE.Color();
 
 /** Kolor podłoża: ściółka, wrzos, mokradła, pobocza i brzegi. */
