@@ -211,7 +211,7 @@ export const ENEMY_ARCHETYPES: Record<EnemyKind, EnemyArchetypeDef> = {
   boss_dzwonnik: {
     kind: 'boss_dzwonnik',
     name: 'Dzwonnik Zatopionej Wieży',
-    maxHp: 680,
+    maxHp: 1050,
     damage: 32,
     speed: 4.1,
     aggroRadius: 28,
@@ -228,7 +228,7 @@ export const ENEMY_ARCHETYPES: Record<EnemyKind, EnemyArchetypeDef> = {
   boss_naczelnik: {
     kind: 'boss_naczelnik',
     name: 'Naczelnik Bez Twarzy',
-    maxHp: 620,
+    maxHp: 960,
     damage: 28,
     speed: 4.7,
     aggroRadius: 28,

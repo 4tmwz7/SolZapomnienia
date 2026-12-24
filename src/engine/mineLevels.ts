@@ -134,6 +134,8 @@ function arc(c: { w: number; d: number }, a0: number, a1: number, q0: number, q1
 /** Obrys półki wokół wyrobiska: tu kończy się poziom torów, a zaczyna urwisko. */
 export const PIT_RIM = 0.8;
 export const PIT_FLOOR = 0.36;
+/** Most zachodzi tyle metrów na półkę: krawędź jest poszarpana i zaokrąglona, za krótki zostawia szczelinę nie do przejścia. */
+const BRIDGE_LAP = 5;
 
 /** Pochylnie wyrobiska: po jednej na piętro, każda zaczyna się tam, gdzie kończy się poprzednia. */
 export function pitRoads(w: number, d: number, depth: number, benches: number, from = 72): P3[][] {
@@ -274,7 +276,7 @@ function make(): MineCavern[] {
   const pit = (id: string, depth: number, benches: number, roof: number, seed: number, alongX: boolean, extra: Pillar[] = []): MineCavern => {
     const b = base(id);
     const len = (alongX ? b.w : b.d) * PIT_RIM;
-    const half = len / 2 + 2;
+    const half = len / 2 + BRIDGE_LAP;
     return {
       ...b, kind: 'pit', roof, power: 2.4, wobble: 0.1, seed, depth, benches,
       floor: pitFloor(b.w, b.d, depth, benches, seed),
@@ -300,7 +302,7 @@ function make(): MineCavern[] {
   };
   const abyss = pit('cv_otchlan', 88, 7, 92, 29, true);
   // odnoga mostu w Otchłani: tor do Morza Zerowego odchodzi ze środka ku północy (−Z)
-  abyss.decks.push({ x0: -2.5, x1: 2.5, z0: -(abyss.d * PIT_RIM) / 2 - 2, z1: 2.5, axis: 'z', y0: 0, y1: 0 });
+  abyss.decks.push({ x0: -2.5, x1: 2.5, z0: -(abyss.d * PIT_RIM) / 2 - BRIDGE_LAP, z1: 2.5, axis: 'z', y0: 0, y1: 0 });
   abyss.pillars.push(...pairs(abyss.d * PIT_RIM - 8, 18, 3.4, 0.7, false).filter((p) => p.z < -10));
   const sea = lake('cv_morze', 18, 78, 61, true);
   // od zachodu nic tu nie dojeżdża: most zaczyna się na obrotnicy pośrodku

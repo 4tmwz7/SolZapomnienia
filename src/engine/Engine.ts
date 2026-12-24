@@ -2002,6 +2002,8 @@ interface EnemyRuntime {
   windupTotal: number;
   attackCooldownTimer: number;
   stunTimer: number;
+  /** Po przerwanym ataku zwykłe ciosy przez chwilę go nie zatrzymają. */
+  poiseTimer: number;
   burnTimer: number;
   burnDps: number;
   burnAccum: number;
@@ -4899,6 +4901,7 @@ export class GameEngine {
     e.windupTimer = 0;
     e.attackCooldownTimer = 0.4 + h * 0.6;
     e.stunTimer = 0;
+    e.poiseTimer = 0;
     e.burnTimer = 0;
     e.burnDps = 0;
     e.burnAccum = 0;
@@ -8722,6 +8725,7 @@ export class GameEngine {
         windupTotal: arche.attackWindupSec,
         attackCooldownTimer: 0.4 + h * 0.6,
         stunTimer: 0,
+        poiseTimer: 0,
         burnTimer: 0,
         burnDps: 0,
         burnAccum: 0,
@@ -8835,20 +8839,28 @@ export class GameEngine {
     e.hp = Math.max(0, e.hp - dmg);
     e.aggro = true;
     e.hitFlash = 0.2;
+    let knockback = opts.knockback;
     if (opts.stun > 0) {
       // bossów nie da się trzymać w nieustannym ogłuszeniu
-      e.stunTimer = Math.max(e.stunTimer, e.boss ? opts.stun * 0.3 : opts.stun);
-      e.windupTimer = 0;
+      // zwykły cios przerywa atak raz na jakiś czas, inaczej seria łomem nie dopuszcza wroga do głosu;
+      // lampa ogłusza zawsze, bo kosztuje energię
+      if (e.poiseTimer <= 0 || opts.sourceId === 'lampa_blysk') {
+        e.stunTimer = Math.max(e.stunTimer, e.boss ? opts.stun * 0.3 : opts.stun);
+        e.windupTimer = 0;
+        e.poiseTimer = e.boss ? 5 : e.spawn.kind === 'stroz_wyrobisk' ? 3.4 : 2.4;
+      } else {
+        knockback *= 0.35;
+      }
     }
     if (opts.burnDamage && opts.burnDamage > 0) {
       e.burnTimer = Math.max(e.burnTimer, 4.0);
       e.burnDps = Math.max(e.burnDps, opts.burnDamage / 4.0);
     }
-    if (opts.knockback > 0) {
+    if (knockback > 0) {
       const dx = e.x - opts.sourceX;
       const dz = e.z - opts.sourceZ;
       const len = Math.hypot(dx, dz) || 1;
-      const kb = opts.knockback * e.traits.mass;
+      const kb = knockback * e.traits.mass;
       e.knockVx += (dx / len) * kb;
       e.knockVz += (dz / len) * kb;
     }
@@ -8929,6 +8941,7 @@ export class GameEngine {
 
       e.attackCooldownTimer = Math.max(0, e.attackCooldownTimer - dt);
       e.hitFlash = Math.max(0, e.hitFlash - dt);
+      e.poiseTimer = Math.max(0, e.poiseTimer - dt);
       e.swingTimer = Math.max(0, e.swingTimer - dt);
 
       // podpalenie solą

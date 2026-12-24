@@ -1008,7 +1008,7 @@ export class ExtrasController {
     this.placeEl.parentElement!.hidden = !showMap || !outside;
     if (showMap && outside) {
       set(this.placeEl, placeName(s));
-      set(this.altEl, `${Math.round(getTerrainHeight(s.playerX, s.playerZ))} m n.p.m.`);
+      set(this.altEl, `${Math.round(view.altitude ?? getTerrainHeight(s.playerX, s.playerZ))} m n.p.m.`);
     }
     const turn = outside && view.drive ? navRoute.active && navRoute.nextTurn() : null;
     this.turnEl.parentElement!.hidden = !turn;

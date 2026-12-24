@@ -63,6 +63,10 @@ Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −
 - **Zapis w pliku .json:** `src/systems/saveFile.ts` (format, sprawdzanie, pobieranie, autozapis), przyciski w menu, Kronice i Opcjach, spięcie w `main.ts` (`saveToFile`, `loadSaveText`). Postęp trzymany poza `SaveData` w osobnym kluczu localStorage dopisz do `EXTRA_KEYS`. Przy wczytywaniu najpierw `resetWorldForNewRun`, potem import, bo reset nadpisuje pozycję gracza.
 - **Oddane rzeczy:** `src/data/foundThings.ts`: krótkie sceny, w których gracz oddaje znaleziony dowód właścicielowi (jedna na postać, flaga `gift_<npc>`). Dokłada je `openDialogue`, zdanie trafia do Notatnika. Wybór z `hideWhenLocked` jest ukryty, dopóki brakuje któregokolwiek warunku, także dowodu.
 
+### Walka
+
+- **Odporność na przerwanie** (`poiseTimer`): zwykły cios przerywa atak wroga raz na 2,4 s (Stróż 3,4 s, boss 5 s). Bez tego seria łomem nie dopuszczała nikogo do głosu, a bossowie nie używali umiejętności. Lampa przerywa zawsze.
+
 ### Drogi i nawigacja
 
 - **Osie dróg** są w kilku miejscach: ulice (`data/cityStreets.ts`), szosy (`data/wildlands.ts`, `data/massif.ts`), łączniki do A-47 (`data/linkRoads.ts`, bez importów), drogi doliny (`TERRAIN_CORRIDORS`, rodzaj `road`). `NavRoute.network()` łączy je w jeden graf; nowa droga musi tam trafić, inaczej GPS poprowadzi na przełaj.
@@ -92,10 +96,10 @@ Trójkąty na klatkę przed ostatnią optymalizacją i po niej: dolina 2,64 → 
 
 ## Czego nie sprawdzono
 
-- po przebudowie kopalni: FPS na zwykłym komputerze, dojście pieszo z komory do komory na całej długości (automat sprawdził dojście na dno każdej groty i jazdę wagonikiem na odcinkach),
-- po dodaniu wyżyn i wzgórz: jazda autem po Puszczy Solnej i polach (automat dojechał ze wsi do Szybu-7, centrum, warsztatu, na lotnisko, do kurortu i Obiektu 04), lot i lądowanie awionetką, wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
+- po przebudowie kopalni: FPS na zwykłym komputerze (wszystkie chodniki automat przeszedł pieszo w obie strony, sprawdził też dojście na dno każdej groty i jazdę wagonikiem na odcinkach),
+- po dodaniu wyżyn i wzgórz: jazda autem po Puszczy Solnej i polach (automat dojechał ze wsi do Szybu-7, centrum, warsztatu, na lotnisko, do kurortu i Obiektu 04), wszystkie zlecenia i sklepy na tarasach, FPS na zwykłym komputerze,
 - w miasteczku nad morzem: FPS na zwykłym komputerze, jazda wszystkimi ulicami po kolei (jezdnie sprawdził test kolizji: zawadzają tylko auta przy krawężnikach),
-- po nocy 23/24 grudnia: przejście fabuł ręcznie, krok po kroku (automat 24 grudnia przeszedł wszystkie trzy według karty CEL, z teleportacją między celami), walka w trybie fabularnym (w Trybie Eksploracji wszyscy przeciwnicy atakują i dają się pokonać), FPS na zwykłym komputerze (testy szły na programowym rasteryzatorze),
+- po nocy 23/24 grudnia: przejście fabuł ręcznie, krok po kroku (automat 24 grudnia przeszedł wszystkie trzy według karty CEL, z teleportacją między celami), walka w trybie fabularnym ręcznie (automat pokonał łomem sześciu zwykłych wrogów i obu bossów, zginął i obudził się w osadzie), FPS na zwykłym komputerze (testy szły na programowym rasteryzatorze),
 - modele jazdy innych pojazdów niż Fiat 125p i Polonez, jazda w śniegu, obracana minimapa,
 - wersja na Androida na prawdziwym telefonie: płynność, zużycie pamięci (gra zajmuje ok. 550 MB), dźwięk, wycięcia w ekranie,
 - `.exe` na Windowsie z prawdziwą kartą graficzną (GitHub Actions sprawdza tylko start do ekranu tytułowego),

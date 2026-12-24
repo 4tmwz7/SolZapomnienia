@@ -31,6 +31,8 @@ export interface DriveView {
 export interface MapView {
   drive: DriveView | null;
   flying: boolean;
+  /** Wysokość awionetki; bez niej podpis podaje wysokość gruntu. */
+  altitude?: number;
   /** kierunek od celu do kamery */
   camYaw: number;
 }
