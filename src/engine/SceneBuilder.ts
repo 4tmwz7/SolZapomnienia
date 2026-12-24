@@ -10888,7 +10888,13 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     const groundY = getTerrainHeight(p.playerX, p.playerZ);
 
     // woda
-    waterMesh.position.set(Math.round(p.playerX / WATER_STEP) * WATER_STEP, p.waterHeight, Math.round(p.playerZ / WATER_STEP) * WATER_STEP);
+    // spoza doliny (Góra Solna, samolot, wzgórza) widać całe rozlewisko: siatka staje wtedy nad doliną
+    // i rozciąga się na nią, zamiast sięgać 800 m od gracza i zostawiać suche dno
+    const overlook = Math.max(Math.abs(p.playerX), Math.abs(p.playerZ)) > 1440;
+    if (overlook) waterMesh.position.set(0, p.waterHeight, 0);
+    else waterMesh.position.set(Math.round(p.playerX / WATER_STEP) * WATER_STEP, p.waterHeight, Math.round(p.playerZ / WATER_STEP) * WATER_STEP);
+    const spread = overlook ? 2860 / (WATER_STEP * 200) : 1;
+    waterMesh.scale.set(spread, 1, spread);
     waterMesh.visible = p.playerX > -9000; // nad morzem tafla rzeki przeświecałaby pod falami
     const wu = waterMaterial.uniforms;
     wu.uTime.value = t;
