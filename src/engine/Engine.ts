@@ -10272,7 +10272,7 @@ export class GameEngine {
       this.carLoad = damp(this.carLoad, 1 + bend, 9, dt);
       this.taxiBounceVel -= bend * 2.4 * dt;
       // Wybicie w powietrze: ziemia ucieka spod kół szybciej, niż resory zdążą się rozprężyć
-      if (Math.abs(this.taxiSpeed) > 9 && this.taxiVelY - slopeVy > 1.9) {
+      if (Math.abs(this.taxiSpeed) > 9 && this.taxiVelY - slopeVy > 3.4) {
         this.taxiAirborne = true;
         this.taxiVelY = Math.min(12, this.taxiVelY + 0.4);
       } else {
@@ -10443,7 +10443,6 @@ export class GameEngine {
       this.ambientLife.walkerUnder(x + Math.sin(a) * oz, z + Math.cos(a) * oz, a, m.hx ?? 1, m.hz ?? 2, prevX + Math.sin(oldYaw) * oz, prevZ + Math.cos(oldYaw) * oz);
     if (blocked(nx, nz, yaw)) {
       yaw = oldYaw;
-      car.r = 0;
       if (blocked(nx, nz, yaw)) {
         nx = prevX;
         nz = prevZ;
@@ -10466,19 +10465,17 @@ export class GameEngine {
       if (vehicle >= 0) this.ambientLife.hitVehicle(vehicle);
     }
     if (impact > 0.82) {
-      // Wyraźny odrzut przy zderzeniu czołowym zamiast „przyklejenia” do ściany
+      // blacha pochłania uderzenie: auto staje, cofa się najwyżej o krok i od razu słucha kierownicy
       const preSpd = car.u;
       if (Math.abs(preSpd) > 2.5) {
-        // ciężkie wozy odbijają się słabiej
-        car.u = -preSpd * clamp(0.5 - CAR_SPECS[this.activeVehicle].mass / 7000, 0.25, 0.45);
-        nx += ex * Math.min(0.45, Math.abs(preSpd) * 0.025);
-        nz += ez * Math.min(0.45, Math.abs(preSpd) * 0.025);
-        this.vehicleFx.kick(Math.sign(preSpd) * clamp(Math.abs(preSpd) / 38, 0.05, 0.18) * 0.6);
+        car.u = -Math.sign(preSpd) * Math.min(1.3, Math.abs(preSpd) * 0.06);
+        this.vehicleFx.kick(Math.sign(preSpd) * clamp(Math.abs(preSpd) / 60, 0.03, 0.09));
       } else {
         car.u = 0;
       }
-      car.v *= 0.2;
-      car.r *= 0.3;
+      car.v = 0;
+      // nos oparty o ścianę daje się odkręcić samym gazem i kierownicą
+      car.r = this.carInput.throttle !== 0 ? car.steer * 0.9 * Math.sign(this.carInput.throttle) : 0;
     } else if (impact > 0) {
       // ślizg wzdłuż przeszkody: znika tylko składowa w ścianę
       const dot = vx * ex + vz * ez;
@@ -10487,7 +10484,8 @@ export class GameEngine {
       const sz = (vz - dot * ez) * keep;
       car.u = sx * fx + sz * fz;
       car.v = sx * fz - sz * fx;
-      car.r *= Math.exp(-6 * dt);
+      // odrywać się od ściany wolno bez oporu, tylko wkręcanie się w nią gaśnie
+      if (car.r * (fz * ex - fx * ez) * Math.sign(car.u) < 0) car.r *= Math.exp(-6 * dt);
     }
 
     nx = clamp(nx, -CAPITAL_WORLD_HALF + 6, CAPITAL_WORLD_HALF - 6);
