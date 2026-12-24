@@ -453,6 +453,11 @@ float cN(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(cH(i), cH(i + vec2(1.0, 0.0)), f.x), mix(cH(i + vec2(0.0, 1.0)), cH(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// zapalone grupy okien na siatce c: x = światło, y = odcień lampy
+vec2 cDots(vec2 c, float seed, float p) {
+  vec2 id = floor(c), q = abs(fract(c) - 0.5);
+  return vec2(step(1.0 - p, cH(id * 1.7 + seed)) * (1.0 - smoothstep(0.24, 0.44, max(q.x, q.y))), cH(id * 2.3 + seed));
+}
 ${SHOP_GLSL}`;
 
 const FRAG_COLOR = /* glsl */ `
@@ -569,7 +574,7 @@ const FRAG_COLOR = /* glsl */ `
       c = mix(c, c * 0.45 + vec3(0.32, 0.32, 0.30), salt * 0.6);
       // szkło i światła
       float h = cH(id + vec2(seed, seed * 1.7));
-      vec3 glassC = mix(vec3(0.012, 0.022, 0.034), vec3(0.075, 0.11, 0.15), cH(id * 1.31 + seed) * 0.6 + f.y * 0.4);
+      vec3 glassC = mix(vec3(0.012, 0.022, 0.034), vec3(0.075, 0.11, 0.15), mix(cH(id * 1.31 + seed) * 0.6 + f.y * 0.4, 0.5, far));
       if (st == ${S.CURTAIN}) glassC = mix(glassC, wall * 0.75 + vec3(0.04, 0.07, 0.09), 0.55 + 0.3 * cN(id * 0.21 + seed));
       if (st == ${S.SHOP}) glassC = mix(glassC, vec3(0.1, 0.08, 0.05), 0.5);
       vec2 q = (f - vec2(0.5, cy)) / max(vec2(sx, sy), 0.01);
@@ -598,8 +603,17 @@ const FRAG_COLOR = /* glsl */ `
         inside = mix(vec3(1.0), view * 3.4 + 0.08, close);
       }
       float lit = step(1.0 - litP * mix(0.45, 1.25, uCityNight) * (0.55 + 0.9 * cH(vec2(id.y, seed))), h);
-      lit = mix(lit, litP * (0.3 + 0.9 * cN(id * 0.34 + seed)), far);
-      vec3 lamp = h > 0.985 ? vec3(0.25, 0.45, 0.9) : mix(vec3(0.95, 0.45, 0.13), vec3(0.95, 0.72, 0.4), cH(id * 2.3 + seed));
+      // z daleka okna są mniejsze od piksela: świecą ich grupy, a nie cała ściana równą poświatą
+      float tone = cH(id * 2.3 + seed);
+      if (far > 0.0) {
+        vec2 lv = log2(max(fw * 3.0, vec2(1.0)));
+        vec2 k = exp2(floor(lv));
+        float p = min(0.9, litP * mix(0.7, 1.9, uCityNight));
+        vec2 dots = mix(cDots(g / k, seed, p), cDots(g / (k * 2.0), seed, p), max(fract(lv.x), fract(lv.y)));
+        lit = mix(lit, dots.x * 0.75 / max(cover, 0.3), far);
+        tone = mix(tone, dots.y, far);
+      }
+      vec3 lamp = h > 0.985 && far < 0.5 ? vec3(0.25, 0.45, 0.9) : mix(vec3(0.95, 0.45, 0.13), vec3(0.95, 0.72, 0.4), tone);
       if (st == ${S.DECK}) glassC = vec3(0.012);
       float gl = mix(glass, cover, far);
       vec3 frameC = st == ${S.CURTAIN} || st == ${S.DECK} ? c : mix(c, vec3(0.72, 0.7, 0.62), 0.7);

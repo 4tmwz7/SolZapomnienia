@@ -2,7 +2,7 @@
  * CutscenePlayer — lekki, przezroczysty kinowy overlay 35 mm nakładany bezpośrednio
  * na główny canvas gry 3D („Sól Zapomnienia: Kronika Zalanych”).
  *
- * 10 pełnych cutscenek fabularnych ze spokojnym, czytelnym tempem napisów (6.5–10.5 s
+ * 17 pełnych cutscenek fabularnych ze spokojnym, czytelnym tempem napisów (6.5–10.5 s
  * na każdą kwestię), pauzą [P], przejściem do następnego napisu [Spacja] i pominięciem [Esc].
  *
  * Użycie:
@@ -30,12 +30,21 @@ export type CutsceneId =
   | 'podziemne_miasto'
   | 'krypta_imion'
   | 'sluice_3'
-  | 'monolith';
+  | 'monolith'
+  | 'case2_intro'
+  | 'case2_1962'
+  | 'case2_0312'
+  | 'cap_intro'
+  | 'cap_nina'
+  | 'cap_klarowka'
+  | 'cap_noc';
 
 export interface CutsceneCallbacks {
   onStart?: (id: CutsceneId, duration: number) => void;
   onTick?: (id: CutsceneId, elapsed: number, duration: number) => void;
   onEnd?: (id: CutsceneId) => void;
+  /** true = okolica kadru jeszcze się buduje; scena czeka na czarnym ekranie. */
+  hold?: () => boolean;
 }
 
 interface NarratorLine {
@@ -256,6 +265,111 @@ const SCENES: Record<CutsceneId, SceneDef> = {
       'Na tym głazie wsparł się cały pakt: podpisy z zakrystii, milczenie Zapory 47, kłamstwo makiety w Obiekcie 04 i echo Tomasza wracające każdej nocy do sieni Wójcików.',
       'Dziś koryto jest suche, a przy Monolicie stoi Zofia — z solą pod paznokciem i kubkiem z niebieskim paskiem, czekając na jedno prawdziwe słowo, którego rzeka nie zdoła już powtórzyć jak echa.',
       'W ręku mam jej metrykę, świadectwo obu dolin i własne ocalone imię. Cokolwiek teraz wybiorę, zamknie księgę, którą otwarto czterdzieści lat temu.',
+    ],
+  }),
+
+  case2_intro: defineScene({
+    id: 'case2_intro',
+    rollNumber: 11,
+    kicker: 'HISTORIA II · PROLOG',
+    title: 'SZYB SIÓDMY',
+    subtitle: 'OSADA SZYB-7 · LISTOPAD 1987',
+    drone: 41,
+    texts: [
+      'Autostrada A-47 kończy się tam, gdzie zaczyna się sól. Za ostatnim znakiem jest rondo, remiza, sklep i komin, którego Instytut nie ma na żadnej mapie.',
+      'Przysłano mnie, bo w studniach osady woda robi się słona. Najwięcej wiedział o tym mierniczy Wiktor Krawczyk. Spóźniłem się na rozmowę z nim o jeden pogrzeb.',
+      'W protokole stoi: „upadek do Szybu numer cztery, nieuwaga”. Dyrekcja zdążyła już wydrukować klepsydrę, wygłosić przemówienie i zamknąć sprawę przed obiadem.',
+      'Jego żona, Jadwiga, siedzi teraz przy centralce. Telefon męża wciąż wisi na linii i brzęczy. Pod osadą jest dwadzieścia sześć kilometrów chodników i ktoś na dole wie, dlaczego nikt nie odbiera.',
+    ],
+  }),
+
+  case2_1962: defineScene({
+    id: 'case2_1962',
+    rollNumber: 12,
+    kicker: 'HISTORIA II · ROK 1962',
+    title: 'CHODNIK JEDENASTU',
+    subtitle: 'PIĘĆ UDERZEŃ, PRZERWA, DWA KRÓTKIE',
+    drone: 35,
+    texts: [
+      'Pięć uderzeń, przerwa, dwa krótkie. Tak w kopalni S-47 pyta się, czy po drugiej stronie ktoś żyje. W 1962 roku ktoś odpowiedział. Potem przyjechał beton.',
+      'W gazecie napisano o sile wyższej. Siła wyższa miała wieczne pióro i podpis, który przez dwadzieścia pięć lat ani trochę się nie zmienił.',
+      'Wdowy dostały jedenaście bukietów. Roznosił je osobiście młody inżynier Borowski, ten sam, który kazał lać. Dziś jest dyrektorem i co roku w kwietniu składa pod grodzią wieniec.',
+      'Za grodzią naliczyłem dziesięć lamp. Nazwisk jest jedenaście. Liczyłem trzy razy, bo hydrolog ma obowiązek zauważyć, kiedy czegoś ubywa.',
+    ],
+  }),
+
+  case2_0312: defineScene({
+    id: 'case2_0312',
+    rollNumber: 13,
+    kicker: 'HISTORIA II · NOC WYPADKU',
+    title: 'TRZECIA DWANAŚCIE',
+    subtitle: 'GÓRA SOLNA · 1015 M',
+    drone: 33,
+    texts: [
+      'Ze szczytu świat wygląda jak rozsypane zapałki. Stąd Wiktor zobaczył czarny wóz, który gasi światła. Miał lornetkę, zimną herbatę i trzydzieści dwie minuty.',
+      'Mógł położyć się spać. Zbiegł szybikiem ratunkowym, sam, po lekarkę, o której w osadzie szeptano, że jest jego kochanką. Była tylko drugą osobą, która umiała liczyć do jedenastu.',
+      '„Wracamy do domu”. Tak to brzmi na taśmie. Nie „uciekaj”, nie „ratunku”. Potem jest huk, po nim szum, a w szumie przez chwilę tyka jeszcze zegarek. Potem już nie.',
+      'Zegarek stanął, taśma nie. Ktoś zaniósł ją na sam koniec toru i czekał, aż przyjedzie człowiek, który dosłucha. No więc dosłuchałem. Teraz kolej na dyrektora.',
+    ],
+  }),
+
+  cap_intro: defineScene({
+    id: 'cap_intro',
+    rollNumber: 14,
+    kicker: 'HISTORIA III · PROLOG',
+    title: 'WYBORY W CIENIU',
+    subtitle: 'SOLNOGRÓD · OSTATNI TYDZIEŃ KAMPANII',
+    drone: 43,
+    texts: [
+      'Mój raport o rzece wrócił z gminy z dopiskiem „urlop zdrowotny”. Niżej ktoś dodał zielonym atramentem: „sprowadzić natychmiast”. W tym województwie zielonym pisze tylko jeden człowiek.',
+      'Andrzej Kowal, burmistrz Solnogrodu. Za tydzień wybory, a on od września rozmawia z gośćmi wyłącznie przy odkręconych kranach. Miasto uważa, że zwariował. Miasto nie słyszało, co odpowiadają rury.',
+      'Na słupach wiszą dwie twarze: Kowal, który się nie uśmiecha, i komisarz Radecki, który próbuje. Pod słupami, tą samą żyłą co w mojej dolinie, idzie sól.',
+      'Tam rzeka zabierała imiona po jednym. Tutaj całe miasto pije z jednego wodociągu. Wysiadam pod Ratuszem i pierwszy raz od dawna nie chce mi się pić.',
+    ],
+  }),
+
+  cap_nina: defineScene({
+    id: 'cap_nina',
+    rollNumber: 15,
+    kicker: 'HISTORIA III · JEZIORO PÓŁNOCNE',
+    title: 'PUSTE MIEJSCE NA ŁAWCE',
+    subtitle: 'CHATKA ZA LIPOWCEM',
+    drone: 47,
+    texts: [
+      'Na sznurku w chatce wiszą fotografie jednej ławki. Wiosna, lato, deszcz, śnieg. Na każdej siedzi ten sam człowiek i na każdej zostawia obok siebie wolne miejsce.',
+      'Burmistrz co rano ogląda podwozie samochodu lusterkiem, bo ktoś go śledzi. Zgadza się, śledzi. Tęskni za nim i martwi się, że schudł.',
+      'Nina Kowal gra tylko lewą ręką. Prawa leży obok klawiszy, zdrowa i bezradna, jak gość, którego nikomu nie przedstawiono. Na frędzlach szalika błyszczy czarna sól.',
+      'Znam już jej adres i nie wiem, czy wolno mi go komukolwiek podać. Od trzech lat wszyscy w tej sprawie milczą z miłości. Jeszcze nikomu to nie pomogło.',
+    ],
+  }),
+
+  cap_klarowka: defineScene({
+    id: 'cap_klarowka',
+    rollNumber: 16,
+    kicker: 'HISTORIA III · HUTA SOLNA',
+    title: 'MIASTO NA JEDNEJ ŻYLE',
+    subtitle: 'SPÓŁKA „HALIT”, DAWNIEJ OBIEKT 04',
+    drone: 32,
+    texts: [
+      'W księdze „Halitu” nie ma słowa „trucizna”. Jest „klarówka”, norma na głowę i godzina dwudziesta trzecia, bo wtedy, po wieczorze wyborczym, całe miasto nastawi wodę na herbatę.',
+      'Rzeka w dolinie brała imiona pojedynczo i przynajmniej wystawiała pokwitowanie. Tutaj policzono to hurtem, z rabatem i pieczątką.',
+      'Obie kampanie opłacono z tej samej rubryki: „kultura”. Kwit dla Kowala i kwit dla Radeckiego różnią się tylko numerem. „Halit” nie kupuje wyborów. Kupuje poniedziałek po nich.',
+      'Znam ten porządek: rubryki, skala, podpis nieczytelny. W dolinie nazywał się Obiekt 04. Zmienili szyld i kupili lepszy papier.',
+    ],
+  }),
+
+  cap_noc: defineScene({
+    id: 'cap_noc',
+    rollNumber: 17,
+    kicker: 'HISTORIA III · NOC WYBORCZA',
+    title: 'ZAPOWIADAJĄ PRZYMROZEK',
+    subtitle: '22 LISTOPADA 1987',
+    drone: 38,
+    texts: [
+      'Termometr pokazuje plus pięć, a w radiu zapowiadają przymrozek. Dzięki temu na ulice mogą wyjechać solarki. Dwie. Jedna pod zawory wodociągu, druga po burmistrza.',
+      'W kieszeni mam listę: trzydzieści jeden nazwisk i trzydzieste drugie, skreślone zielonym atramentem. On ocalił jedną osobę i jej o tym nie powiedział. Ona ratuje jego i też milczy.',
+      'W oknach zapalają się światła. Ludzie słuchają wyników, szukają kapci, napełniają czajniki. Rano mogą nie pamiętać ostatnich sześciu lat i nikt nie zauważy, że czegoś brakuje.',
+      'Na tarasie Ratusza stoją cztery filiżanki. Idę na górę. Po drodze układam mądre zdanie i za każdym razem wychodzi mi to samo: porozmawiajcie ze sobą.',
     ],
   }),
 };
@@ -734,6 +848,7 @@ export class CutscenePlayer {
     } else if (this.paused) {
       t = this.currentTime;
     } else {
+      if (this.currentTime < 0.2 && this.callbacks.hold?.()) this.startTime = now;
       t = Math.max(0, (now - this.startTime) / 1000);
       if (t >= scene.duration) t = scene.duration;
     }

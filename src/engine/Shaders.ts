@@ -1818,6 +1818,18 @@ export function createLampConeGeometry(lamps: readonly LampConeSource[]): THREE.
 /** Góra ma być widać z doliny, więc mgła działa na nią słabiej (wzór: drzewa w SceneBuilder). */
 const MOUNTAIN_FOG = 0.3;
 
+/**
+ * U podnóża góry mgła jest taka jak na sąsiednich polach (inaczej dalszy las na stoku odcina się
+ * ciemną plamą od bliższych, zamglonych drzew), a rzednie dopiero z wysokością.
+ */
+const thinFogGlsl = (src: string): string => src
+  .replace(
+    'float d = uAtDensity * dist * mix(0.92, 1.42, low);',
+    `float d = uAtDensity * dist * mix(0.92, 1.42, low);
+  d *= mix(${(1 / MOUNTAIN_FOG).toFixed(3)}, 1.0, max(smoothstep(20.0, 130.0, wp.y), smoothstep(3500.0, 4500.0, max(abs(wp.x), abs(wp.z)))));`,
+  )
+  .replace('smoothstep(0.0032, 0.0058, uAtDensity)', `smoothstep(0.0032, 0.0058, uAtDensity * ${(1 / MOUNTAIN_FOG).toFixed(3)})`);
+
 /** Osłabia mgłę materiału, który ma już `applyAtmosphere`. */
 export function thinFog<T extends THREE.Material>(mat: T, seeThrough = true): T {
   const base = mat.onBeforeCompile;
@@ -1830,6 +1842,7 @@ export function thinFog<T extends THREE.Material>(mat: T, seeThrough = true): T 
         return ATMOSPHERE.uAtDensity.value * MOUNTAIN_FOG;
       },
     };
+    shader.fragmentShader = thinFogGlsl(shader.fragmentShader);
     if (!seeThrough) {
       // grunt nie może się rozpraszać między kamerą a graczem
       shader.vertexShader = shader.vertexShader.replace('#define AT_SEE\n', '');

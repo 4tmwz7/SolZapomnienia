@@ -4990,7 +4990,8 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     // ── szyb: okładzina, stopnie z mosiężnymi noskami, spocznik ──
     const wallH = DEPTH + 0.3;
     for (const s of [-1, 1]) {
-      addBox(g, mats.panel, s * (pw / 2 + 0.12), TOP - wallH / 2, (zF + zB) / 2, 0.24, wallH, zF - zB, 0, { cast: false });
+      // okładzina zaczyna się pod posadzką: górne 60 cm szybu to krawędź jej płyt
+      addBox(g, mats.panel, s * (pw / 2 + 0.12), TOP - 0.6 - (wallH - 0.6) / 2, (zF + zB) / 2, 0.24, wallH - 0.6, zF - zB, 0, { cast: false });
       // pas ciepłego światła wzdłuż biegu schodów
       addBox(g, mats.glowAmber, s * (pw / 2 - 0.02), TOP - 0.42, (zF + zB) / 2, 0.05, 0.07, zF - zB - 0.3, 0, { cast: false });
       addBox(g, mats.brassDim, s * (pw / 2 - 0.02), TOP - 0.52, (zF + zB) / 2, 0.06, 0.04, zF - zB - 0.3, 0, { cast: false });
@@ -8845,7 +8846,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     // ── fasada środkowa: portal, galeria królów, rozeta ──
     const PW = 7.2;
     put(g, slabGeometry([[-10, -1.5], [10, -1.5], [10, 31], [0, 43], [-10, 31]], [ogive(PW, -1.2, 5.6, 6.2), circlePath(5.2, 22.6)], 2.4), ashlar, 0, 0, 1.4);
-    for (let i = 0; i < 5; i++) put(g, archBand(PW + i * 0.95, -0.8, 5.6, 6.2 + i * 0.5, 0.42, 0.7), i % 2 ? ashlar : mats.salt, 0, 0, 0.35 - i * 0.42);
+    for (let i = 0; i < 5; i++) put(g, archBand(PW - 0.08 + i * 0.95, -0.8, 5.6, 6.16 + i * 0.5, 0.42, 0.7), i % 2 ? ashlar : mats.salt, 0, 0, 0.35 - i * 0.42);
     addGable(g, saltStone, 0, 12.6, -1.0, 1.6, 5.4, 9, Math.PI / 2, { cast: false });
     for (let i = 0; i < 7; i++) {
       const x = -7.8 + i * 2.6;
@@ -8882,8 +8883,9 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       );
     const wallTall = bayWall(true);
     const wallLow = bayWall(false);
-    const arcadeBand = archBand(5.3, 6.4, 6.6, 4.4, 0.4, 1.6);
-    const clearBand = archBand(3.0, 16.2, 20.6, 3.0, 0.32, 1.6);
+    // opaski są o 4 cm węższe od otworów w murze: ta sama płaszczyzna podniebienia migotałaby
+    const arcadeBand = archBand(5.22, 6.4, 6.6, 4.36, 0.44, 1.6);
+    const clearBand = archBand(2.92, 16.2, 20.6, 2.96, 0.36, 1.6);
     const aisleWall = slabGeometry(rectPath(BAY, -1.2, 12.6), [ogive(3.4, 3, 6.8, 3.2)], 1.1);
     const ribT = archBand(16.8, 18.6, 19.4, 9.6, 0.8, 0.85, 12);
     const ribD = archBand(Math.hypot(16.8, BAY) - 0.8, 18.6, 19.4, 9.6, 0.5, 0.5, 12);
@@ -9012,7 +9014,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       addBox(c, mats.stone, 0, 1.9, -2.1, 5.6, 4.8, 3.2);
       addGable(c, mats.roofCopper, 0, 4.2, -2.0, 4.2, 2.5, 6.6, Math.PI / 2);
       put(c, slabGeometry([[-3.1, -0.8], [3.1, -0.8], [3.1, 4.4], [0, 7.2], [-3.1, 4.4]], [ogive(2.5, -0.6, 2.3, 1.9)], 0.8), saltStone, 0, 0, -0.35);
-      for (let i = 0; i < 3; i++) put(c, archBand(2.5 + i * 0.5, 0, 2.3, 1.9 + i * 0.25, 0.24, 0.4), i % 2 ? mats.stone : mats.salt, 0, 0, 0.12 + i * 0.14, 0, { cast: false });
+      for (let i = 0; i < 3; i++) put(c, archBand(2.42 + i * 0.5, 0, 2.3, 1.86 + i * 0.25, 0.24, 0.4), i % 2 ? mats.stone : mats.salt, 0, 0, 0.12 + i * 0.14, 0, { cast: false });
       put(c, paneGeometry(ogive(2.5, 0, 2.3, 1.9)), mats.litDoor, 0, 0, -0.45, 0, { cast: false });
       addTorus(c, mats.salt, 0, 5.4, 0.1, 0.55, 0.09, { cast: false });
       for (const s of [-1, 1]) {
@@ -9613,7 +9615,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       for (let i = 0; i < n; i++) {
         const cx = x0 + (i + 0.5) * bay;
         put(root, geo, mats.brick, cx, 0, Z);
-        put(root, archBand(bay - 4.4, 10.4, 10.5, (bay - 4.4) / 2 + 0.01, 0.8, 7.8, 10), mats.stone, cx, 0, Z, 0, { cast: false });
+        put(root, archBand(bay - 4.48, 10.4, 10.5, (bay - 4.48) / 2 + 0.01, 0.84, 7.8, 10), mats.stone, cx, 0, Z, 0, { cast: false });
       }
       for (let i = 0; i <= n; i++) {
         const x = x0 + i * bay;

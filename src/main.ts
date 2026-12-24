@@ -117,6 +117,8 @@ function bootstrap(): void {
   let jobsWorld: JobsWorld | undefined;
   let narrator: NarratorController | undefined;
   let pendingStoryCutscene: CutsceneId | null = null;
+  /** komunikat startowy historii — czeka, aż skończy się jej scena otwierająca */
+  let pendingStoryToast: Parameters<HudController['showToast']>[0] | null = null;
   let pendingSluiceThought: string | null = null;
   const knownSolvedTestimonies = new Set<string>(initialSave.solvedTestimonies);
 
@@ -304,10 +306,15 @@ function bootstrap(): void {
     onTick: (_id, elapsed) => {
       engine.setCinematicTime(elapsed);
     },
+    hold: () => engine.isWorldArriving(),
     onEnd: (id) => {
       engine.stopCinematicCutscene();
       delete document.body.dataset.cutscene;
       if (id === 'monolith') hud?.openMonolithDialogue();
+      if (pendingStoryToast) {
+        hud?.showToast(pendingStoryToast);
+        pendingStoryToast = null;
+      }
       // samouczek startuje po intro nowej gry (nie w NG+)
       if (id === 'intro' && gameStore.getSaveData().progression.ngPlusCount === 0) tutorial?.start();
       if (pendingSluiceThought) {
@@ -337,10 +344,23 @@ function bootstrap(): void {
 
   const contemplationMap = new Map(CONTEMPLATION_SPOTS.map((s) => [s.id, s]));
 
+  /** Początek Historii II albo III: scena otwierająca (raz na zapis), po niej komunikat z celem. */
+  const openStory = (storyline: 'case2' | 'capital', toast: Parameters<HudController['showToast']>[0]): void => {
+    const flag = `cs_${storyline}_intro`;
+    if (!cutscenes || gameStore.getSaveData().flags[flag]) {
+      hud?.showToast(toast);
+      return;
+    }
+    gameStore.setFlag(flag, true);
+    pendingStoryToast = toast;
+    cutscenes.play(storyline === 'case2' ? 'case2_intro' : 'cap_intro');
+  };
+
   /** Świat od zera (nowa gra / NG+) — store jest już zresetowany. */
   const startFreshRun = (): void => {
     knownSolvedTestimonies.clear();
     pendingStoryCutscene = null;
+    pendingStoryToast = null;
     pendingSluiceThought = null;
     engine.resetWorldForNewRun();
     gameStore.discoverRegion('stary_przyplaw');
@@ -1214,7 +1234,7 @@ function bootstrap(): void {
           gameStore.fastTravel(6500, -2510, 'solnogrod');
           tutorial?.resume();
           updateEngineInputGate();
-          hud?.showToast({
+          openStory('capital', {
             kicker: 'Historia III · Solnogród: Wybory w Cieniu',
             title: 'Stolica Województwa · 10 × 10 km',
             text: 'Stoisz przed Ratuszem Wojewódzkim. Wejdź do środka porozmawiać z burmistrzem Kowalem. [F4] otwiera Firmę Rolniczą, Domy i Kantor Soli.',
@@ -1227,10 +1247,10 @@ function bootstrap(): void {
           gameStore.fastTravel(14, -2445, 'osada_szyb_7');
           tutorial?.resume();
           updateEngineInputGate();
-          hud?.showToast({
+          openStory('case2', {
             kicker: 'Historia II · Sprawa Szybu Siódmego',
             title: 'Osada Szyb-7 · Kopalnia Soli S-47',
-            text: 'W kopalni zginął główny geolog. Porozmawiaj z Jadwigą przy rondzie, zwiedź 26 km podziemnych torów wagonikiem i wejdź na Górę Solną (1015 m).',
+            text: 'W kopalni zginął mierniczy Wiktor Krawczyk. Porozmawiaj z Jadwigą przy rondzie, zwiedź 26 km podziemnych torów wagonikiem i wejdź na Górę Solną (1015 m).',
             variant: 'testimony',
             duration: 9000,
           });
@@ -1250,7 +1270,7 @@ function bootstrap(): void {
           else engine.teleportExterior(6500, -2510);
           engine.faceTowards(6500, -2560);
           gameStore.fastTravel(6500, -2510, 'solnogrod');
-          hud?.showToast({
+          openStory('capital', {
             kicker: 'Kontynuacja · zachowano ekwipunek',
             title: 'Historia III: Solnogród — Wybory w Cieniu',
             text: 'Wjechałeś Obwodnicą do Stolicy Solnogród! Wejdź do Ratusza Wojewódzkiego i użyj [F4] dla Firmy Rolniczej i Nieruchomości.',
@@ -1262,7 +1282,7 @@ function bootstrap(): void {
           else engine.teleportExterior(14, -2445);
           engine.faceTowards(14, -2465);
           gameStore.fastTravel(14, -2445, 'osada_szyb_7');
-          hud?.showToast({
+          openStory('case2', {
             kicker: 'Kontynuacja · zachowano ekwipunek',
             title: 'Historia II: Sprawa Szybu Siódmego',
             text: 'Dotarłeś Autostradą A-47 do Osady Szyb-7. Porozmawiaj z Jadwigą i zjedź do Kopalni S-47.',
@@ -2166,6 +2186,27 @@ function bootstrap(): void {
       } else if (tid === 'test_15' && !flags['cs_krypta_imion']) {
         gameStore.setFlag('cs_krypta_imion', true);
         pendingStoryCutscene = 'krypta_imion';
+      } else if (tid === 'mine_test_4' && !flags['cs_case2_1962']) {
+        gameStore.setFlag('cs_case2_1962', true);
+        pendingStoryCutscene = 'case2_1962';
+      } else if (
+        // scena łączy taśmę z Hali Pomp i widok ze szczytu, więc czeka na oba zeznania
+        (tid === 'mine_test_6' || tid === 'mine_test_7') &&
+        snap.solvedTestimonies.includes('mine_test_6') &&
+        snap.solvedTestimonies.includes('mine_test_7') &&
+        !flags['cs_case2_0312']
+      ) {
+        gameStore.setFlag('cs_case2_0312', true);
+        pendingStoryCutscene = 'case2_0312';
+      } else if (tid === 'cap_test_4' && !flags['cs_cap_nina']) {
+        gameStore.setFlag('cs_cap_nina', true);
+        pendingStoryCutscene = 'cap_nina';
+      } else if (tid === 'cap_test_7' && !flags['cs_cap_klarowka']) {
+        gameStore.setFlag('cs_cap_klarowka', true);
+        pendingStoryCutscene = 'cap_klarowka';
+      } else if (tid === 'cap_test_10' && !flags['cs_cap_noc']) {
+        gameStore.setFlag('cs_cap_noc', true);
+        pendingStoryCutscene = 'cap_noc';
       }
     }
   });

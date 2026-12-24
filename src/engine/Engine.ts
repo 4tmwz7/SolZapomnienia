@@ -2399,7 +2399,14 @@ type CinematicCutsceneId =
   | 'podziemne_miasto'
   | 'krypta_imion'
   | 'sluice_3'
-  | 'monolith';
+  | 'monolith'
+  | 'case2_intro'
+  | 'case2_1962'
+  | 'case2_0312'
+  | 'cap_intro'
+  | 'cap_nina'
+  | 'cap_klarowka'
+  | 'cap_noc';
 
 const CINEMATIC_PATHS: Record<CinematicCutsceneId, { pos: Array<[number, number, number]>; look: Array<[number, number, number]> }> = {
   intro: {
@@ -2562,6 +2569,106 @@ const CINEMATIC_PATHS: Record<CinematicCutsceneId, { pos: Array<[number, number,
       [20, 5.5, 120],
       [20, 5.5, 120],
       [20, 5.5, 120],
+    ],
+  },
+  case2_intro: {
+    pos: [
+      [10, 40, -2060],
+      [12, 30, -2190],
+      [24, 24, -2320],
+      [52, 21, -2400],
+      [70, 17, -2452],
+    ],
+    look: [
+      [30, 20, -2420],
+      [60, 22, -2480],
+      [96, 26, -2505],
+      [110, 32, -2505],
+      [104, 24, -2505],
+    ],
+  },
+  case2_1962: {
+    pos: [
+      [74, 14.6, -2478],
+      [62, 18, -2466],
+      [36, 30, -2440],
+      [-8, 52, -2404],
+    ],
+    look: [
+      [93, 14, -2505],
+      [95, 16, -2505],
+      [100, 22, -2505],
+      [96, 20, -2500],
+    ],
+  },
+  case2_0312: {
+    pos: [
+      [-1216, 1029, -2524],
+      [-1204, 1033, -2518],
+      [-1192, 1036, -2513],
+      [-1180, 1036, -2508],
+    ],
+    look: [
+      [-200, 720, -2720],
+      [-200, 690, -2640],
+      [-300, 520, -2520],
+      [-420, 430, -2480],
+    ],
+  },
+  cap_intro: {
+    pos: [
+      [6590, 74, -2300],
+      [6545, 60, -2345],
+      [6490, 48, -2392],
+      [6458, 38, -2436],
+    ],
+    look: [
+      [6500, 34, -2560],
+      [6500, 38, -2560],
+      [6500, 40, -2560],
+      [6500, 42, -2562],
+    ],
+  },
+  cap_nina: {
+    pos: [
+      [1850, 92, -12140],
+      [1836, 86, -12164],
+      [1822, 80, -12180],
+      [1814, 77.5, -12188],
+    ],
+    look: [
+      [1802, 76, -12198],
+      [1801, 76, -12198],
+      [1800, 75.5, -12198],
+      [1800, 75.5, -12199],
+    ],
+  },
+  cap_klarowka: {
+    pos: [
+      [5480, 64, -4210],
+      [5512, 50, -4240],
+      [5540, 40, -4268],
+      [5566, 33, -4286],
+    ],
+    look: [
+      [5590, 28, -4320],
+      [5596, 28, -4320],
+      [5600, 30, -4322],
+      [5604, 32, -4324],
+    ],
+  },
+  cap_noc: {
+    pos: [
+      [6470, 30, -2440],
+      [6440, 60, -2400],
+      [6400, 110, -2340],
+      [6340, 170, -2250],
+    ],
+    look: [
+      [6500, 36, -2560],
+      [6510, 34, -2580],
+      [6540, 30, -2640],
+      [6620, 20, -2760],
     ],
   },
 };
@@ -2969,6 +3076,8 @@ export class GameEngine {
   private cinematicElapsed = 0;
   private cinematicPosCurve: THREE.CatmullRomCurve3 | null = null;
   private cinematicLookCurve: THREE.CatmullRomCurve3 | null = null;
+  /** gęstość mgły przy ziemi, zanim rozrzedzi ją wysokość patrzącego */
+  private groundFogDensity = FOG_DENSITY;
   private readonly cinematicPos = new THREE.Vector3();
   private readonly cinematicLook = new THREE.Vector3();
   private transitActive = false;
@@ -3513,6 +3622,8 @@ export class GameEngine {
       this.birdsGroup,
       this.rainLines,
       this.salvageGroup,
+      this.taxiBeacon,
+      this.gpsStrip.group,
     ];
 
     this.cinematicSaved = {
@@ -3546,8 +3657,8 @@ export class GameEngine {
     if (interiorRoot) interiorRoot.visible = false;
     this.exterior.group.visible = true;
     for (const obj of extraObjs) {
-      if (obj === this.rainLines) obj.visible = false;
-      else obj.visible = true;
+      // znacznik celu i strzałki trasy nie należą do kadru
+      obj.visible = obj !== this.rainLines && obj !== this.taxiBeacon && obj !== this.gpsStrip.group;
     }
     this.combatGroup.visible = false;
     this.exterior.playerGroup.visible = false;
@@ -3605,6 +3716,34 @@ export class GameEngine {
         this.waterLevelValue = 0;
         this.currentWaterHeight = WATER_HEIGHTS[0];
         break;
+      case 'case2_intro':
+        hour = 16.4;
+        weather = 'mist';
+        break;
+      case 'case2_1962':
+        hour = 5.6;
+        weather = 'rain';
+        break;
+      case 'case2_0312':
+        hour = 3.2;
+        weather = 'stillness';
+        break;
+      case 'cap_intro':
+        hour = 17.2;
+        weather = 'amber_dusk';
+        break;
+      case 'cap_nina':
+        hour = 15.4;
+        weather = 'mist';
+        break;
+      case 'cap_klarowka':
+        hour = 20.6;
+        weather = 'mist';
+        break;
+      case 'cap_noc':
+        hour = 21.4;
+        weather = 'stillness';
+        break;
     }
     this.hour = ((hour % 24) + 24) % 24;
     this.hourShown = this.hour;
@@ -3630,7 +3769,17 @@ export class GameEngine {
     this.cinematicElapsed = 0;
     this.cinematicActive = true;
     this.shoreDirty = true;
+    // kadr daleko od gracza: okolica powstaje na czarnym ekranie, scena czeka (`isWorldArriving`)
+    const [sx, , sz] = path.pos[0];
+    this.beginArrival(sx, sz, true);
+    this.builtX = sx;
+    this.builtZ = sz;
     this.applyCinematicFrame(0);
+  }
+
+  /** Czy świat wokół nowego miejsca jeszcze powstaje pod planszą. */
+  isWorldArriving(): boolean {
+    return arrival.on;
   }
 
   /** Ustawia czas trwania przelotu (sekundy od startu) i natychmiast ustawia kamerę. */
@@ -3682,6 +3831,7 @@ export class GameEngine {
       this.lastShadowZ = saved.shadowLastZ;
       this.renderer.shadowMap.needsUpdate = true;
       this.sunLight.shadow.needsUpdate = true;
+      if (saved.interiorId === null) this.beginArrival(this.playerX, this.playerZ);
     }
     this.updateCamera(0, true);
   }
@@ -3739,6 +3889,8 @@ export class GameEngine {
       heardEchoes: this.heardEchoes,
       activatedSluices: this.activatedSluices,
     });
+    this.outdoorFog.density = this.groundFogDensity;
+    this.applyAltitudeView(fx, this.cinematicPos.y, fz);
     this.sea.update(this.elapsed, fx, fz, this.nightFactor);
     updateInlandWater(this.elapsed, this.nightFactor);
     this.resort.update(this.elapsed, this.nightFactor);
@@ -3911,8 +4063,8 @@ export class GameEngine {
    * Przeniesienie daleko od zbudowanej okolicy: świat powstaje porcjami pod planszą,
    * więc gra ani na chwilę nie staje. Przy starcie (bez obrazu) budowa idzie od razu.
    */
-  private beginArrival(x: number, z: number): void {
-    if (!this.shadersReady || !this.running || this.transitActive || this.cinematicActive) return;
+  private beginArrival(x: number, z: number, cinematic = false): void {
+    if (!this.shadersReady || !this.running || this.transitActive || (this.cinematicActive && !cinematic)) return;
     if (Math.abs(x - this.builtX) < 250 && Math.abs(z - this.builtZ) < 250) return;
     arrival.on = true;
     this.veilSince = performance.now();
@@ -6323,6 +6475,41 @@ export class GameEngine {
     this.sunLight.target.updateMatrixWorld();
   }
 
+  /** Przejrzystość powietrza, zasięg i panorama zależnie od miejsca i wysokości patrzącego (gracz albo kamera scen). */
+  private applyAltitudeView(x: number, y: number, z: number): void {
+    // Na Górze Solnej (do 1035 m) i w otwartym świecie 30×30 km rozszerzamy zasięg widzenia, kopułę nieba i przejrzystość powietrza
+    // z awionetki widać daleko już od kilkunastu metrów nad ziemią
+    const viewY = this.plane.flying ? Math.max(y, 60 + Math.min(1, this.plane.agl / 80) * 340) : y;
+    const altK = clamp((viewY - 60) / 680, 0, 1);
+    const inOpenWorld = y > 35 || Math.abs(x) > 1200 || Math.abs(z) > 1200;
+    // z zapasem ponad kopułę nieba (opóźnioną o 0,2 skali) — ucięty kawałek nieba wyglądał jak szara góra na horyzoncie
+    const targetFar = altK > 0.05 ? Math.round(5400 + altK * 13200) : inOpenWorld ? 6500 : 2400;
+    if (Math.abs(this.camera.far - targetFar) > 200) {
+      this.camera.far = targetFar;
+      this.camera.updateProjectionMatrix();
+    }
+    const wantSkyScale = altK > 0.05 ? 6 + altK * 12 : inOpenWorld ? 7 : 2.2;
+    if (Math.abs(this.exterior.skyMesh.scale.x - wantSkyScale) > 0.2) {
+      this.exterior.skyMesh.scale.setScalar(wantSkyScale);
+    }
+    this.exterior.skyMesh.position.set(x, Math.max(0, y * 0.2), z);
+    // w otwartym kraju panorama domyka horyzont za załadowanymi kaflami (lasy, pola, woda)
+    if (!this.plane.flying) this.plane.updateFarFromGround(x, z, inOpenWorld ? Math.max(1, y - 110) : y - 110);
+    this.exterior.massif.update(this.elapsed, x, z, this.camera, this.nightFactor);
+    if (altK > 0.01) {
+      this.outdoorFog.density = Math.max(0.00012, this.outdoorFog.density * (1 - altK * 0.88));
+      // z powietrza mgła przyziemna zostaje pod nami — inaczej miasta nie widać
+      // to samo na Górze Solnej: im wyżej na serpentynach, tym dalej widać województwo
+      const above = this.plane.flying ? this.plane.agl : clamp((y - 110) / 2.6, 0, 90);
+      if (above > 0) {
+        this.outdoorFog.density = Math.max(0.00012, this.outdoorFog.density * (1 - 0.75 * Math.min(1, above / 90)));
+        ATMOSPHERE.uAtDensity.value = this.outdoorFog.density;
+        // kurtyna zasięgu z poziomu gruntu (kilkaset metrów) zasłaniałaby cały widok z góry
+        if (above > 8) ATMOSPHERE.uAtRange.value = Math.max(ATMOSPHERE.uAtRange.value, 9000 * Math.min(1, above / (this.plane.flying ? 9 : 90)));
+      }
+    }
+  }
+
   /** Wywołuje exterior.update z bieżącym stanem (woda, gracz, sonar, postęp). */
   private syncExterior(dt: number): void {
     this.builtX = this.playerX;
@@ -6345,37 +6532,7 @@ export class GameEngine {
       attack: this.playerAttack,
     });
     this.playerAttack.age += dt;
-    // Na Górze Solnej (do 1035 m) i w otwartym świecie 30×30 km rozszerzamy zasięg widzenia, kopułę nieba i przejrzystość powietrza
-    // z awionetki widać daleko już od kilkunastu metrów nad ziemią
-    const viewY = this.plane.flying ? Math.max(this.playerY, 60 + Math.min(1, this.plane.agl / 80) * 340) : this.playerY;
-    const altK = clamp((viewY - 60) / 680, 0, 1);
-    const inOpenWorld = this.playerY > 35 || Math.abs(this.playerX) > 1200 || Math.abs(this.playerZ) > 1200;
-    // z zapasem ponad kopułę nieba (opóźnioną o 0,2 skali) — ucięty kawałek nieba wyglądał jak szara góra na horyzoncie
-    const targetFar = altK > 0.05 ? Math.round(5400 + altK * 13200) : inOpenWorld ? 6500 : 2400;
-    if (Math.abs(this.camera.far - targetFar) > 200) {
-      this.camera.far = targetFar;
-      this.camera.updateProjectionMatrix();
-    }
-    const wantSkyScale = altK > 0.05 ? 6 + altK * 12 : inOpenWorld ? 7 : 2.2;
-    if (Math.abs(this.exterior.skyMesh.scale.x - wantSkyScale) > 0.2) {
-      this.exterior.skyMesh.scale.setScalar(wantSkyScale);
-    }
-    this.exterior.skyMesh.position.set(this.playerX, Math.max(0, this.playerY * 0.2), this.playerZ);
-    // w otwartym kraju panorama domyka horyzont za załadowanymi kaflami (lasy, pola, woda)
-    if (!this.plane.flying) this.plane.updateFarFromGround(this.playerX, this.playerZ, inOpenWorld ? Math.max(1, this.playerY - 110) : this.playerY - 110);
-    this.exterior.massif.update(this.elapsed, this.playerX, this.playerZ, this.camera, night);
-    if (altK > 0.01) {
-      this.outdoorFog.density = Math.max(0.00012, this.outdoorFog.density * (1 - altK * 0.88));
-      // z powietrza mgła przyziemna zostaje pod nami — inaczej miasta nie widać
-      // to samo na Górze Solnej: im wyżej na serpentynach, tym dalej widać województwo
-      const above = this.plane.flying ? this.plane.agl : clamp((this.playerY - 110) / 2.6, 0, 90);
-      if (above > 0) {
-        this.outdoorFog.density = Math.max(0.00012, this.outdoorFog.density * (1 - 0.75 * Math.min(1, above / 90)));
-        ATMOSPHERE.uAtDensity.value = this.outdoorFog.density;
-        // kurtyna zasięgu z poziomu gruntu (kilkaset metrów) zasłaniałaby cały widok z góry
-        if (above > 8) ATMOSPHERE.uAtRange.value = Math.max(ATMOSPHERE.uAtRange.value, 9000 * Math.min(1, above / (this.plane.flying ? 9 : 90)));
-      }
-    }
+    this.applyAltitudeView(this.playerX, this.playerY, this.playerZ);
 
     // nocą latarnia świeci mocniej i dalej
     const halogen = this.ownedSupplies.has('supply_flashlight');
@@ -6970,7 +7127,8 @@ export class GameEngine {
     setCityNight(night);
     this.outdoorFog.color.copy(this.wxFogColor).multiply(this.todFogTint);
     // w otwartym województwie powietrze jest przejrzystsze, żeby było widać wzgórza i doliny
-    const open = clamp((Math.max(Math.abs(this.playerX), Math.abs(this.playerZ)) - 1400) / 900, 0, 1);
+    const at = this.cinematicActive ? this.cinematicPos : { x: this.playerX, z: this.playerZ };
+    const open = clamp((Math.max(Math.abs(at.x), Math.abs(at.z)) - 1400) / 900, 0, 1);
     ATMOSPHERE.uAtOpen.value = open;
     this.outdoorFog.density = this.wxFogDensity * this.todFogMul * (1 - 0.6 * open);
     this.sunLight.color.copy(this.wxSunColor).multiply(this.todSunTint);
@@ -7017,6 +7175,7 @@ export class GameEngine {
     }
 
     this.applyEpilogueGrade();
+    this.groundFogDensity = this.outdoorFog.density;
   }
 
   /** Klimatyczne barwienie nieba i świateł dopasowane do wybranego epilogu. */
@@ -10261,6 +10420,7 @@ export class GameEngine {
   }
 
   private updateGpsVisual(): void {
+    if (this.cinematicActive) return;
     const target = this.getActiveGpsTarget();
     const ox = this.taxiBoarded ? this.taxiX : this.playerX;
     const oz = this.taxiBoarded ? this.taxiZ : this.playerZ;
