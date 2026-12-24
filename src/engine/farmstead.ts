@@ -140,7 +140,7 @@ export function buildFarmstead(collision: CollisionWorld, X: number, Z: number):
   dog.solid(0.5, 0.6);
 
   // ── park maszyn ──
-  tractor(k, X + 13, Z + 8.5, 0.15, 0xb03a30);
+  tractor(k, X + 13, Z + 8.5, Math.PI + 0.15, 0xb03a30);
   tractor(k, X + 18.5, Z + 9.2, -0.1, 0x3f7a58);
   trailer(k, X + 13.7, Z + 14.4, Math.PI + 0.15, 0x4a6a4a);
   trailer(k, X + 33.6, Z + 6.5, 1.5, 0x8a4a34);

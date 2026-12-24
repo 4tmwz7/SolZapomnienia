@@ -46,8 +46,8 @@ const CRITTER_RANGE: Record<Species, number> = {
   pigeon: 150, hen: 170, goose: 260, duck: 260, stork: 400, crow: 260, raven: 420, bat: 90, butterfly: 60,
 };
 const PROP_CAP: Partial<Record<PropKind, number>> = {
-  bench: 90, hay: 180, fence: 220, reeds: 160, pole: 120, mushroom: 110, basket: 90, stall: 80, awning: 80,
-  barrier: 40, shelter: 40, shrine: 24, fire: 24, rod: 70, stool: 40, crates: 40, shovel: 70, bike: 60, umbrella: 160, flame: 30, harvester: 8,
+  bench: 160, hay: 180, fence: 220, reeds: 160, pole: 120, mushroom: 110, basket: 90, stall: 200, awning: 200,
+  barrier: 40, shelter: 40, shrine: 24, fire: 24, rod: 70, stool: 40, crates: 90, kennel: 100, beater: 70, washline: 70, shovel: 70, bike: 60, umbrella: 160, flame: 30, harvester: 8,
 };
 
 /** Warianty aut: [model, lakier]. */
@@ -176,7 +176,7 @@ export class WorldLife {
     for (const [lines, bg, fg] of SIGN_TEXTS) {
       const tex = createSignTexture(lines, bg, fg);
       const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-      this.signs.push(this.pool(plane, mat, 50));
+      this.signs.push(this.pool(plane, mat, 140));
     }
     this.fleet = bakeVehicles(FLEET);
     this.yards = new CityYards(this.fleet);
@@ -298,7 +298,9 @@ export class WorldLife {
   private rebuildStatic(): void {
     for (const [kind, p] of this.props) if (!MOVING_PROPS.has(kind)) p.n = 0;
     for (const p of this.signs) p.n = 0;
-    for (const c of this.cells.values()) {
+    // najbliższe komórki pierwsze: gdy zabraknie miejsca w puli, odpada to, co najdalej
+    const from = (c: Cell): number => Math.hypot((c.i + 0.5) * CELL - this.px, (c.j + 0.5) * CELL - this.pz);
+    for (const c of [...this.cells.values()].sort((a, b) => from(a) - from(b))) {
       for (const q of c.props) {
         const p = this.props.get(q.kind)!;
         if (p.n >= p.cap) continue;
@@ -625,9 +627,9 @@ export class WorldLife {
     for (const pool of this.critters.values()) this.flush(pool);
   }
 
-  private write(pool: Pool, x: number, y: number, z: number, yaw: number, s: number, color: number, amp: number, cad: number, head: number, fly: number): void {
+  private write(pool: Pool, x: number, y: number, z: number, yaw: number, s: number, color: number, amp: number, cad: number, head: number, fly: number, lean = LEVEL): void {
     const i = pool.n++;
-    pose(pool.mesh, i, x, y, z, yaw, s);
+    pose(pool.mesh, i, x, y, z, yaw, s, lean);
     pool.mesh.setColorAt(i, COL.setHex(color));
     pool.anim!.setXYZW(i, amp, cad, head, fly);
   }
@@ -668,7 +670,10 @@ export class WorldLife {
     let cad = c.sp === 'hen' || c.sp === 'pigeon' || c.sp === 'cat' || c.sp === 'dog' ? 11 : 5;
     const grazes = c.sp !== 'cat';
     let head = grazes && u > step + 0.08 && u < 0.92 ? Math.min(1, (u - step - 0.08) * 8, (0.92 - u) * 8) : 0;
-    let y = c.y + (c.r > 3 ? (getTerrainHeight(x, z) - getTerrainHeight(c.x, c.z)) : 0);
+    const ground = getTerrainHeight(c.x, c.z);
+    // na pomoście, dachu albo tarasie zwierzę zostaje na swojej wysokości
+    const onGround = Math.abs(c.y - ground) < 0.3;
+    let y = onGround ? c.y + getTerrainHeight(x, z) - ground : c.y;
     let scale = c.scale;
     const threat = Math.hypot(x + c.ox - px, z + c.oz - pz);
 
@@ -736,7 +741,14 @@ export class WorldLife {
       head = 0;
       amp = 0;
     }
-    this.write(pool, x, y, z, yaw, scale, c.color, amp, cad, head, 0);
+    let lean = LEVEL;
+    if (onGround && c.r > 1 && threat < 90) {
+      // czworonóg staje na stoku wszystkimi nogami
+      const big = c.sp === 'cow' ? 0.62 : 0.32;
+      slopeAt(getTerrainHeight, x, z, yaw, big, big * 0.45, slope);
+      lean = slope;
+    }
+    this.write(pool, x, y, z, yaw, scale, c.color, amp, cad, head, 0, lean);
   }
 
   // ── ruch uliczny ───────────────────────────────────────────────────────────

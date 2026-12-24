@@ -28,7 +28,7 @@ interface Item { x: number; z: number; yaw: number; sx: number; sz: number; colo
 type Kind = 'path' | 'bin' | 'bed' | 'sandbox' | 'plot' | 'hedge' | 'trzepak' | 'bench' | 'laundry' | 'stall' | 'column' | 'booth';
 type Block = { x: number; z: number; tree: Item[]; car: Item[] } & Record<Kind, Item[]>;
 const KINDS: Kind[] = ['path', 'bin', 'bed', 'sandbox', 'plot', 'hedge', 'trzepak', 'bench', 'laundry', 'stall', 'column', 'booth'];
-const CAP: Record<Kind, number> = { path: 9000, bin: 700, bed: 700, sandbox: 220, plot: 600, hedge: 1600, trzepak: 300, bench: 900, laundry: 300, stall: 260, column: 200, booth: 200 };
+const CAP: Record<Kind, number> = { path: 9000, bin: 700, bed: 700, sandbox: 220, plot: 600, hedge: 1600, trzepak: 300, bench: 900, laundry: 300, stall: 420, column: 200, booth: 200 };
 /** półwymiary kolizji drobiazgów */
 const SOLID: Partial<Record<Kind, readonly [number, number]>> = { bin: [1.8, 0.7], hedge: [1.9, 0.4], trzepak: [1.35, 0.15], bench: [0.95, 0.35], stall: [1.4, 0.8], column: [0.55, 0.55], booth: [1.15, 1] };
 const TREE_VARIANTS = [V.Lime, V.Birch, V.Oak, V.Apple] as const;

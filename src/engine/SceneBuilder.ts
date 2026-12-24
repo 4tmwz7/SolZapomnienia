@@ -3335,48 +3335,61 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
     }
 
     // ── skraj doliny: pas zszywający jej siatkę z rzadszą siatką krain dookoła ──
-    // Idzie po prawdziwym gruncie, a na nieregularnym brzegu nurkuje pod sąsiednią ziemię.
-    const rings = [-8, 0, 5, 10, 1, 2];
+    // Leży na trójkątach sąsiedniej siatki (węzły co 5 m trafiają w jej oczko 20 m) i na zewnątrz
+    // rozpływa się w jej kolorze, zamiast kończyć się ostrą krawędzią na linii 1400 m.
+    const rings = [-8, 0, 5, 10, 15, 20, 25, 30, 35, 40, 45];
     const H = WORLD_HALF_SIZE;
-    const N = 350;
+    const N = (2 * H) / 5;
+    const EXTRA = 9; // rogi: pas sąsiedniego boku zachodzi za narożnik
+    const rimMat = applyAtmosphere(
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      { ground: tex.ground },
+    );
     for (let sideId = 0; sideId < 4; sideId++) {
       const pos: number[] = [];
       const nor: number[] = [];
       const col: number[] = [];
       const spl: number[] = [];
       const idx: number[] = [];
+      // boki północny i południowy biorą też narożniki, wschodni i zachodni tylko swoją krawędź
+      const from = sideId % 2 ? 0 : -EXTRA, to = sideId % 2 ? N : N + EXTRA, row = to - from + 1;
+      const sign = sideId === 0 || sideId === 3 ? -1 : 1;
       rings.forEach((ring, r) => {
-        for (let i = 0; i <= N; i++) {
-          const t = -1 + (2 * i) / N;
-          const wide = 14 + 9 * Math.sin(i * 0.37 + sideId * 2) + 7 * Math.sin(i * 0.83 + sideId);
-          const out = r < 4 ? ring : Math.max(10.5, wide) + (r === 4 ? 0 : 7);
-          const along = t * (H + out);
-          const px = sideId === 0 ? along : sideId === 1 ? H + out : sideId === 2 ? -along : -H - out;
-          const pz = sideId === 0 ? -H - out : sideId === 1 ? along : sideId === 2 ? H + out : -along;
+        for (let i = from; i <= to; i++) {
+          const along = -H + i * 5;
+          const px = sideId % 2 ? sign * (H + ring) : along;
+          const pz = sideId % 2 ? along : sign * (H + ring);
           const s = sampleTerrain(px, pz);
           const e = 6;
           const gx = (getTerrainHeight(px + e, pz) - getTerrainHeight(px - e, pz)) / (2 * e);
           const gz = (getTerrainHeight(px, pz + e) - getTerrainHeight(px, pz - e)) / (2 * e);
           const slope = Math.hypot(gx, gz);
           s.height = getTerrainHeight(px, pz);
+          // na samej linii: wyższa z dwóch siatek, żeby żadna nie wystawała spod pasa
+          if (r === 1) s.height = Math.max(s.height, sideId % 2 ? getTerrainHeight(px + sign * 0.001, pz) : getTerrainHeight(px, pz + sign * 0.001));
           terrainVertexColor(s, px, pz, slope, tmp);
           terrainSplat(s, px, pz, slope, sp);
-          // pierwszy rząd pod kaflem doliny, ostatni głęboko pod sąsiednim gruntem
-          pos.push(px, s.height + (r === 0 ? -2.5 : r === 5 ? -6 : 0.12), pz);
+          // pierwszy rząd pod kaflem doliny
+          pos.push(px, s.height + (r === 0 ? -2.5 : 0.05), pz);
           const inv = 1 / Math.hypot(slope, 1);
           nor.push(-gx * inv, inv, -gz * inv);
-          // 4 składowe jak w kaflach: ten sam materiał i program
-          col.push(tmp.r, tmp.g, tmp.b, 1);
+          // zanik liczony od krawędzi doliny (narożnik ma dwie), poszarpany szumem
+          const out = Math.max(Math.abs(px), Math.abs(pz)) - H;
+          const start = 4 + noise2(px / 17, pz / 17, 77) * 13 + noise2(px / 6, pz / 6, 78) * 5;
+          col.push(tmp.r, tmp.g, tmp.b, 1 - smoothstep(start, 45, out));
           spl.push(sp.x, sp.y, sp.z, sp.w);
         }
       });
       for (let r = 0; r < rings.length - 1; r++) {
-        for (let i = 0; i < N; i++) {
+        for (let k = 0; k < row - 1; k++) {
+          const along = -H + (k + from + 0.5) * 5;
           // na autostradzie grunt układa jej własna siatka
-          if (sideId === 0 && Math.abs((-1 + (2 * i) / N) * H - 10) < 236) continue;
-          const a = r * (N + 1) + i;
-          const b = a + N + 1;
-          idx.push(a, a + 1, b, a + 1, b + 1, b);
+          if (sideId === 0 && Math.abs(along - 10) < 240) continue;
+          if (r === 0 && Math.abs(along) > H) continue;
+          const p0 = r * row + k, p1 = p0 + 1, q0 = p0 + row, q1 = q0 + 1;
+          // a: mniejsze x i z; przekątna b–d jak w siatce krain
+          const [a, b, d, f] = sideId === 0 ? [q0, q1, p0, p1] : sideId === 1 ? [p0, q0, p1, q1] : sideId === 2 ? [p0, p1, q0, q1] : [q0, p0, q1, p1];
+          idx.push(a, d, b, d, f, b);
         }
       }
       const geo = new THREE.BufferGeometry();
@@ -3386,7 +3399,8 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       geo.setAttribute('aSplat', new THREE.Float32BufferAttribute(spl, 4));
       geo.setIndex(idx);
       geo.computeBoundingSphere();
-      const m = new THREE.Mesh(geo, terrainMat);
+      const m = new THREE.Mesh(geo, rimMat);
+      m.receiveShadow = true;
       m.name = 'TerrainRim';
       m.renderOrder = TERRAIN_ORDER;
       m.matrixAutoUpdate = false;

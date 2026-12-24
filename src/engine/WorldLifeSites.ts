@@ -978,7 +978,21 @@ export function buildCell(i: number, j: number, world: CollisionWorld): Cell {
   const solid = (x: number, z: number): boolean => inCity(x, z) && !cityOpen(x, z, 0.3) && !CAPITAL_SERVICE_SPOTS.some((s) => Math.abs(s.x - x) < 34 && Math.abs(s.z - z) < 34) && !(x > CITY_PLAZA.x0 && x < CITY_PLAZA.x1 && z > CITY_PLAZA.z0 && z < CITY_PLAZA.z1);
   const blocked = (x: number, z: number): boolean => solid(x, z) || !offRoad(x, z, 0.2);
   cell.persons = cell.persons.filter((p) => (p.speed > 0 ? !solid(p.x, p.z) && !solid(p.x1, p.z1) && !solid((p.x + p.x1) / 2, (p.z + p.z1) / 2) : !blocked(p.x, p.z) && !reserved(p.x, p.z)));
-  cell.props = cell.props.filter((p) => !reserved(p.x, p.z) && !blocked(p.x, p.z));
+  const gone: Prop[] = [];
+  cell.props = cell.props.filter((p) => {
+    const ok = !reserved(p.x, p.z) && !blocked(p.x, p.z);
+    if (!ok) gone.push(p);
+    return ok;
+  });
+  if (gone.length) {
+    // razem ze straganem znika jego tablica i obsługa, a z ławką ci, co na niej siedzą
+    const lost = (x: number, z: number, r: number, kind?: (k: PropKind) => boolean): boolean => {
+      const by = (p: Prop): boolean => (!kind || kind(p.kind)) && Math.hypot(p.x - x, p.z - z) < r;
+      return gone.some(by) && !cell.props.some(by);
+    };
+    cell.signs = cell.signs.filter((q) => !lost(q.x, q.z, 2.1));
+    cell.persons = cell.persons.filter((p) => p.speed > 0 || !(p.mode === CROWD_SIT ? lost(p.x, p.z, 0.95) : lost(p.x, p.z, 1.6, (k) => k === 'stall' || k === 'chess')));
+  }
   cell.critters = cell.critters.filter((c) => !blocked(c.x, c.z));
   if (inWild((i + 0.5) * CELL, (j + 0.5) * CELL)) {
     cell.props = cell.props.filter((p) => p.kind === 'basket' || p.kind === 'rod' || p.kind === 'stool');

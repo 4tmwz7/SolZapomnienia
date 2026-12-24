@@ -1721,6 +1721,7 @@ class ChunkBuilder {
     for (const s of [-2, 2]) this.box(x - 6 + s, g, z, 0.15, 2.6, 0.15, 0x35587a);
     this.box(x - 6, g + 2.55, z, 4.3, 0.12, 0.12, 0x35587a);
     this.box(x - 6, g + 0.6, z, 0.7, 0.08, 0.35, 0x9c2f26);
+    for (const s of [-0.32, 0.32]) this.box(x - 6 + s, g + 0.66, z, 0.035, 1.9, 0.035, 0x5a5e62);
     this.box(x + 5, g, z - 2, 1.4, 1.8, 1.4, 0xd9a02a);
     this.put('gable', x + 5, g + 1.8, z - 2, 1.8, 0.9, 1.8, 0x9c2f26);
     this.box(x + 6.6, g + 0.6, z - 2, 2.2, 0.15, 0.8, 0xa9a9a4);
