@@ -756,8 +756,9 @@ export class WorldLife {
   /** Graf i symulacje powstają przy pierwszym kroku (miasto jest już wtedy zaplanowane). */
   private sims(): TrafficSim {
     if (this.traffics) return this.traffics;
-    const roads = new RoadGraph(roadSources(extraRoads()), (x, z) => citySolid(x, z, 0.1));
-    this.traffics = new TrafficSim(roads, {
+    const solid = (x: number, z: number): boolean => citySolid(x, z, 0.1);
+    const roads = new RoadGraph(roadSources(extraRoads()), solid);
+    this.traffics = new TrafficSim(new RoadGraph(roadSources(extraRoads()), solid, true), {
       hx: this.fleet.map((v) => v.hx), hz: this.fleet.map((v) => v.hz), cars: CAR_PICK, heavy: HEAVY_PICK, bus: BUS, truck: [9, 10], tractor: TRACTOR,
     }, {
       height: getTerrainHeight,

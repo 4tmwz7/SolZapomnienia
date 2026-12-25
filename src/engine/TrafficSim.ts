@@ -206,11 +206,11 @@ export class TrafficSim {
   }
 
   private trimStart(e: RoadEdge, back: number): number {
-    return Math.min(this.graph.nodes[back ? e.b : e.a].r, e.len * 0.4);
+    return back ? e.rb : e.ra;
   }
 
   private trimEnd(e: RoadEdge, back: number): number {
-    return Math.min(this.graph.nodes[back ? e.a : e.b].r, e.len * 0.4);
+    return back ? e.ra : e.rb;
   }
 
   private endNode(c: Car): number {
@@ -275,7 +275,7 @@ export class TrafficSim {
       const back = e.a === node ? 0 : 1;
       if (back && e.oneway) continue;
       this.lanePoint(id, back, Math.min(e.len, 14), 0, 0, this.tmp);
-      const score = this.tmp.tx * hx + this.tmp.tz * hz + this.world.random() * 0.9 + e.prio * 0.02;
+      const score = this.tmp.tx * hx + this.tmp.tz * hz + this.world.random() * 0.9 + e.prio * 0.02 - (c.hz > 2.8 && e.width < 8 ? 3 : 0);
       if (score > best) {
         best = score;
         c.next = id;
@@ -315,7 +315,7 @@ export class TrafficSim {
     } else if (Math.abs(den) > 0.12) {
       const t = ((x2 - x0) * bz - (z2 - z0) * bx) / den;
       const u = ((x2 - x0) * az - (z2 - z0) * ax) / den;
-      if (t > 0 && t < 40 && u < 0 && u > -40) {
+      if (t > 0 && t < 60 && u < 0 && u > -60) {
         x1 = x0 + ax * t;
         z1 = z0 + az * t;
       }
@@ -339,8 +339,10 @@ export class TrafficSim {
     this.queue.push(c.id);
   }
 
-  private readonly ban = (via: number): boolean => via >> 1 !== this.banned;
+  private readonly ban = (via: number): boolean => via >> 1 !== this.banned && (!this.bulky || this.graph.edges[via >> 1].width >= 8);
   private banned = -1;
+  /** autobus i ciężarówka nie skracają drogi uliczkami, na których nie miną się z drugą */
+  private bulky = false;
 
   private routes(): void {
     if (this.searching < 0) {
@@ -356,7 +358,8 @@ export class TrafficSim {
         const goal = this.world.random() < 0.5 ? e.a : e.b;
         if (Math.hypot(G.nodes[goal].x - G.nodes[from].x, G.nodes[goal].z - G.nodes[from].z) < 160) continue;
         this.banned = c.avoid;
-        this.finder.allow = c.avoid >= 0 ? this.ban : null;
+        this.bulky = c.hz > 2.8;
+        this.finder.allow = c.avoid >= 0 || this.bulky ? this.ban : null;
         this.finder.begin(from, goal, c.edge, 1 / 17);
         this.searching = id;
         return;
@@ -408,16 +411,25 @@ export class TrafficSim {
     c.waitT = 0;
   }
 
+  private readonly cx = new Float32Array(41);
+  private readonly cz = new Float32Array(41);
+  private steps(c: Float64Array): number {
+    return clamp(Math.ceil((Math.hypot(c[2] - c[0], c[3] - c[1]) + Math.hypot(c[4] - c[2], c[5] - c[3])) / 2), 6, 40);
+  }
+
   private conflict(inA: number, outA: number, a: Float64Array, inB: number, outB: number, b: Float64Array, room: number): boolean {
-    if (inA === inB) return false;
-    if (outA === outB) return true;
-    for (let i = 0; i <= 8; i++) {
-      this.bezier(a, i / 8, this.tmp);
-      const x = this.tmp.x, z = this.tmp.z;
-      for (let j = 0; j <= 8; j++) {
-        this.bezier(b, j / 8, this.tmp);
-        if ((this.tmp.x - x) ** 2 + (this.tmp.z - z) ** 2 < room * room) return true;
-      }
+    if (inA === inB && Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) < 1) return false;
+    if (outA === outB && Math.abs(a[4] - b[4]) + Math.abs(a[5] - b[5]) < 1) return true;
+    // co ok. 2 m, żeby na długim łuku nie przeskoczyć przecięcia
+    const na = this.steps(a), nb = this.steps(b);
+    for (let j = 0; j <= nb; j++) {
+      this.bezier(b, j / nb, this.tmp);
+      this.cx[j] = this.tmp.x;
+      this.cz[j] = this.tmp.z;
+    }
+    for (let i = 0; i <= na; i++) {
+      this.bezier(a, i / na, this.tmp);
+      for (let j = 0; j <= nb; j++) if ((this.cx[j] - this.tmp.x) ** 2 + (this.cz[j] - this.tmp.z) ** 2 < room * room) return true;
     }
     return false;
   }
@@ -439,14 +451,39 @@ export class TrafficSim {
     return true;
   }
 
+  /** Odstęp torów, przy którym dwa auta się miną; długie zarzucają na łuku przodem i tyłem. */
+  private berth(a: Car, b: Car): number {
+    return a.hx + b.hx + 0.4 + (a.side ? a.hz * a.hz * 0.05 : 0) + (b.side ? b.hz * b.hz * 0.05 : 0);
+  }
+
+  /** Czy `c` na swoim łuku zahaczyłby o stojące `o`. */
+  private sweeps(c: Car, o: Car): boolean {
+    const fx = Math.sin(o.yaw), fz = Math.cos(o.yaw), half = o.hz - o.hx;
+    const room = c.hx + o.hx + 0.1 + (c.side ? c.hz * c.hz * 0.05 : 0);
+    const n = this.steps(c.c);
+    for (let i = 1; i <= n; i++) {
+      this.bezier(c.c, i / n, this.tmp);
+      for (let p = -1; p <= 1; p++) if ((o.x + fx * half * p - this.tmp.x) ** 2 + (o.z + fz * half * p - this.tmp.z) ** 2 < room * room) return true;
+    }
+    return false;
+  }
+
   private grant(c: Car, node: number): boolean {
     const st = this.state(node);
     const inC = c.edge * 2 + c.back, outC = c.next * 2 + c.nextBack;
     for (let i = 0; i < st.hold.length; i++) {
       const o = this.cars[st.hold[i]];
-      // kto utknął na środku, po dłuższej chwili przestaje blokować (i tak nie da się w niego wjechać)
-      if (o === c || (c.waitT > 14 && o.stopped > 8)) continue;
-      if (this.conflict(inC, outC, c.c, o.heldIn, o.heldOut, o.h, c.hx + o.hx + 0.4)) return false;
+      if (o === c || !this.conflict(inC, outC, c.c, o.heldIn, o.heldOut, o.h, this.berth(c, o))) continue;
+      // kto utknął na środku, po dłuższej chwili przestaje blokować, o ile da się go minąć
+      if (c.waitT > 25 && o.stopped > 15 && !this.sweeps(c, o)) continue;
+      return false;
+    }
+    // ani po kimś, kto czeka tuż obok naszego łuku
+    if (c.waitT < 40) {
+      for (let k = 0; k < this.aroundN; k++) {
+        const o = this.cars[this.around[k]];
+        if (o !== c && o.v < 1 && o.held !== node && (o.edge * 2 + o.back !== inC || o.lane !== c.lane) && this.sweeps(c, o)) return false;
+      }
     }
     // nie wjeżdżamy, jeśli za skrzyżowaniem nie ma miejsca
     for (let j = 0; j < this.cars.length; j++) {
@@ -462,12 +499,14 @@ export class TrafficSim {
     const ax = this.at.tx, az = this.at.tz;
     for (let i = 0; i < st.want.length; i++) {
       const w = this.cars[st.want[i]];
-      if (w === c || !this.conflict(inC, outC, c.c, w.edge * 2 + w.back, w.next * 2 + w.nextBack, w.c, c.hx + w.hx + 0.4)) continue;
+      if (w === c || !this.conflict(inC, outC, c.c, w.edge * 2 + w.back, w.next * 2 + w.nextBack, w.c, this.berth(c, w))) continue;
       if (c.waitT > 5) {
         // długo stoimy: kto dłużej czeka, ten jedzie
         if (w.waitT > c.waitT + 0.3 && w.stopped < 12) return false;
         continue;
       }
+      // z podporządkowanej ktoś czeka już długo: wpuszczamy go między siebie
+      if (w.waitT > 18 && w.waitT % 36 > 18) return false;
       const theirs = this.graph.edges[w.edge].prio;
       let first = theirs > mine;
       if (theirs === mine) {
@@ -608,6 +647,26 @@ export class TrafficSim {
     c.passing = this.gap + c.hz * 2 + 9;
   }
 
+  /** Przed skrętem zjeżdża na właściwy pas: w prawo z zewnętrznego, w lewo z wewnętrznego. */
+  private pickLane(c: Car, e: RoadEdge): void {
+    const lane = c.side > 0 ? e.lanes - 1 : 0;
+    const left = this.distToTurn(c);
+    if (c.lane === lane || left > 60 || left < 26) return;
+    const shift = this.offset(e, lane) - this.offset(e, c.lane);
+    const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+    for (let k = 0; k < this.aroundN; k++) {
+      const o = this.cars[this.around[k]];
+      if (o === c || !o.on) continue;
+      const dx = o.x - c.x, dz = o.z - c.z;
+      if (Math.abs(dx * fx + dz * fz) < c.hz + o.hz + 5 && Math.abs(dz * fx - dx * fz - shift) < c.hx + o.hx + 0.4) return;
+    }
+    this.unwant(c);
+    c.lane = lane;
+    c.lat = -shift;
+    c.next = -1;
+    this.connect(c);
+  }
+
   private cycle(c: Car): boolean {
     let j = c.blocker;
     let low = c.id;
@@ -626,6 +685,7 @@ export class TrafficSim {
     let e = G.edges[c.edge];
     if (!c.turning && c.next < 0 && this.distToTurn(c) < 70) this.connect(c);
     this.gather(c.x, c.z);
+    if (e.lanes > 1 && c.side && !c.turning && c.next >= 0 && c.lat === 0 && c.latT === 0 && c.held < 0 && c.v > 3) this.pickLane(c, e);
     if (c.cool > 0) c.cool -= dt;
     if (c.reverse > 0) return this.backUp(c, dt);
 
@@ -657,7 +717,7 @@ export class TrafficSim {
       if (e.rondo) {
         this.release(c);
         // komu przyznano wjazd, tego przepuszczamy, póki jeszcze jest przed węzłem
-        const line = this.distToTurn(c) - c.hz * 0.6;
+        const line = this.distToTurn(c) - c.hz * 0.95;
         const hold = this.nodes.get(node)?.hold;
         if (hold?.length && line > 0.8 && line < gap) {
           for (let i = 0; i < hold.length; i++) {
@@ -671,7 +731,8 @@ export class TrafficSim {
         }
       }
       else if (c.held !== node && G.nodes[node].edges.length >= 3) {
-        const line = this.distToTurn(c) - c.hz * 0.6;
+        // z wąskiej ulicy staje się dalej: skręcający w nią autobus ścina róg
+        const line = this.distToTurn(c) - c.hz * 0.95 - (e.lane < 2 && e.len > 40 ? 2.5 : 0);
         if (line < Math.max(12, c.v * c.v * 0.22 + 7)) {
           this.release(c);
           if (c.want !== node) {
@@ -682,8 +743,8 @@ export class TrafficSim {
           if (line < 2.5) c.waitT += dt;
           // decyzja dopiero blisko linii, żeby nie rezerwować z daleka
           const ring = G.edges[c.next];
-          const may = c.cool <= 0 && line < 4 + c.v * 1.4 && (ring.rondo ? this.enterRondo(c, ring.src) : !creeping) && this.grant(c, node);
-          if ((c.cool > 0 || (!may && (ring.rondo || !creeping))) && line < gap) {
+          const may = c.cool <= 0 && line < 4 + c.v * 1.4 && (ring.rondo ? this.enterRondo(c, ring.src) : true) && this.grant(c, node);
+          if ((c.cool > 0 || !may) && line < gap) {
             gap = line;
             lead = 0;
             hit = -1;
@@ -881,6 +942,8 @@ export class TrafficSim {
       this.release(c);
       c.cool = 4;
     }
+    // cofa się aż za linię zatrzymania, żeby nie wystawał na skrzyżowanie
+    if (c.reverse <= 0 && !c.turning && c.held < 0 && c.next >= 0 && this.distToTurn(c) < c.hz * 0.9 && c.s - 0.5 > this.trimStart(e, c.back)) c.reverse = 0.1;
     if (c.reverse <= 0) c.cool = Math.max(c.cool, 2);
   }
 

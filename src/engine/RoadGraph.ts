@@ -57,6 +57,9 @@ export interface RoadEdge {
   lanes: number;
   limit: number;
   prio: number;
+  /** ile przed węzłem `a` i `b` kończy się jazda po prostym (przy ostrym kącie dalej niż `RoadNode.r`) */
+  ra: number;
+  rb: number;
   oneway: boolean;
   city: boolean;
   ring: boolean;
@@ -79,7 +82,7 @@ export function roadSources(extra: ReadonlyArray<RoadSource> = []): RoadSource[]
     const wide = s.width >= 12;
     out.push({
       id: s.id, pts: s.pts, width: s.width, city: true, ring, snap: 6,
-      lane: wide ? s.width / 8 - 0.15 : s.width / 4 - (s.width >= 8 ? 0.3 : 0), lanes: wide ? 2 : 1,
+      lane: wide ? s.width / 8 - 0.15 : s.width >= 8 ? s.width / 4 - 0.3 : Math.max(1.2, s.width / 4 + 0.15), lanes: wide ? 2 : 1,
       limit: ring ? 17 : s.kind === 'aleja' ? 14 : s.kind === 'uliczka' ? 7 : 11,
       prio: ring ? 5 : s.kind === 'aleja' ? 4 : s.kind === 'uliczka' ? 1 : 2,
       walk: ring ? 2.2 : WALK[s.kind],
@@ -94,6 +97,8 @@ export function roadSources(extra: ReadonlyArray<RoadSource> = []): RoadSource[]
 }
 
 const CUT_CELL = 64;
+/** Skrzyżowania bliżej siebie [m] są dla ruchu jednym: między nimi nie zmieści się autobus. */
+const MERGE = 30;
 const key = (i: number, j: number): number => (i + 4096) * 8192 + (j + 4096);
 
 function segNear(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
@@ -176,7 +181,8 @@ export class RoadGraph {
   readonly via: Int32Array;
 
   /** `solid` (obrysy budynków): gdy wewnętrzny pas szerokiej jezdni w coś wchodzi, zostaje zewnętrzny. */
-  constructor(sources: ReadonlyArray<RoadSource>, private readonly solid?: (x: number, z: number) => boolean) {
+  /** `merge`: skrzyżowania co kilkanaście metrów są jednym (dla ruchu; chodniki i trasy potrzebują prawdziwych). */
+  constructor(sources: ReadonlyArray<RoadSource>, private readonly solid?: (x: number, z: number) => boolean, private readonly merge = false) {
     this.build(roundabouts([...sources]));
     for (const e of this.edges) {
       for (let k = 1; k < e.xs.length; k++) {
@@ -453,18 +459,110 @@ export class RoadGraph {
       const s = e.src;
       const a = node(e.a), b = node(e.b);
       this.edges.push({
-        id, a, b, xs, zs, cum, vlim, len: cum[n - 1], width: s.width, lane: s.lane, lanes: s.lanes, limit: s.limit, prio: s.prio,
+        id, a, b, xs, zs, cum, vlim, len: cum[n - 1], width: s.width, lane: s.lane, lanes: s.lanes, limit: s.limit, prio: s.prio, ra: 0, rb: 0,
         oneway: !!s.oneway, city: s.city, ring: !!s.ring, rondo: s.id.startsWith('rondo:'), walk: s.walk, src: s.id,
       });
       this.nodes[a].edges.push(id);
       this.nodes[b].edges.push(id);
     }
+    if (this.merge) this.mergeNodes();
     for (const n of this.nodes) {
       let half = 0;
       for (const id of n.edges) half = Math.max(half, this.edges[id].width / 2);
       const rondo = n.edges.some((id) => this.edges[id].rondo);
       n.r = rondo ? 5 : n.edges.length >= 3 ? half + 2.5 : n.edges.length === 2 ? 5 : 6;
     }
+    this.nodes.forEach((n, i) => {
+      for (const id of n.edges) {
+        const e = this.edges[id];
+        const r = this.setback(n, i, e);
+        if (e.a === i) e.ra = r;
+        if (e.b === i) e.rb = r;
+      }
+    });
+    for (const e of this.edges) {
+      const room = (e.len * 0.85) / (e.ra + e.rb);
+      if (room < 1) {
+        e.ra *= room;
+        e.rb *= room;
+      }
+    }
+  }
+
+  /** Skleja skrzyżowania, między którymi nie zmieści się auto. */
+  private mergeNodes(): void {
+    const group = this.nodes.map((_, i) => [i]);
+    const of = this.nodes.map((_, i) => i);
+    const plain = (i: number): boolean => this.nodes[i].edges.length >= 3 && !this.nodes[i].edges.some((k) => this.edges[k].rondo);
+    const short = this.edges.filter((e) => e.len < MERGE && e.a !== e.b && plain(e.a) && plain(e.b)).sort((p, q) => p.len - q.len);
+    for (const e of short) {
+      const a = of[e.a], b = of[e.b];
+      if (a === b) continue;
+      const all = [...group[a], ...group[b]];
+      if (all.some((i) => all.some((j) => Math.hypot(this.nodes[i].x - this.nodes[j].x, this.nodes[i].z - this.nodes[j].z) > MERGE + 4))) continue;
+      if (this.edges.some((o) => o.len > 60 && all.includes(o.a) && all.includes(o.b))) continue;
+      group[a] = all;
+      for (const i of group[b]) of[i] = a;
+    }
+    const edges = this.edges.filter((e) => of[e.a] !== of[e.b] || e.a === e.b);
+    const nodes: RoadNode[] = [];
+    const id = new Map<number, number>();
+    const at = (n: number): number => {
+      const g = of[n];
+      let i = id.get(g);
+      if (i === undefined) {
+        id.set(g, (i = nodes.length));
+        const l = group[g];
+        nodes.push({ x: l.reduce((s, k) => s + this.nodes[k].x, 0) / l.length, z: l.reduce((s, k) => s + this.nodes[k].z, 0) / l.length, edges: [], r: 0 });
+      }
+      return i;
+    };
+    this.edges.length = 0;
+    edges.forEach((e, i) => {
+      e.id = i;
+      e.a = at(e.a);
+      e.b = at(e.b);
+      nodes[e.a].edges.push(i);
+      nodes[e.b].edges.push(i);
+      this.edges.push(e);
+    });
+    this.nodes.length = 0;
+    this.nodes.push(...nodes);
+  }
+
+  /** Kierunek odcinka wychodzącego z węzła `i`. */
+  private heading(e: RoadEdge, i: number): number {
+    const n = e.xs.length;
+    return e.a === i ? Math.atan2(e.xs[1] - e.xs[0], e.zs[1] - e.zs[0]) : Math.atan2(e.xs[n - 2] - e.xs[n - 1], e.zs[n - 2] - e.zs[n - 1]);
+  }
+
+  /** Jak daleko przed węzłem staje się na `e`, by nie stać na pasie drogi dochodzącej pod ostrym kątem. */
+  private setback(n: RoadNode, i: number, e: RoadEdge): number {
+    if (n.edges.length < 3 || e.rondo) return n.r;
+    const h = this.heading(e, i);
+    const apart = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    let r = n.r;
+    for (const k of n.edges) {
+      const o = this.edges[k];
+      if (k === e.id || o.rondo || apart(this.heading(o, i), h) > 1.1) continue;
+      const out = { x: 0, z: 0, tx: 0, tz: 0 };
+      for (let s = r; s < 48 && s < e.len; s++) {
+        this.sample(e, e.a === i ? s : e.len - s, out);
+        // pasy, którymi dojeżdża się do węzła (po prawej)
+        let near = Infinity;
+        for (let l = 0; l < e.lanes; l++) {
+          const f = (e.a === i ? 1 : -1) * e.lane * (1 + 2 * l);
+          const x = out.x + out.tz * f, z = out.z - out.tx * f;
+          for (let q = 1; q < o.xs.length; q++) {
+            const t = segNear(x, z, o.xs[q - 1], o.zs[q - 1], o.xs[q], o.zs[q]);
+            near = Math.min(near, Math.hypot(o.xs[q - 1] + (o.xs[q] - o.xs[q - 1]) * t - x, o.zs[q - 1] + (o.zs[q] - o.zs[q - 1]) * t - z));
+          }
+        }
+        r = s;
+        if (near > o.width / 2 + 1.2) break;
+      }
+    }
+    return r;
   }
 
   /** Punkt i styczna w odległości `s` od początku odcinka. */
