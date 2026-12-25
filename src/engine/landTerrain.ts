@@ -80,6 +80,12 @@ function builtRoadEdge(x: number, z: number): number {
   return best;
 }
 
+/** Proste drogi polne w gospodarstwie: co kilometr z północy na południe, x danej drogi. */
+export const farmTrack = (n: number): number => n * 1000 + 120;
+export const FARM_TRACK_HALF = 2.8;
+/** Pas, w którym drogi z pól przechodzą mostami przez Kłosówkę. */
+export const FARM_BRIDGES = { first: -4, last: 14, minZ: 3700, maxZ: 4700 } as const;
+
 /** Odległość od krawędzi najbliższej drogi (ujemna na jezdni); Infinity, gdy dalej niż zasięg. */
 export function roadEdge(x: number, z: number): number {
   let best = builtRoadEdge(x, z);
@@ -90,6 +96,11 @@ export function roadEdge(x: number, z: number): number {
   if (!inFarm) {
     best = Math.min(best, Math.abs(x - (k * 1000 + 300 + 70 * Math.sin(z / 310 + k))) - 2.3);
     best = Math.min(best, Math.abs(z - (m * 1500 + 700 + 80 * Math.sin(x / 410 + m))) - 2.3);
+  } else {
+    // drogi w gospodarstwie co kilometr w obie strony; ta wzdłuż Kłosówki kończy się przed wodą, więc nie dostaje nasypu
+    best = Math.min(best, Math.abs(x - farmTrack(Math.round((x - 120) / 1000))) - FARM_TRACK_HALF);
+    const row = Math.abs(z - Math.round(z / 1000) * 1000) - FARM_TRACK_HALF;
+    if (row < best && (Math.abs(z - 4000) > 500 || riverDist(x, z) > DECK_END + DECK_RAMP + 5)) best = row;
   }
   return best;
 }
@@ -511,7 +522,12 @@ export function landPaint(geo: THREE.BufferGeometry): void {
     }
     const w = woodAt(x, z);
     if (w.kind) c.lerp(tint.set(w.kind === 'bor' ? 0x3b3a26 : w.kind === 'sad' ? 0x52682f : 0x42452a).lerp(new THREE.Color(0x5a4a2c), n * 0.6), smooth(w.d / 25) * 0.85);
-    const e = waterEdge(x, z);
+    let e = waterEdge(x, z);
+    if (e < 22) {
+      // nasyp drogi nad przepustem porasta trawa, nie muł z dna
+      const f = nearFlow(x, z);
+      if (f.kind === 'stream' && f.d < 45) e += 22 * smooth((pos.getY(i) - f.y - 0.4) / 0.9);
+    }
     if (e < 22) c.lerp(tint.set(e < 2 ? 0x55503a : 0x56642e), smooth((22 - e) / 14));
     col.setXYZ(i, c.r, c.g, c.b);
     field[i * 3] = farm && !w.kind ? k * smooth((e - 18) / 14) : 0;

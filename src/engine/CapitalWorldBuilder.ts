@@ -44,7 +44,7 @@ import { patchCityGround } from './CityGround';
 import { onRoadway } from './CityPlan';
 import { treadRect } from './footprints';
 import { cityY, configureUplands, onCityGround, slopeAt, uplandAt } from './uplands';
-import { configureLand, landDeck, landHeight, landPaint, patchFields, roadEdge, waterEdge } from './landTerrain';
+import { configureLand, FARM_BRIDGES, FARM_TRACK_HALF, farmTrack, landDeck, landHeight, landPaint, patchFields, roadEdge, waterEdge } from './landTerrain';
 import { inlandWater, lakeGeometry, quarryWater } from './InlandWater';
 import { CAR_SHAPES, bodyPaint, carDistance, carModel } from './parkedCars';
 import { buildFarmstead } from './farmstead';
@@ -2371,13 +2371,14 @@ class ChunkBuilder {
     const a = Math.max(this.z0, FARM.z0);
     const b = Math.min(this.z1, FARM.z1);
     if (q <= p || b <= a) return;
-    const h = (x: number, z: number): number => meshHeight(x, z);
+    const h = (x: number, z: number): number => { const y = meshHeight(x, z); return landDeck(x, z, y) ?? y; };
     for (let z = Math.ceil(a / 1000) * 1000; z < b; z += 1000) {
-      this.surf.ribbon(p, z, q, z, 2.8, 0x93805c, 0.14, h, 0, 20);
-      for (let x = p + 20; x < q; x += 60) this.put('deco', x, h(x, z + 4), z + 4, 0.14, 1.1, 0.14, 0x6b5138);
+      // nad strumieniem droga idzie nasypem z przepustem, ta równoległa do rzeki urywa się przed brzegiem; przez wodę prowadzą tylko mosty z północy na południe
+      for (let x = p; x < q; x += 20) if (roadEdge(x, z) < 0 && roadEdge(Math.min(q, x + 20), z) < 0) this.surf.ribbon(x, z, Math.min(q, x + 20), z, FARM_TRACK_HALF, 0x93805c, 0.14, h, 0, 20);
+      for (let x = p + 20; x < q; x += 60) if (waterEdge(x, z + 4) > 3 && roadEdge(x, z + 4) > 1) this.put('deco', x, h(x, z + 4), z + 4, 0.14, 1.1, 0.14, 0x6b5138);
     }
-    const road = Math.floor(this.x0 / 1000) * 1000 + 120;
-    if (road >= p && road < q) this.surf.ribbon(road, a, road, b, 2.8, 0x93805c, 0.15, h, 0, 20);
+    const road = farmTrack(Math.floor(this.x0 / 1000));
+    if (road >= p && road < q) this.surf.ribbon(road, a, road, b, FARM_TRACK_HALF, 0x93805c, 0.15, h, 0, a < FARM_BRIDGES.maxZ && b > FARM_BRIDGES.minZ ? 5 : 20);
   }
 
   private farmBase(x: number, z: number): void {

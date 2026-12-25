@@ -18,7 +18,7 @@ import { MOUNTAIN_BOUNDS, MOUNTAIN_ROAD, MOUNTAIN_SHELTER, MOUNTAIN_SUMMIT, MOUN
 import { cityLook, summerLook, CROWD_PLAY, CROWD_SIT, CROWD_SIT_GROUND, CROWD_STAND, CROWD_WALK, CROWD_WAVE, type CrowdLook } from './models/CrowdKit';
 import { mulberry32 } from './models/MeshKit';
 import { SEA_ROAD, seaDepth, seaTownGap } from './SeaBuilder';
-import { waterEdge } from './landTerrain';
+import { roadEdge, waterEdge } from './landTerrain';
 import { getTerrainHeight, TERRAIN_CORRIDORS } from './Terrain';
 import { WATER_HEIGHTS } from '../types/game';
 import type { PropKind, Species } from './WorldLifeModels';
@@ -773,6 +773,8 @@ class Scene {
       const px = X + (q % 2) * 125 + 35 + r() * 55, pz = Z + Math.floor(q / 2) * 125 + 35 + r() * 55;
       let theme = (((this.cell.i * 3 + this.cell.j * 5 + q * 2 + (q >> 1)) % 7) + 7) % 7;
       if (theme === 0 && harvest) theme = 6;
+      // kombajn nie wjeżdża do rzeki
+      if (theme === 0) for (let x = X + 20; x <= X + 230 && theme === 0; x += 15) if (waterEdge(x, pz) < 10 || !this.free(x, pz, 1)) theme = 6;
       if (theme === 0) {
         harvest = true;
         this.cell.machines.push({ kind: 'harvester', x0: X + 30, z0: pz, x1: X + 220, z1: pz, speed: 1.6, k: r(), x: X + 30, z: pz, yaw: 0 });
@@ -818,7 +820,7 @@ class Scene {
       else this.walker(road, Z + 10, road, Z + 240, { bike: true, speed: 3.2, when: 'long' });
       this.walker(road - 1.6, Z + 40, road - 1.6, Z + 200, { when: 'long' });
     }
-    if (Z % 1000 === 0) this.walker(X + 10, Z + 1.5, X + 240, Z + 1.5, { bike: true, speed: 3.4, when: 'all' });
+    if (Z % 1000 === 0 && [10, 70, 130, 190, 240].every((d) => roadEdge(X + d, Z) < 0)) this.walker(X + 10, Z + 1.5, X + 240, Z + 1.5, { bike: true, speed: 3.4, when: 'all' });
   }
 
   private forest(): void {

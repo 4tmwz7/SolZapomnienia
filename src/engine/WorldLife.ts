@@ -917,14 +917,19 @@ export class WorldLife {
     } else if (c.low.n < c.low.cap) pose(c.low.mesh, c.low.n++, x, y, z, yaw, 1, lean);
   }
 
+  private machineT = 0;
   private machines(px: number, pz: number): void {
     const harvester = this.props.get('harvester')!;
     harvester.n = 0;
-    const day = this.hour >= 6 && this.hour < 20 && !this.rain;
+    const step = this.hour >= 6 && this.hour < 20 && !this.rain ? Math.max(0, Math.min(0.1, this.t - this.machineT)) : 0;
+    this.machineT = this.t;
     for (const c of this.cells.values()) {
       for (const m of c.machines) {
         const len = Math.hypot(m.x1 - m.x0, m.z1 - m.z0) || 1;
-        const cycle = (((day ? this.t : 0) * m.speed) / (len * 2) + m.k) % 1;
+        // przed graczem (także w aucie) maszyna staje i czeka, zamiast na niego napierać
+        const ox = px - m.x, oz = pz - m.z, ahead = ox * Math.sin(m.yaw) + oz * Math.cos(m.yaw), aside = Math.abs(ox * Math.cos(m.yaw) - oz * Math.sin(m.yaw));
+        if (!(ahead > 0 && ahead < 9 && aside < 2.6)) m.k = (m.k + (step * m.speed) / (len * 2)) % 1;
+        const cycle = m.k;
         const f = cycle < 0.5 ? cycle * 2 : 2 - cycle * 2;
         m.x = m.x0 + (m.x1 - m.x0) * f;
         m.z = m.z0 + (m.z1 - m.z0) * f;

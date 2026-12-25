@@ -19,6 +19,7 @@ import { highwayCover } from './HighwayZoneBuilder';
 import { makeLog, makeRock, makeTuft, valleyTurf } from './SceneBuilder';
 import { makeGrassTuft, makeReeds, makeTwigs } from './ProceduralTextures';
 import { Kit, blob, merge, paint, textPlane, type Sign } from './wildKit';
+import { Skin } from './weathering';
 import { RIVER_LINE, ROAD_HALF, ROAD_LINES, clamp, heathAt, lakeLevelOf, pointInPoly, hash2, inWildForest, lerp, nearPond, noise, smooth, streamDistance, wildReserved } from './wildTerrain';
 import {
   LAND_ALLOTMENTS, LAND_AVENUES, LAND_DITCHES, LAND_HOUSES, LAND_SHRINES, type WoodKind,
@@ -26,7 +27,7 @@ import {
 import { WILD_LAKES, WILD_PLACES } from '../data/wildlands';
 import { AIRPORT_Y, airportReserved, inAirport } from '../data/airport';
 import {
-  DECK_END, DECK_RAMP, PONDS, WATERS, WATER_HALF, approachZone, landDeck, landMask, nearFlow, nearKeep, plotAt, pondDist, prepareLand, riverDist, roadEdge, standingCrop, waterEdge, woodAt, urbanGap } from './landTerrain';
+  DECK_END, DECK_RAMP, FARM_BRIDGES, FARM_TRACK_HALF, farmTrack, PONDS, WATERS, WATER_HALF, approachZone, landDeck, landMask, nearFlow, nearKeep, plotAt, pondDist, prepareLand, riverDist, roadEdge, standingCrop, waterEdge, woodAt, urbanGap } from './landTerrain';
 import { coastX, seaTownGap } from './SeaBuilder';
 import { cityLawn } from './cityLawn';
 import { cityY } from './uplands';
@@ -1387,6 +1388,7 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
       for (let z = 4000; z <= 5100; z += 10) pts.push(k * 1000 + 300 + 70 * Math.sin(z / 310 + k), z);
       lines.push({ pts, half: 2.3 });
     }
+    for (let n = FARM_BRIDGES.first; n <= FARM_BRIDGES.last; n++) lines.push({ pts: [farmTrack(n), FARM_BRIDGES.minZ, farmTrack(n), FARM_BRIDGES.maxZ], half: FARM_TRACK_HALF });
     for (const line of lines) {
       // drobne próbki wzdłuż drogi; ciągły odcinek nad doliną to jeden most
       const run: number[] = [];
@@ -1449,6 +1451,37 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
       }
       close();
       endPier();
+    }
+  }
+
+  // ── przepusty: tam, gdzie strumień chowa się pod nasypem drogi, stoi murek z rurami ──
+  for (const w of WATERS) {
+    if (w.kind === 'river') continue;
+    let was: boolean | null = null;
+    for (let i = 0; i < w.y.length - 1; i++) {
+      const ax = w.xz[i * 2], az = w.xz[i * 2 + 1], dx = w.xz[i * 2 + 2] - ax, dz = w.xz[i * 2 + 3] - az;
+      const l = Math.hypot(dx, dz) || 1, n = Math.ceil(l);
+      for (let k = 0; k < n; k++) {
+        const x = ax + (dx * k) / n, z = az + (dz * k) / n, y = lerp(w.y[i], w.y[i + 1], k / n);
+        const under = getTerrainHeight(x, z) > y + 0.25;
+        if (was !== null && under !== was && roadEdge(x, z) < 26) {
+          // murek stoi wzdłuż skarpy nasypu, rury patrzą w dół stoku na wodę
+          const gx = getTerrainHeight(x - 3, z) - getTerrainHeight(x + 3, z), gz = getTerrainHeight(x, z - 3) - getTerrainHeight(x, z + 3), g = Math.hypot(gx, gz) || 1;
+          const ux = gx / g, uz = gz / g, ry = Math.atan2(ux, uz);
+          const kit = new Kit(collision, shapes);
+          kit.as(Skin.Brick, () => kit.box(9, 2.3, 0.9, x + ux * 0.8, y - 1.3, z + uz * 0.8, 0x8f897c, ry));
+          kit.box(9.4, 0.16, 1.15, x + ux * 0.8, y + 1, z + uz * 0.8, 0xa8a294, ry);
+          for (const o of [-2.6, 0, 2.6]) {
+            const px = x + uz * o, pz = z - ux * o;
+            kit.beam(px + ux * 0.9, y + 0.12, pz + uz * 0.9, px + ux * 1.5, y + 0.12, pz + uz * 1.5, 0.72, 0x9a958a, 14);
+            kit.beam(px + ux * 1.4, y + 0.12, pz + uz * 1.4, px + ux * 1.52, y + 0.12, pz + uz * 1.52, 0.58, 0x14181a, 14);
+          }
+          collision.addBox(x + ux * 0.8, z + uz * 0.8, uz, -ux, 4.6, 0.5, GROUND);
+          shapes.push(collision.shapes[collision.shapes.length - 1]);
+          finish(kit, x, z, 8, 500);
+        }
+        was = under;
+      }
     }
   }
 
