@@ -239,7 +239,10 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
       const roll = hash2(i, k, 97);
       if (roll <= 0.86) return;
       const d = 10 + roll * 5;
-      addTree(x + ((x - p.x) / p.r) * d, z + ((z - p.z) / p.r) * d, 0.7 + (roll - 0.86) * 3, 'wierzba');
+      const wx = x + ((x - p.x) / p.r) * d, wz = z + ((z - p.z) / p.r) * d;
+      const road = nearRoadDistance(wx, wz);
+      if (road.d < road.half + 4) return;
+      addTree(wx, wz, 0.7 + (roll - 0.86) * 3, 'wierzba');
     });
   });
   STREAM_LINES.forEach((line, li) => {

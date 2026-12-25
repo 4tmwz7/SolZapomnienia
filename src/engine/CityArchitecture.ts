@@ -11,7 +11,7 @@ import { SHOP_GLSL } from './shopDisplay';
 import * as THREE from 'three';
 import { arrival, sliceEnd } from './arrival';
 import { applyAtmosphere } from './Shaders';
-import { BLOCK, CITY_CELLS, planBlock, type BlockPlan, type CityItem } from './CityPlan';
+import { BLOCK, CITY_CELLS, partsOf, planBlock, type BlockPlan, type CityItem } from './CityPlan';
 import { buildCityStreetsMesh } from './CityStreetsMesh';
 import { cityY } from './uplands';
 import { S, type Part, type V2 } from './CityTypes';
@@ -99,7 +99,7 @@ function footing(it: CityItem): { y: number; sink: number } {
     z0 = Math.min(z0, z - r);
     z1 = Math.max(z1, z + r);
   };
-  for (const p of it.parts) {
+  for (const p of partsOf(it)) {
     if (p.o.lod === 0 || p.k === 't' || p.k === 'h') continue;
     if (p.k === 'p') { if (p.y0 < 0.5) for (const [x, z] of p.pts) grow(x, z); }
     else if (p.k === 'l') { if (p.prof[0][1] < 0.5) grow(p.x, p.z, p.prof[0][0]); }
@@ -701,7 +701,7 @@ function makePools(plan: BlockPlan, mat: THREE.Material): THREE.Mesh | null {
   for (const it of plan.items) {
     if (!SHOPFRONT.has(it.type)) continue;
     let minX = Infinity, maxX = -Infinity, front = -Infinity;
-    for (const p of it.parts) {
+    for (const p of partsOf(it)) {
       if (p.k !== 'p' || p.y0 > 0.5 || p.o.lod === 0) continue;
       for (const [x, z] of p.pts) {
         minX = Math.min(minX, x);
@@ -774,7 +774,7 @@ export function buildCityArchitecture(): CityRenderer {
       yield;
       for (const it of plan.items) {
         mesher.begin(it, k);
-        for (const p of it.parts) if (p.o.lod !== 0) mesher.part(p);
+        for (const p of partsOf(it)) if (p.o.lod !== 0) mesher.part(p);
         yield;
       }
     }
@@ -789,7 +789,7 @@ export function buildCityArchitecture(): CityRenderer {
     yield;
     for (const it of plan.items) {
       mesher.begin(it, 0);
-      for (const p of it.parts) mesher.part(p);
+      for (const p of partsOf(it)) mesher.part(p);
       yield;
     }
     const pools = makePools(plan, poolMat);
@@ -855,7 +855,7 @@ export function buildCityArchitecture(): CityRenderer {
         const it = farItems.pop()!;
         farMesher!.begin(it, 0);
         if (it.top >= 13) {
-          for (const p of it.parts) {
+          for (const p of partsOf(it)) {
             if (p.o.lod === 0 || p.k === 't') continue;
             // drobnica na dachach nie buduje sylwetki
             if (p.k === 'p' && p.y1 - p.y0 < 1.5 && it.type !== 'budowa') continue;
@@ -865,7 +865,7 @@ export function buildCityArchitecture(): CityRenderer {
         } else {
           // niska zabudowa: jedna bryła o obrysie największej części
           let best: Extract<Part, { k: 'p' }> | null = null, size = 60;
-          for (const p of it.parts) {
+          for (const p of partsOf(it)) {
             if (p.k !== 'p' || p.o.lod === 0) continue;
             const a = Math.hypot(p.pts[1][0] - p.pts[0][0], p.pts[1][1] - p.pts[0][1]) * Math.hypot(p.pts[2][0] - p.pts[1][0], p.pts[2][1] - p.pts[1][1]);
             if (a > size) { size = a; best = p; }

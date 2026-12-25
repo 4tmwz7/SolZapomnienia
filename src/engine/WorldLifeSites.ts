@@ -21,6 +21,7 @@ import { SEA_ROAD, seaTownGap } from './SeaBuilder';
 import { getTerrainHeight, TERRAIN_CORRIDORS } from './Terrain';
 import type { PropKind, Species } from './WorldLifeModels';
 import { cityOpen } from './cityLawn';
+import { onRoadway } from './CityPlan';
 
 export const CELL = 250;
 
@@ -240,7 +241,8 @@ class Scene {
   }
 
   free(x: number, z: number, r: number): boolean {
-    return !this.world.overlaps(x, z, r, GROUND) && Math.abs(x) < HALF - 5 && Math.abs(z) < HALF - 5;
+    // `onRoadway` liczy szosom 4 m pobocza
+    return !onRoadway(x, z, r - 4) && !this.world.overlaps(x, z, r, GROUND) && Math.abs(x) < HALF - 5 && Math.abs(z) < HALF - 5;
   }
 
   /** Najbliższy punkt podwórka wolny od budynków (spirala co 6 m). */
@@ -283,6 +285,8 @@ class Scene {
   }
 
   prop(kind: PropKind, x: number, z: number, yaw = 0, color = 0xffffff, s = 1, y = groundAt(x, z)): void {
+    // gospodarstwa, płoty i sągi rozkładane wzorem omijają szosy, które przez nie przechodzą
+    if (onRoadway(x, z, -3.8)) return;
     this.cell.props.push({ kind, x, y, z, yaw, s, color });
   }
 
@@ -800,7 +804,7 @@ class Scene {
         this.critter('fox', x, z, 'flee', { r: 10 });
         this.flock('crow', x + 8, z, 5, 6, 'flock', { when: 'day' });
       } else if (theme === 3) this.flock('boar', x, z, 3, 5, 'flee');
-      else if (theme === 4 && clear) {
+      else if (theme === 4 && this.free(x + 2, z, 9)) {
         for (let i = 0; i < 2; i++) {
           this.person(x + i * 4, z + i * 1.5, r() * 6, i ? CROWD_STAND : CROWD_SIT_GROUND, { when: 'day', look: summerLook(r) });
           this.prop('basket', x + i * 4 + 0.6, z + i * 1.5 + 0.3);

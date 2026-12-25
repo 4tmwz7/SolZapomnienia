@@ -155,14 +155,13 @@ class NavRoute {
     for (let x = -6170; x <= -4600; x += 30) rim.zachod.push(alongZ(3, x));
     for (let z = 5100; z <= 14320; z += 30) rim.skraj.push(alongX(-5, z));
     for (let x = -4800; x <= 7640; x += 30) rim.poludnie.push(alongZ(9, x));
-    rim.poludnie.push([7670, 14100]);
     for (const [id, pts] of Object.entries(rim)) track(`polna_${id}`, pts, 9);
     // szosy doliny: bez nich trasa szła prostą kreską od wsi do zapory, przez murki i drzewa
     for (const c of TERRAIN_CORRIDORS) {
       if (c.kind !== 'road') continue;
       let pts = c.nodes.map((p) => [p.x, p.z] as [number, number]);
-      // w Nowym Brzegu nasyp biegnie środkiem placu; jezdnia omija fontannę od północy
-      if (c.id === 'road_stary_nowy_brzeg') pts = [...pts.filter((p) => p[0] < 220), [240, -265.5], [262, -265.5], [278, -268], [284, -278]];
+      // na placach nasyp biegnie tuż pod ścianami domów i przez fontannę; trasa idzie środkiem jezdni
+      if (c.id === 'road_stary_nowy_brzeg') pts = [[-10, -324], [4, -316], [14, -311.5], ...pts.filter((p) => p[0] > 14 && p[0] < 200), [218, -271.5], [240, -267], [262, -265.5], [278, -268], [284, -278]];
       track(c.id, pts, 10);
     }
     track('rynek_przyplawia', [[-13, -300], [-11.5, -312], [-10, -324]], 7);

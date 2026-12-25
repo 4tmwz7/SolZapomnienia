@@ -2765,6 +2765,8 @@ export class GameEngine {
   private fppBobPhase = 0;
   private fppBobAmp = 0;
   private camDist = OUTSIDE_CAM_DISTANCE;
+  /** ułamek odległości kamery po dojechaniu do stoku */
+  private camNear = 1;
   private camDistTarget = OUTSIDE_CAM_DISTANCE;
   private readonly camTarget = new THREE.Vector3();
 
@@ -7843,7 +7845,16 @@ export class GameEngine {
         cy = clamp(cy, mineGround(cx, cz, cy + 1) + 0.4, Math.max(floor + 0.8, mineCeiling(cx, cz) - 0.5));
       }
     } else {
-      const ground = getTerrainHeight(cx, cz) + 0.7;
+      // stok za plecami: kamera wspina się po nim, a gdy musiałaby patrzeć niemal pionowo — podjeżdża bliżej
+      let near = 1;
+      for (; near > 0.35; near -= 0.13) if (this.cameraRise(dirX * cp * dist * near, dirZ * cp * dist * near) <= cp * dist * near * 1.5) break;
+      this.camNear = snap ? near : damp(this.camNear, near, near < this.camNear ? 14 : 4, dt);
+      if (this.camNear < 0.995) {
+        cx = this.camTarget.x + dirX * cp * dist * this.camNear;
+        cy = this.camTarget.y + sp * dist * this.camNear;
+        cz = this.camTarget.z + dirZ * cp * dist * this.camNear;
+      }
+      const ground = this.camTarget.y + this.cameraRise(cx - this.camTarget.x, cz - this.camTarget.z);
       const water = this.waterAt(cx, cz) + 0.35;
       cy = this.flyMode ? Math.max(cy, ground) : Math.max(cy, ground, water);
     }
@@ -7855,6 +7866,14 @@ export class GameEngine {
     if (pitch < 0) this.camera.lookAt(cx - dirX * cp, cy - sp, cz - dirZ * cp);
     else this.camera.lookAt(this.camTarget.x - dirX * squeeze, this.camTarget.y, this.camTarget.z - dirZ * squeeze);
     this.applyCameraShake(dt, snap);
+  }
+
+  /** O ile nad celem musi być kamera odsunięta o (dx, dz), żeby grunt nie zasłaniał gracza i nie wszedł w kadr. */
+  private cameraRise(dx: number, dz: number): number {
+    const { x, y, z } = this.camTarget;
+    let rise = getTerrainHeight(x + dx, z + dz) + 0.7 - y;
+    for (let t = 0.4; t < 0.9; t += 0.2) rise = Math.max(rise, (getTerrainHeight(x + dx * t, z + dz * t) + 0.25 - y) / t);
+    return rise;
   }
 
   /** Przy dużej prędkości kadr lekko się rozszerza. Nie rusza pola widzenia, gdy steruje nim ktoś inny. */

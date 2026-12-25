@@ -627,6 +627,7 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
     if (urbanSquare(x0, z0, GC)) return out;
     const hs: number[] = [];
     for (let b = 0; b <= 4; b++) for (let a = 0; a <= 4; a++) hs.push(getTerrainHeight(x0 + a * 6, z0 + b * 6));
+    const steep = zoneCover(mx, mz, hs[12]) !== 0 || Math.max(...hs) - Math.min(...hs) > 6;
     const height = (x: number, z: number): number => {
       const u = clamp((x - x0) / 6, 0, 3.999), v = clamp((z - z0) / 6, 0, 3.999);
       const a = u | 0, b = v | 0, fu = u - a, fv = v - b, at = b * 5 + a;
@@ -634,7 +635,8 @@ export function buildLandscape(collision: CollisionWorld): { group: THREE.Group;
     };
     const paved = (x: number, z: number): boolean => inAirport(x, z, 6) && !(z < -9690 || (z < -9536 && z > -9560) || z > -9290);
     const put = (k: number, x: number, z: number, s: number, h: number): void => {
-      out[k].push(x, height(x, z) - 0.05, z, s, h);
+      // na stromych zboczach gór siatka co 6 m zawieszałaby kępy w powietrzu
+      out[k].push(x, (steep ? getTerrainHeight(x, z) : height(x, z)) - 0.05, z, s, h);
     };
     const STEP = 2.2 / Math.sqrt(quality.dense);
     const n = Math.floor(GC / STEP);

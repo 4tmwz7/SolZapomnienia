@@ -79,7 +79,7 @@ export const WILD_ROADS: WildRoad[] = [
   { id: 'brzozowka', kind: 'polna', pts: [[-6200, 2420], [-6330, 3700], [-6130, 5500]] },
   { id: 'borki_brzozowka', kind: 'polna', pts: [[-8370, 5200], [-7200, 5650], [-6130, 5500]] },
   { id: 'brzozowka_pola', kind: 'polna', pts: [[-5870, 5500], [-5100, 5650], [-4500, 5700]] },
-  { id: 'jodlow', kind: 'polna', pts: [[7120, 13000], [7250, 13700], [7670, 14100]] },
+  { id: 'jodlow', kind: 'polna', pts: [[7120, 13000], [7250, 13700], [7670, 14100], [7638, 14247]] },
   { id: 'podgorze', kind: 'szosa', pts: [[13070, -600], [12300, -520], [11300, -500]] },
   // ── kolejka wąskotorowa do tartaku ──
   { id: 'kolejka', kind: 'kolejka', pts: [[-4850, -9750], [-4200, -10350], [-3300, -10900], [-2400, -11400], [-1500, -11900], [-500, -12550], [300, -12700]] },

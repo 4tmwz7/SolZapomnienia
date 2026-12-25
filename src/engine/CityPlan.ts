@@ -10,6 +10,7 @@ import { B, TYPES, type P, type Part, type TypeFn, type TypeName, type V2 } from
 import * as story from '../data/capitalStory';
 import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import { AIRPORT_MAP } from '../data/airport';
+import { SEA_ROAD } from './SeaBuilder';
 import { MASSIF_ROADS } from '../data/massif';
 import { massifRoadXZ } from './massifTerrain';
 import { roadAxis, thin } from './wildTerrain';
@@ -24,7 +25,7 @@ export const BLOCK = 250;
 
 /** Prostokąt kolizji: obrys osiowy, a dla brył obróconych także oś i połowy boków. */
 export interface CityRect { x0: number; x1: number; z0: number; z1: number; ux?: number; uz?: number; hx?: number; hz?: number }
-export interface CityItem { type: TypeName; x: number; z: number; yaw: number; parts: Part[]; seed: number; top: number }
+export interface CityItem { type: TypeName; x: number; z: number; yaw: number; p: P; seed: number; top: number }
 export interface BlockPlan {
   style: string;
   district: string;
@@ -156,6 +157,7 @@ function laneGrid(): Map<number, Seg[]> {
   for (const r of WILD_ROADS) add(roadAxis(r.id), (r.kind === 'szosa' ? 9 : 5) / 2 + 4);
   for (const r of MASSIF_ROADS) add(thin(massifRoadXZ(r.pts)), 7.2 / 2 + 4);
   add(AIRPORT_MAP.road, 9 / 2 + 3);
+  add(SEA_ROAD.map(([x, z]): V2 => [x, z]), 5.4 + 4);
   for (const pts of CAPITAL_LINK_ROADS) add(pts.map(([x, z]): V2 => [x, z]), 6.4 + 4);
   return grid;
 }
@@ -637,6 +639,20 @@ function partRects(p: Part, w: (lx: number, lz: number) => V2, ux: number, uz: n
 
 // ── plan komórki ──
 
+let partsItem: CityItem | null = null;
+let partsList: Part[] = [];
+/**
+ * Części budynku, odtwarzane z ziarna za każdym razem: trzymane na stałe dla całego miasta
+ * zajmowały ponad pół gigabajta. Ostatni budynek zostaje w pamięci.
+ */
+export function partsOf(it: CityItem): Part[] {
+  if (partsItem === it) return partsList;
+  const b = new B(makeRng(it.seed));
+  (TYPES[it.type] as TypeFn)(b, it.p);
+  partsItem = it;
+  return (partsList = b.parts);
+}
+
 const cache = new Map<number, BlockPlan>();
 
 export function planBlock(bi: number, bj: number): BlockPlan {
@@ -666,7 +682,7 @@ function buildPlan(bi: number, bj: number, key: number): BlockPlan {
       else if (part.k === 'l') for (const [, y] of part.prof) top = Math.max(top, y);
       else if (part.k === 'b') top = Math.max(top, part.a[1], part.b[1]);
     }
-    plan.items.push({ type: lot.type, x: lot.x, z: lot.z, yaw: lot.yaw, parts: b.parts, seed: lot.seed, top });
+    plan.items.push({ type: lot.type, x: lot.x, z: lot.z, yaw: lot.yaw, p: lot.p, seed: lot.seed, top });
   }
   dress(plan, bi, bj);
   return plan;
