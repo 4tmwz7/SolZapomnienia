@@ -142,5 +142,5 @@ export function furnishSzyb(k: Kit, collision: CollisionWorld): void {
     saltCart(k, 67, -2487.4, 1.45);
     saltCart(k, 71, -2486.9, 1.45);
   }
-  poles(k, [[-62, -2476.5], [-34, -2476.5], [-10, -2489], [28, -2498.5], [56, -2498.5], [80, -2518]].filter(([x, z]) => free(x, z, 0.3)) as Array<[number, number]>);
+  poles(k, [[-63.8, -2478], [-34, -2476.5], [-10, -2489], [28, -2498.5], [56, -2498.5], [80, -2518]].filter(([x, z]) => free(x, z, 0.3)) as Array<[number, number]>);
 }
