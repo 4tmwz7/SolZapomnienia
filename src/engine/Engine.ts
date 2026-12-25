@@ -10231,7 +10231,8 @@ export class GameEngine {
     }
     env.surface = this.carSurface;
     env.wet = this.weatherKind === 'rain';
-    env.air = this.taxiAirborne;
+    // tuż nad ziemią koła na rozprężonych resorach wciąż jej sięgają
+    env.air = this.taxiAirborne && this.taxiY - this.taxiGroundPrev > 0.18;
     this.sampleCarGround();
     env.grade = this.carGround.grade;
     env.bank = this.carGround.bank;
@@ -10269,7 +10270,8 @@ export class GameEngine {
     if (!this.taxiAirborne) {
       // docisk: na szczycie górki auto robi się lekkie, w dołku resory siadają, a opony trzymają mocniej
       const bend = clamp((slopeVy - this.carSlopeVy) / Math.max(dt, 0.008) / GRAVITY, -0.6, 0.6);
-      this.carLoad = damp(this.carLoad, 1 + bend, 9, dt);
+      // przyczepność zmienia się łagodnie, żeby na nierównym auto dalej słuchało kierownicy
+      this.carLoad = damp(this.carLoad, 1 + clamp(bend, -0.22, 0.25), 9, dt);
       this.taxiBounceVel -= bend * 2.4 * dt;
       // Wybicie w powietrze: ziemia ucieka spod kół szybciej, niż resory zdążą się rozprężyć
       if (Math.abs(this.taxiSpeed) > 9 && this.taxiVelY - slopeVy > 3.4) {
@@ -10308,8 +10310,9 @@ export class GameEngine {
     if (rumble > 0 && !this.taxiAirborne) this.taxiBounceVel += (Math.random() - 0.5) * rumble * Math.min(1, Math.abs(this.taxiSpeed) / 16) * dt * 14;
 
     // Sprężyna zawieszenia (kompresja przy lądowaniu i odbiciu)
-    const springF = -48 * this.taxiBounce - 8.5 * this.taxiBounceVel;
-    this.taxiBounceVel += springF * dt;
+    // amortyzator prawie krytyczny: jedno ugięcie i spokój, bez bujania
+    const springF = -60 * this.taxiBounce - 14 * this.taxiBounceVel;
+    this.taxiBounceVel += springF * Math.min(dt, 1 / 30);
     this.taxiBounce = clamp(this.taxiBounce + this.taxiBounceVel * dt, -0.32, 0.28);
 
     // kamera wraca za bagażnik, gdy gracz jej sam nie obraca; w poślizgu patrzy trochę w stronę jazdy

@@ -690,12 +690,24 @@ function buildMop(c: Ctx): void {
 //  Sosny i głazy
 // ─────────────────────────────────────────────────────────────────────────────
 
+function polylineGap(x: number, z: number, pts: ReadonlyArray<readonly [number, number]>): number {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], dx = pts[i][0] - ax, dz = pts[i][1] - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }
+  return best;
+}
+
 function buildNature(c: Ctx): void {
   const rnd = makeRng(2430);
   const trees: TreeItem[] = [];
   const plant = (x: number, z: number): void => {
     const y = getHighwayZoneHeight(x, z);
     if (y === null || (x < -180 && z < -1540)) return;
+    // łączniki do obwodnicy przecinają las
+    if (CAPITAL_LINK_ROADS.some((pts) => polylineGap(x, z, pts) < 10)) return;
     const s = 0.75 + rnd() * 0.7;
     trees.push({ x, y, z, s, kind: rnd() < 0.62 ? 'sosna' : rnd() < 0.5 ? 'swierk' : 'brzoza' });
     c.collision.addCircle(x, z, 0.28 * s, GROUND);

@@ -9,7 +9,10 @@
 import { B, TYPES, type P, type Part, type TypeFn, type TypeName, type V2 } from './CityTypes';
 import * as story from '../data/capitalStory';
 import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
+import { AIRPORT_MAP } from '../data/airport';
 import { MASSIF_ROADS } from '../data/massif';
+import { massifRoadXZ } from './massifTerrain';
+import { roadAxis, thin } from './wildTerrain';
 import { WILD_ROADS } from '../data/wildlands';
 import { REAL_ESTATE_LIST } from '../data/agriBusiness';
 import {
@@ -150,8 +153,9 @@ function laneGrid(): Map<number, Seg[]> {
   add(CITY_RIVER.pts, CITY_RIVER.width / 2 + 8, false);
   add(CITY_RAIL, 8, false);
   // drogi zamiejskie: pas wolny na pół jezdni i 4 m pobocza
-  for (const r of WILD_ROADS) add(r.pts, (r.kind === 'szosa' ? 9 : 5) / 2 + 4);
-  for (const r of MASSIF_ROADS) add(r.pts, 7.2 / 2 + 4);
+  for (const r of WILD_ROADS) add(roadAxis(r.id), (r.kind === 'szosa' ? 9 : 5) / 2 + 4);
+  for (const r of MASSIF_ROADS) add(thin(massifRoadXZ(r.pts)), 7.2 / 2 + 4);
+  add(AIRPORT_MAP.road, 9 / 2 + 3);
   for (const pts of CAPITAL_LINK_ROADS) add(pts.map(([x, z]): V2 => [x, z]), 6.4 + 4);
   return grid;
 }
@@ -689,8 +693,8 @@ function dress(plan: BlockPlan, bi: number, bj: number): void {
       const m = nearestStreet(c[0], c[1], 20);
       if (m && m.dist > m.street.width / 2 + 0.3) plan.walks.push([a[0], a[1], c[0], c[1]]);
     } else if (plan.parked.length < (plan.style === 'oldtown' || plan.style === 'suburb' || plan.style === 'allotments' ? 4 : 9) && n.street.width >= 8) {
-      // przy krawężniku, w obrębie jezdni
-      const off = n.street.width / 2 - 1.3;
+      // dwoma kołami na chodniku: pas ruchu zostaje wolny
+      const off = n.street.width / 2 - 0.35;
       const px = n.x + nx * off, pz = n.z + nz * off;
       const other = nearestStreet(px, pz, 14, n.street.id);
       if (other && other.dist < other.street.width / 2 + 3) continue;

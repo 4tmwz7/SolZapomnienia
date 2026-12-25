@@ -1316,7 +1316,7 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
           const x = mx - (dz / l) * off, z = mz + (dx / l) * off;
           for (let u = -l / 2; u < l / 2; u += 4) {
             const bx = x + (dx / l) * (u + 2), bz = z + (dz / l) * (u + 2);
-            if (roadEdge(bx, bz) > 2.2) block(bx, bz, 1, 0, 2, 2);
+            if (roadEdge(bx, bz) > 3.4) block(bx, bz, 1, 0, 2, 2);
           }
         }
       }

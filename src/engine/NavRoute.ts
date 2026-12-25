@@ -22,7 +22,7 @@ export function extraRoads(): RoadSource[] {
   return [
     ...CAPITAL_LINK_ROADS.map((pts, i) => road(`lacznik_${i}`, pts, 12, 3)),
     road('nadmorska', SEA_ROAD, 10, 2.6),
-    ...TOWN_STREETS.map((s) => ({ ...road(`slone_piaski_${s.id}`, [[s.x0, s.z0], [s.x1, s.z1]], s.width, 2), limit: 11 })),
+    ...TOWN_STREETS.map((s) => ({ ...road(`slone_piaski_${s.id}`, [[s.x0, s.z0], [s.x1, s.z1]], s.width, 1.25), limit: 11 })),
     road('lotniskowa', AIRPORT_MAP.road, 9, 2.4),
   ];
 }

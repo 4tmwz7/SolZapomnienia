@@ -36,7 +36,7 @@ import { buildCityArchitecture, cityKeepPoints, cityNight, planBlock, makePoolMa
 import { WILD_LAKES } from '../data/wildlands';
 import { setMassifBase } from './massifTerrain';
 import { MASSIF_RECT } from '../data/massif';
-import { lakeLevelOf, polyDist, wildColor, wildDeck, wildHeight, wildReserved } from './wildTerrain';
+import { lakeLevelOf, nearRoadDistance, polyDist, wildColor, wildDeck, wildHeight, wildReserved } from './wildTerrain';
 import { CITY_RAIL, CITY_RING, CITY_RING_WIDTH, CITY_RIVER, CITY_STREETS, inCity } from '../data/cityStreets';
 import { CITY_AREAS, cityAreaAt, nearestStreet, pointInCityPoly, type CityStyle } from '../data/cityStreets';
 import { plotAt } from '../data/landscape';
@@ -2428,7 +2428,7 @@ class ChunkBuilder {
       if (Math.round(x / 10) % 2 === 0) this.marks.ribbon(x, az, e, ez, 0.1, 0xe4e0d0, 0.33, h);
       // słupki drogowe
       if (Math.round(x / 10) % 5 === 0) {
-        for (const s of [-6.2, 6.2]) this.put('deco', x, h(x, az + s), az + s, 0.16, 1, 0.16, 0xe9e4d6);
+        for (const s of [-6.2, 6.2]) if (nearRoadDistance(x, az + s).d > 7) this.put('deco', x, h(x, az + s), az + s, 0.16, 1, 0.16, 0xe9e4d6);
       }
     }
     for (const sx of [1300, -3600, -8200]) {
@@ -2653,6 +2653,8 @@ export function buildCapitalWorld(collision: CollisionWorld): { group: THREE.Gro
       }
       cross.sort((p, q) => p - q);
       for (let i = 0; i + 1 < cross.length; i += 2) {
+        // korona zapory jest jezdnią: woda zaczyna się dopiero za balustradą
+        if (zalew) cross[i] = Math.max(cross[i], -4632);
         if (cross[i + 1] - cross[i] < 3) continue;
         collision.addAabb(cross[i] + 1, cross[i + 1] - 1, z - 4, z + 4, GROUND);
         fixedShapes.push(collision.shapes[collision.shapes.length - 1]);

@@ -79,7 +79,7 @@ export function roadSources(extra: ReadonlyArray<RoadSource> = []): RoadSource[]
     const wide = s.width >= 12;
     out.push({
       id: s.id, pts: s.pts, width: s.width, city: true, ring, snap: 6,
-      lane: wide ? s.width / 8 : s.width / 4, lanes: wide ? 2 : 1,
+      lane: wide ? s.width / 8 - 0.15 : s.width / 4 - (s.width >= 8 ? 0.3 : 0), lanes: wide ? 2 : 1,
       limit: ring ? 17 : s.kind === 'aleja' ? 14 : s.kind === 'uliczka' ? 7 : 11,
       prio: ring ? 5 : s.kind === 'aleja' ? 4 : s.kind === 'uliczka' ? 1 : 2,
       walk: ring ? 2.2 : WALK[s.kind],
@@ -385,10 +385,20 @@ export class RoadGraph {
         const from = list[k - 1], to = list[k];
         const a = from.node, b = to.node;
         const pts: Array<[number, number]> = [[nx[a], nz[a]]];
-        for (let i = 0; i < src.pts.length; i++) {
-          if (cum[i] <= from.s + 0.5 || cum[i] >= to.s - 0.5) continue;
-          const [x, z] = src.pts[i];
+        const take = (x: number, z: number): void => {
           if (Math.hypot(x - nx[a], z - nz[a]) > 5 && Math.hypot(x - nx[b], z - nz[b]) > 5) pts.push([x, z]);
+        };
+        // węzeł bywa odsunięty od osi: kotwice 14 m za nim trzymają resztę odcinka na jezdni
+        const room = to.s - from.s > 50;
+        const lead = from.s + 14, trail = to.s - 14;
+        const at = (i: number, s: number): void => {
+          const t = (s - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
+          take(src.pts[i - 1][0] + (src.pts[i][0] - src.pts[i - 1][0]) * t, src.pts[i - 1][1] + (src.pts[i][1] - src.pts[i - 1][1]) * t);
+        };
+        for (let i = 0; i < src.pts.length; i++) {
+          if (room && i > 0) for (const s of [lead, trail]) if (cum[i - 1] < s - 1 && cum[i] > s + 1) at(i, s);
+          if (cum[i] <= from.s + 0.5 || cum[i] >= to.s - 0.5) continue;
+          take(src.pts[i][0], src.pts[i][1]);
         }
         pts.push([nx[b], nz[b]]);
         let len = 0;

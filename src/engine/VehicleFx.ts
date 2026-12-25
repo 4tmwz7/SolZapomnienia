@@ -188,8 +188,8 @@ export class VehicleFx {
 
   /** Koła już poszły za terenem o tyle radianów, a nadwozie jeszcze nie — dogania je na resorach. */
   follow(dPitch: number, dRoll: number): void {
-    this.pitch = THREE.MathUtils.clamp(this.pitch - dPitch * 0.7, -0.09, 0.09);
-    this.roll = THREE.MathUtils.clamp(this.roll - dRoll * 0.7, -0.1, 0.1);
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dPitch * 0.4, -0.06, 0.06);
+    this.roll = THREE.MathUtils.clamp(this.roll - dRoll * 0.4, -0.06, 0.06);
   }
 
   /** Uderzenie: nurkowanie (dodatnie) albo zadarcie nosa. */
@@ -227,7 +227,7 @@ export class VehicleFx {
     const rollTo = THREE.MathUtils.clamp(car.ay * 0.0042 * spec.soft, -0.075, 0.075);
     const pitchTo = THREE.MathUtils.clamp(-car.ax * 0.0034 * spec.soft, -0.045, 0.05);
     const k = 90 / spec.soft;
-    const c = 2 * Math.sqrt(k) * 0.55;
+    const c = 2 * Math.sqrt(k) * 0.9;
     const h = Math.min(dt, 1 / 40);
     this.rollVel += ((rollTo - this.roll) * k - this.rollVel * c) * h;
     this.roll += this.rollVel * h;

@@ -4,10 +4,11 @@
  *
  * Bryła góry jest liczona raz na siatce 8 m (kafle 512 m, leniwie) i czytana tymi samymi
  * trójkątami, z których powstaje siatka — fizyka i grafika są zgodne. Drogi, szlaki i polany
- * nakładane są analitycznie przy każdym zapytaniu.
+ * wchodzą w wierzchołki siatki (`surfaceVertex`), a wstęgi nawierzchni leżą na niej (`massifHeight`).
  */
 
 import { MASSIF_LAKES, MASSIF_RECT, MASSIF_ROADS, MASSIF_TRAILS, type MassifLake } from '../data/massif';
+import { ROAD_LINES as WILD_LINES } from './wildTerrain';
 
 const R = MASSIF_RECT;
 
@@ -641,11 +642,22 @@ function buildLine(id: string, pts: ReadonlyArray<readonly [number, number]>, ma
   return { id, xyz, s: Float32Array.from(s), n, core };
 }
 
-/** Końcówka drogi `zarzecka` (data/wildlands.ts) w prostokącie masywu — tylko teren, nawierzchnię kładzie WildlandsBuilder. */
-const APPROACH: ReadonlyArray<readonly [number, number]> = [[12614, -9205], [12580, -9350], [12600, -9700]];
+/** Końcówka drogi `zarzecka` w prostokącie masywu, po tej samej osi co asfalt z WildlandsBuilder. */
+function approach(): Array<[number, number]> {
+  const xz = WILD_LINES.find((l) => l.id === 'zarzecka')!.xz;
+  const out: Array<[number, number]> = [];
+  for (let i = 0; i < xz.length; i += 2) if (xz[i + 1] <= R.z1) out.push([xz[i], xz[i + 1]]);
+  // pierwszy punkt dokładnie na granicy masywu
+  const k = xz.length / 2 - out.length;
+  if (k > 0) {
+    const t = (R.z1 - xz[k * 2 - 1]) / (xz[k * 2 + 1] - xz[k * 2 - 1]);
+    out.unshift([lerp(xz[k * 2 - 2], xz[k * 2], t), R.z1]);
+  }
+  return out;
+}
 
 function buildLines(): void {
-  ROAD_LINES.push(buildLine('zarzecka', APPROACH, 0.235, ROAD_HALF + 0.9, ROAD_PASSES, ROAD_LINES));
+  ROAD_LINES.push(buildLine('zarzecka', approach(), 0.235, ROAD_HALF + 0.9, 1, ROAD_LINES));
   for (const r of MASSIF_ROADS) ROAD_LINES.push(buildLine(r.id, r.pts, r.id === 'na_warzelna' ? 0.38 : 0.235, ROAD_HALF + 0.9, ROAD_PASSES, ROAD_LINES));
   register(roadCells, ROAD_LINES, 46);
   for (const t of MASSIF_TRAILS) TRAIL_LINES.push(buildLine(t.id, t.pts, 0.68, TRAIL_HALF, 2, [...ROAD_LINES, ...TRAIL_LINES]));
