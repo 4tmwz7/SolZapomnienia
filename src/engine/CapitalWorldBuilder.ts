@@ -876,7 +876,6 @@ function barn(): THREE.BufferGeometry {
   parts.push(solidPart(3.6, 3.3, 0.1, 0, 0.3, D / 2 + 0.03, 0x15120f));
   parts.push(solidPart(1.75, 3.2, 0.1, -0.92, 0.35, D / 2 + 0.1, 0x7d5a3c), solidPart(2.2, 0.16, 0.06, -0.92, 1.6, D / 2 + 0.17, 0x5a4029).rotateY(0));
   parts.push(solidPart(0.1, 3.2, 1.7, 1.86, 0.35, D / 2 + 0.95, 0x86623f));
-  parts.push(solidPart(0.3, 0.3, D * 0.9, 0, H + 1.7, 0, 0x4a3a2a));
   return merged(parts);
 }
 

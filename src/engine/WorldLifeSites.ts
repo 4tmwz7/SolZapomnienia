@@ -1130,7 +1130,15 @@ export function buildCell(i: number, j: number, world: CollisionWorld): Cell {
     cell.signs = cell.signs.filter((q) => !lost(q.x, q.z, 2.1));
     cell.persons = cell.persons.filter((p) => p.speed > 0 || !(p.mode === CROWD_SIT ? lost(p.x, p.z, 0.95) : lost(p.x, p.z, 1.6, (k) => k === 'stall' || k === 'chess')));
   }
-  cell.critters = cell.critters.filter((c) => !blocked(c.x, c.z));
+  // zwierzę nie stoi w stodole ani w płocie, a jego wybieg kończy się przed ścianą
+  const walled = (x: number, z: number): boolean => world.overlaps(x, z, 0.35, GROUND);
+  const airborne = (b: string): boolean => b === 'soar' || b === 'flutter' || b === 'swim';
+  cell.critters = cell.critters.filter((c) => !blocked(c.x, c.z) && (airborne(c.beh) || !walled(c.x, c.z)));
+  for (const c of cell.critters) {
+    if (airborne(c.beh) || !(c.r > 0.6)) continue;
+    const clear = (r: number): boolean => { for (let q = 0; q < 8; q++) if (walled(c.x + Math.sin(q * 0.785) * r, c.z + Math.cos(q * 0.785) * r)) return false; return true; };
+    while (c.r > 0.6 && !(clear(c.r) && clear(c.r * 0.5))) c.r *= 0.7;
+  }
   if (inWild((i + 0.5) * CELL, (j + 0.5) * CELL)) {
     cell.props = cell.props.filter((p) => p.kind === 'basket' || p.kind === 'rod' || p.kind === 'stool');
     cell.signs.length = cell.flames.length = cell.smoke.length = 0;

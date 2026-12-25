@@ -788,7 +788,9 @@ export const TYPES = {
       b.lathe(x, 0, [[4.8, h], [0.6, h + 3]], 14, 0x8a8f8c, S.METAL);
       for (const y of [h * 0.3, h * 0.65]) b.lathe(x, 0, [[4.7, y], [4.75, y + 0.5]], 14, 0x7c4a33, S.PLAIN, { lod: 0 });
     }
-    b.beam([-(n - 1) * 4.7 - 2, h + 4.4, 0], [(n - 1) * 4.7 + 2, h + 4.4, 0], 1.6, 0x6d6f6a);
+    // galeria taśmowa leży na wierzchołkach dachów i wchodzi w wieżę
+    b.beam([-(n - 1) * 4.7 - 1.4, h + 3.5, 1.2], [(n - 1) * 4.7 + 6, h + 3.5, 1.2], 1.6, 0x6d6f6a);
+    for (let i = 0; i < n; i++) b.box((i - (n - 1) / 2) * 9.4, 0.6, 1.4, 1.8, h + 1.6, 1.4, 0x5d5f5a, S.PLAIN, { solid: false, lod: 0 });
     b.box((n - 1) * 4.7 + 7, 0, 4, 4, 0, h + 9, 0x8a4a36, S.INDUSTRIAL);
     b.sign('SÓL', 0, h * 0.62, 4.9, 3.2, 0xbfefff, 0, false, 1);
   },
