@@ -14,6 +14,7 @@ import { makeWilga, spinProp } from './airportModels';
 import { buildFarView, type FarView } from './FarView';
 import { PROVINCE_LAKES } from './CapitalWorldBuilder';
 import { getTerrainHeight } from './Terrain';
+import { insideCityBuilding } from './CityPlan';
 
 const STALL = 24;
 const EDGE = 13800;
@@ -431,7 +432,7 @@ export class PlaneSystem {
     } else {
       this.y += this.vy * dt;
       if (this.y <= ground) this.touchDown(ground);
-      else if (this.y - ground < 14 && this.blocked()) this.crash('Zderzenie z przeszkodą. Awionetka odholowana na lotnisko.');
+      else if ((this.y - ground < 14 && this.blocked()) || (this.y - ground < 320 && insideCityBuilding(this.x, this.y - ground, this.z, 2.5))) this.crash('Zderzenie z przeszkodą. Awionetka odholowana na lotnisko.');
     }
     this.agl = Math.max(0, this.y - getTerrainHeight(this.x, this.z));
     this.place();

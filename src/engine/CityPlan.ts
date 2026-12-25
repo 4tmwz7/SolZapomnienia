@@ -655,6 +655,45 @@ export function partsOf(it: CityItem): Part[] {
   return (partsList = b.parts);
 }
 
+/** Ostatnio pytane budynki z częściami (samolot nad osiedlem pyta co klatkę o te same kilkanaście). */
+const nearParts = new Map<CityItem, Part[]>();
+
+/** Czy punkt na wysokości `y` nad ziemią leży w bryle budynku miasta (z zapasem `r`). */
+export function insideCityBuilding(x: number, y: number, z: number, r: number): boolean {
+  const ci = Math.floor(x / BLOCK), cj = Math.floor(z / BLOCK);
+  if (ci < CITY_CELLS.i0 - 1 || ci > CITY_CELLS.i1 + 1 || cj < CITY_CELLS.j0 - 1 || cj > CITY_CELLS.j1 + 1) return false;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const it of planBlock(ci + i, cj + j).items) {
+    const dx = x - it.x, dz = z - it.z;
+    if (y > it.top + r || Math.abs(dx) > 60 || Math.abs(dz) > 60) continue;
+    let parts = nearParts.get(it);
+    if (!parts) {
+      if (nearParts.size > 60) nearParts.clear();
+      nearParts.set(it, (parts = partsOf(it)));
+    }
+    const cos = Math.cos(it.yaw), sin = Math.sin(it.yaw), lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+    for (const p of parts) {
+      if (p.k === 'p') {
+        if (y < p.y0 - r || y > p.y1 + r) continue;
+        let inside = false;
+        for (let a = 0, b = p.pts.length - 1; a < p.pts.length; b = a++) {
+          const [ax, az] = p.pts[a], [bx, bz] = p.pts[b];
+          if (az > lz !== bz > lz && lx < ((bx - ax) * (lz - az)) / (bz - az) + ax) inside = !inside;
+          const vx = bx - ax, vz = bz - az, t = Math.max(0, Math.min(1, ((lx - ax) * vx + (lz - az) * vz) / (vx * vx + vz * vz || 1)));
+          if (Math.hypot(lx - ax - vx * t, lz - az - vz * t) < r) return true;
+        }
+        if (inside) return true;
+      } else if (p.k === 'l') {
+        const d = Math.hypot(lx - p.x, lz - p.z);
+        for (let q = 1; q < p.prof.length; q++) {
+          const [r0, y0] = p.prof[q - 1], [r1, y1] = p.prof[q];
+          if (y >= Math.min(y0, y1) - r && y <= Math.max(y0, y1) + r && d < Math.max(r0, r1) + r) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 const cache = new Map<number, BlockPlan>();
 
 export function planBlock(bi: number, bj: number): BlockPlan {

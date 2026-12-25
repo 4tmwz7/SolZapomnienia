@@ -6278,7 +6278,8 @@ export class GameEngine {
     this.playerX = clamp(rawX, -limit, limit);
     this.playerZ = clamp(rawZ, -limit, limit);
     const minGroundY = getTerrainHeight(this.playerX, this.playerZ) + 0.3;
-    this.playerY = clamp(this.playerY + this.flyVelY * dt, minGroundY, 1280);
+    // szczyty masywu mają ponad 1800 m; niższy pułap wciskał nad nimi gracza pod ziemię
+    this.playerY = clamp(this.playerY + this.flyVelY * dt, minGroundY, Math.max(1280, minGroundY + 600));
 
     const hSpeed = Math.hypot(this.velX, this.velZ);
     if (hSpeed > 0.8) {
