@@ -1,11 +1,12 @@
 /**
  * Powłoka komputerowa (Electron): jedno okno z grą z katalogu `game/` (kopia `dist/`).
  * Gra idzie z własnego adresu `sol://gra/`, bo zapis (localStorage) wymaga stałego pochodzenia,
- * a `file://` go nie gwarantuje. Sieci gra nie potrzebuje.
+ * a `file://` go nie gwarantuje. Z siecią łączą się tylko aktualizacje (`updater.cjs`).
  */
-const { app, BrowserWindow, Menu, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const updater = require('./updater.cjs');
 
 const ROOT = path.join(__dirname, 'game');
 const HOME = 'sol://gra/index.html';
@@ -52,7 +53,7 @@ function createWindow() {
     backgroundColor: '#17191d',
     title: 'Sól Zapomnienia',
     icon: process.platform === 'linux' ? path.join(__dirname, 'icon.png') : undefined,
-    webPreferences: { backgroundThrottling: false, spellcheck: false },
+    webPreferences: { backgroundThrottling: false, spellcheck: false, preload: path.join(__dirname, 'preload.cjs') },
   });
   win.once('ready-to-show', () => {
     win.maximize();
@@ -82,6 +83,15 @@ function createWindow() {
   void win.loadURL(HOME);
 }
 
+const fromGame = (event) => event.senderFrame?.url.startsWith('sol://gra/');
+ipcMain.on('update-version', (event) => (event.returnValue = app.getVersion()));
+ipcMain.on('update', (event, what) => {
+  if (fromGame(event) && ['check', 'download', 'install'].includes(what)) void updater[what]();
+});
+updater.listen((state) => {
+  if (win) win.webContents.executeJavaScript(`window.solUpdate?.(${JSON.stringify(state)})`).catch(() => {});
+});
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -100,4 +110,5 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
   });
   app.on('window-all-closed', () => app.quit());
+  app.on('will-quit', updater.finish);
 }

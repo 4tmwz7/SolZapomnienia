@@ -109,10 +109,14 @@ Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −
 - Przyciski dotykowe wysyłają zwykłe klawisze (`tapKey`), a gałka i pedały piszą do `engine.touch`.
 - Teksty o klawiszach podmienia `touchText.ts`. Nowy napis w stylu „wciśnij [E]” zadziała sam; sterowanie opisane słowami („W/S gaz”) trzeba tam dopisać.
 - `desktop/` i `android/` pakują gotowe `dist/`, więc najpierw `npm run build`.
+- **Numer wersji** ma jedno źródło: `desktop/package.json`. Przy wydaniu serwer wpisuje tam numer z taga, ale podbij go też w repozytorium, bo paczka zbudowana ręcznie ze starym numerem sama się „zaktualizuje” do wydania.
+- **Aktualizacje:** `desktop/updater.cjs` i `Updater.java` robią to samo (API GitHuba, SHA-256, podmiana), stany wysyłają do `src/ui/UpdateController.ts` przez `window.solUpdate`. Zmiana stanu musi trafić do wszystkich trzech.
+  Wydanie musi mieć tag `vX.Y.Z`, być oznaczone jako najnowsze i mieć pliki o końcówkach `-windows.exe`, `-linux-x86_64.AppImage`, `-android.apk`; inaczej starsze gry go nie zobaczą. Repozytorium musi zostać publiczne.
+  Próba: `node desktop/test-paczki.mjs <paczka> ekran.png <inna paczka>`.
 
 ## Wydajność
 
-- **Test płynności:** `ui/BenchmarkController.ts`. Sceny w `SCENES`, profile od najlżejszego w `LADDER`. Numer wersji w wyniku bierze z `src/version.ts`; zmień go przy każdym wydaniu (numer paczek bierze się z tagu).
+- **Test płynności:** `ui/BenchmarkController.ts`. Sceny w `SCENES`, profile od najlżejszego w `LADDER`. Numer wersji w wyniku bierze z `src/version.ts`, a ten z `desktop/package.json`.
 - **Latarnie w mieście** nie są światłami (ich liczba musi być stała): `pool()` w `CapitalWorldBuilder.ts` kładzie na jezdni plamę światła.
 - **Drobnica z daleka:** paczki brył mają `piece` (największa bryła w metrach). Poza 700 m znikają, gdy ta bryła ma niecałe dwa piksele; przeciwnicy znikają po 260 własnych wysokościach. Widok z Góry Solnej: 740 → 316 wywołań rysowania.
 - **Daleki plan doliny:** `terrainFar` w `SceneBuilder.ts` skleja kafle najdalszego poziomu po 4 × 4. Las na stokach musi mieć tę samą mgłę co grunt, a kopuła nieba leżeć za przeciwległymi stokami, inaczej drzewa stoją ciemne na bieli.

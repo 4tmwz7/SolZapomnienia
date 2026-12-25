@@ -1694,6 +1694,100 @@ body.scope-off .scope__toggle-off {
   content: '↥';
 }
 
+/* Aktualizacje: szara linijka z wersją, a przy nowej wersji karteczka */
+.upd {
+  max-width: 560px;
+  font: 400 13px/1.4 var(--mono);
+  color: #5a5040;
+}
+
+.upd__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.upd__btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--rust);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.upd--fresh {
+  position: relative;
+  padding: 10px 14px;
+  background: #efe7d2;
+  border-left: 4px solid var(--rust);
+  color: #201c17;
+}
+
+/* menu jest wysokie, więc nowa wersja siedzi w rogu ekranu, a nie pod nim */
+html:not(.is-mobile) .upd--fresh {
+  position: fixed;
+  right: max(28px, calc(50vw - 540px));
+  bottom: 20px;
+  z-index: 2;
+  width: min(360px, 34vw);
+  box-shadow: 4px 4px 0 rgba(16, 13, 10, 0.45);
+}
+
+.upd--fresh .upd__row {
+  justify-content: space-between;
+}
+
+.upd--fresh .upd__text {
+  flex: 1 1 220px;
+}
+
+.upd--fresh .upd__btn {
+  padding: 7px 12px;
+  background: #201c17;
+  color: #efe7d2;
+  text-decoration: none;
+}
+
+.upd--fresh .upd__btn:hover {
+  background: var(--rust);
+}
+
+.upd[data-phase='downloading']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: var(--upd, 0%);
+  height: 3px;
+  background: var(--rust);
+}
+
+.upd__notes {
+  margin-top: 6px;
+}
+
+.upd__notes summary,
+.upd__auto {
+  cursor: pointer;
+}
+
+.upd__notes ul {
+  max-height: 160px;
+  margin: 6px 0 0;
+  padding-left: 18px;
+  overflow-y: auto;
+}
+
+.upd__auto {
+  display: block;
+  margin-top: 6px;
+  color: #5a5040;
+}
+
 .title-screen__note {
   max-width: 560px;
   min-height: 1.5em;

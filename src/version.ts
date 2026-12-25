@@ -1,2 +1,4 @@
-/** Numer wydania pokazywany w raporcie z testu płynności; podbijany razem z tagiem. */
-export const GAME_VERSION = '1.4.0';
+import { version } from '../desktop/package.json';
+
+/** Numer wersji. Jedyne źródło to `desktop/package.json`; przy wydaniu serwer wpisuje tam numer z taga. */
+export const GAME_VERSION: string = version;

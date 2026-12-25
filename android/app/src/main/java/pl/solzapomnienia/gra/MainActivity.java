@@ -7,9 +7,11 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -28,15 +30,17 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
 
+import java.io.File;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
  * Powłoka Androida: jedna aktywność z WebView na cały ekran. Pliki gry leżą w zasobach aplikacji,
  * a WebView dostaje je spod stałego adresu https, dzięki czemu działa zapis (localStorage).
- * Aplikacja nie ma uprawnienia do sieci.
+ * Z siecią łączą się tylko aktualizacje (Updater); sama strona gry ma ją zablokowaną.
  */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -45,12 +49,14 @@ public class MainActivity extends Activity {
     private static final int MIN_WEBVIEW = 105;
     private static final int PICK_FILE = 1;
     private static final int SAVE_FILE = 2;
+    private static final int ALLOW_INSTALL = 3;
 
     private FrameLayout frame;
     private WebView web;
     private WebViewAssetLoader assets;
     private ValueCallback<Uri[]> picking;
     private String saving;
+    private Updater updater;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -83,7 +89,38 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
         }
+        updater = new Updater(ownVersion(), Updater.API, Updater.FILES, new File(getCacheDir(), "aktualizacja.apk"),
+                news -> runOnUiThread(() -> {
+                    if (web != null) web.evaluateJavascript("window.solUpdate && window.solUpdate(" + news + ")", null);
+                }));
         openGame();
+    }
+
+    private String ownVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Pobrany APK oddajemy systemowi; on pyta gracza o zgodę i sprawdza, czy podpis jest ten sam. */
+    private void installUpdate() {
+        if (!updater.isReady()) return;
+        try {
+            if (!getPackageManager().canRequestPackageInstalls()) {
+                toast(R.string.allow_install);
+                startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())), ALLOW_INSTALL);
+                return;
+            }
+            Uri apk = FileProvider.getUriForFile(this, getPackageName() + ".pliki", updater.file());
+            startActivity(new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(apk, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (ActivityNotFoundException e) {
+            toast(R.string.install_failed);
+        }
     }
 
     private static int webViewVersion() {
@@ -112,10 +149,12 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true); // pliki wybrane przez gracza (zapis, muzyka do radia)
+        s.setBlockNetworkLoads(true); // pliki gry idą z zasobów, reszta sieci stronie niepotrzebna
         s.setSupportZoom(false);
         s.setTextZoom(100);
 
         web.addJavascriptInterface(new Bridge(), "SolAndroid");
+        web.addJavascriptInterface(new UpdateBridge(), "SolUpdate");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -212,9 +251,36 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Aktualizacje dla src/ui/UpdateController.ts; ten sam zestaw metod daje desktop/preload.cjs. */
+    private final class UpdateBridge {
+        @JavascriptInterface
+        public String version() {
+            return ownVersion();
+        }
+
+        @JavascriptInterface
+        public void check() {
+            updater.check();
+        }
+
+        @JavascriptInterface
+        public void download() {
+            updater.download();
+        }
+
+        @JavascriptInterface
+        public void install() {
+            runOnUiThread(MainActivity.this::installUpdate);
+        }
+    }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == ALLOW_INSTALL) {
+            if (getPackageManager().canRequestPackageInstalls()) installUpdate();
+            return;
+        }
         if (request == PICK_FILE && picking != null) {
             picking.onReceiveValue(result == RESULT_OK ? chosen(data) : null);
             picking = null;
@@ -301,6 +367,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (updater != null) updater.close();
         if (web != null) {
             frame.removeView(web);
             web.destroy();

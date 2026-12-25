@@ -1,7 +1,7 @@
 {
   "name": "sol-zapomnienia-desktop",
   "productName": "Sol Zapomnienia",
-  "version": "1.0.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Sól Zapomnienia: Kronika Zalanych",
   "author": "4tmwz7",
@@ -22,7 +22,7 @@
     "productName": "Sol Zapomnienia",
     "electronLanguages": ["pl", "en-US"],
     "directories": { "output": "../release", "buildResources": "build" },
-    "files": ["main.cjs", "icon.png", { "from": "../dist", "to": "game" }],
+    "files": ["main.cjs", "preload.cjs", "updater.cjs", "icon.png", { "from": "../dist", "to": "game" }],
     "linux": {
       "target": [{ "target": "AppImage", "arch": ["x64"] }],
       "category": "Game",

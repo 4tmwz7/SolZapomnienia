@@ -412,6 +412,16 @@ html.is-mobile .title-screen { display: block; padding: 0; overflow: hidden; }
 .mt-tools { display: flex; gap: 8px; margin-top: 16px; }
 .mt button { cursor: pointer; }
 .mt-tools button { min-height: 44px; padding: 0 14px; border: 1px solid #201c17; background: #efe7d2; font: 500 13.5px var(--mono); }
+.mt-copy:has(.upd--fresh) { justify-content: safe center; overflow-y: auto; touch-action: pan-y; }
+@media (orientation: landscape) and (max-height: 480px) {
+  .mt-copy:has(.upd--fresh) :is(.mt-over, .mt-premise) { display: none; }
+}
+.mt .upd { flex: none; margin-top: 10px; font-size: 12.5px; }
+.mt .upd__btn { min-height: 40px; }
+.mt .upd--fresh { padding: 6px 10px; }
+.mt .upd--fresh .upd__text { flex-basis: 130px; }
+.mt .upd__notes ul { max-height: 96px; touch-action: pan-y; }
+.mt .upd :is(summary, label) { min-height: 32px; line-height: 32px; margin-top: 0; }
 .mt-cards { display: flex; flex-direction: column; gap: 7px; padding: calc(var(--st) + 6px) calc(var(--sr) + 6px) calc(var(--sb) + 4px) 20px; overflow-y: auto; touch-action: pan-y; background: rgba(18, 19, 22, 0.55); }
 .mt-cards::before, .mt-cards::after { content: ''; margin: auto; }
 .mt-card { flex: none; display: grid; grid-template-columns: 46px 1fr; align-items: center; min-height: 58px; padding: 0; text-align: left; border: 0; border-left: 4px solid #c9a45c; background: rgba(23, 25, 29, 0.93); color: #efe6cf; }

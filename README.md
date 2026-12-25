@@ -39,6 +39,15 @@ Najpierw `npm install` i `npm run build` w katalogu głównym. Pliki lądują w 
 | Windows `.exe` (bez instalacji) | `cd desktop && npm install && npm run win` | Node 20+, na Linuksie też Wine |
 | Android `.apk` | `cd android && gradle assembleRelease` | JDK 17+, Gradle 8.13+, Android SDK 35 |
 
+### Aktualizacje
+
+Od wersji po 1.4.0 gra sama szuka nowego wydania przy starcie, pobiera je w tle i pokazuje to na ekranie tytułowym.
+
+- **Windows i Linux:** plik gry podmienia się na nowy, a nowa wersja rusza przy następnym uruchomieniu albo od razu po kliknięciu. Nazwa pliku zostaje stara, żeby skróty dalej działały.
+- **Android:** po pobraniu trzeba kliknąć „Zainstaluj” i potwierdzić w oknie systemu.
+
+Każdy plik musi zgadzać się z sumą SHA-256 podaną przez GitHuba. Zapisy gry zostają. Automatyczne pobieranie można wyłączyć na ekranie tytułowym.
+
 Klucz podpisu APK trzyma się poza repozytorium, w `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Bez niego APK dostaje podpis testowy. Aktualizacja wgra się na starą wersję tylko z tym samym kluczem.
 
 ### Wydania na GitHubie
@@ -57,7 +66,7 @@ Wcześniej trzeba raz dodać dwa sekrety w Settings → Secrets and variables �
 | `ANDROID_KEYSTORE_BASE64` | wynik `base64 -w0 android/solzapomnienia.jks` |
 | `ANDROID_KEYSTORE_PASSWORD` | `storePassword` z `android/keystore.properties` |
 
-Zmiana w `desktop/`, `android/` albo w samym workflow uruchamia próbne budowanie bez wydania.
+Zmiana w `desktop/`, `android/` albo w samym workflow uruchamia próbne budowanie bez wydania. Sprawdza ono też, czy paczki na Windows i Linuksa umieją się zaktualizować.
 
 Na telefonie można grać poziomo i pionowo.
 

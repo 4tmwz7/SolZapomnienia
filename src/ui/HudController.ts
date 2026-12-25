@@ -24,6 +24,7 @@
  * (callback `onOverlayChange`).
  */
 
+import { UpdateController } from './UpdateController';
 import { addFinaleTape, finaleEnd, resolveFinale } from '../data/finale';
 import { IS_MOBILE } from '../mobile/device';
 import {
@@ -530,6 +531,7 @@ export class HudController {
   private unsubCarRadio: (() => void) | null = null;
   private lastTaxiSignature = '';
   private titleEl!: HTMLElement;
+  private readonly updates = new UpdateController();
   private dialogueEl!: HTMLElement;
   private journalEl!: HTMLElement;
   private radioEl!: HTMLElement;
@@ -2109,6 +2111,7 @@ export class HudController {
             <button type="button" data-action="open-bench">Test płynności</button>
             <button type="button" data-action="hud-mute" aria-pressed="${muted}">${muted ? 'Dźwięk wył.' : 'Dźwięk wł.'}</button>
           </div>
+          <div class="upd" data-ref-upd hidden></div>
         </div>
         <nav class="mt-cards" aria-label="Menu główne">
           ${hasSave ? card('title-continue', '▶', 'Kontynuuj', continueMeta, 'mt-card--main') : ''}
@@ -2132,6 +2135,7 @@ export class HudController {
 
     if (IS_MOBILE) {
       this.titleEl.innerHTML = this.mobileTitleMarkup(hasSave, continueMeta, muted);
+      this.updates.mount(this.titleEl.querySelector('[data-ref-upd]'));
       return;
     }
 
@@ -2205,6 +2209,7 @@ export class HudController {
               </button>
             </nav>
             <p class="title-screen__note" role="status">${escapeHtml(this.titleNotice)}</p>
+            <div class="upd" data-ref-upd hidden></div>
           </div>
 
           <aside class="title-screen__plate" aria-hidden="true">
@@ -2254,6 +2259,7 @@ export class HudController {
         </footer>
       </div>
     `;
+    this.updates.mount(this.titleEl.querySelector('[data-ref-upd]'));
   }
 
   // ───────────────────────────────────────────────────────────────────────────

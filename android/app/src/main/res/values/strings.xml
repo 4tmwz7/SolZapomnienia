@@ -5,5 +5,7 @@
     <string name="crashed">Telefonowi zabrakło pamięci i gra musiała ruszyć od nowa. Zapis jest bezpieczny. Pomaga ustawienie Opcje → Oszczędny i zamknięcie innych aplikacji.</string>
     <string name="saved">Zapis zapisany w pliku.</string>
     <string name="save_failed">Nie udało się zapisać pliku.</string>
+    <string name="allow_install">Zezwól grze na instalowanie aktualizacji i wróć.</string>
+    <string name="install_failed">Nie udało się otworzyć instalatora.</string>
     <string name="ok">OK</string>
 </resources>
