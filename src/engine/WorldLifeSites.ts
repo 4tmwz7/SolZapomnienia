@@ -7,7 +7,7 @@ import { villageFree, villageLots, type VillagePlan } from '../data/villages';
 import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import { inAirport } from '../data/airport';
 import * as STORY from '../data/capitalStory';
-import { CITY_RING, CITY_SQUARES, CITY_STREETS, cityAreaAt, inCity, nearestStreet } from '../data/cityStreets';
+import { CITY_RING, CITY_STREETS, cityAreaAt, inCity, nearestStreet, onRondo } from '../data/cityStreets';
 import { WILD_LAKES, WILD_PLACES, WILD_RIVERS, WILD_ROADS, type WildPlace } from '../data/wildlands';
 import {
   CAPITAL_FARM_FIELDS, CAPITAL_SERVICE_SPOTS, CAPITAL_WORLD_HALF,
@@ -130,7 +130,7 @@ export const groundAt = (x: number, z: number): number => getTerrainHeight(x, z)
 
 /** Czy punkt leży poza jezdnią (z zapasem `pad`). */
 function offRoad(x: number, z: number, pad: number): boolean {
-  if (CITY_SQUARES.some((q) => q.kind === 'rondo' && Math.hypot(x - q.x, z - q.z) < q.r + pad)) return false;
+  if (onRondo(x, z, pad)) return false;
   const n = nearestStreet(x, z, 24);
   return !n || n.dist > n.street.width / 2 + pad;
 }

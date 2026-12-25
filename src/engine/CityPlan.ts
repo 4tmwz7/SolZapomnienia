@@ -17,7 +17,7 @@ import { roadAxis, thin } from './wildTerrain';
 import { WILD_ROADS } from '../data/wildlands';
 import { REAL_ESTATE_LIST } from '../data/agriBusiness';
 import {
-  CITY_AREAS, CITY_KEEPS, CITY_LANDMARKS, CITY_OUTLINE, CITY_RAIL, CITY_RIVER, CITY_SQUARES, CITY_STREETS,
+  CITY_AREAS, CITY_KEEPS, CITY_LANDMARKS, CITY_OUTLINE, CITY_RAIL, CITY_RIVER, CITY_SQUARES, CITY_STREETS, onRondo,
   cityAreaAt, nearestStreet, type CityArea, type CityStreet,
 } from '../data/cityStreets';
 
@@ -151,6 +151,8 @@ function laneGrid(): Map<number, Seg[]> {
     }
   };
   for (const s of CITY_STREETS) add(s.pts, s.width / 2);
+  // rondo to jezdnia po sam krawężnik, nie tylko osie dochodzących ulic
+  for (const q of CITY_SQUARES) if (q.kind === 'rondo') add([[q.x, q.z], [q.x, q.z]], q.r);
   add(CITY_RIVER.pts, CITY_RIVER.width / 2 + 8, false);
   add(CITY_RAIL, 8, false);
   // drogi zamiejskie: pas wolny na pół jezdni i 4 m pobocza
@@ -249,10 +251,10 @@ const CENTRE: Spec[] = [
 const SHOPPING: Spec[] = [
   ['pawilon', 22, 11, { w: 22, d: 11 }], ['pawilon', 30, 12, { w: 30, d: 12 }], ['pawilon', 16, 10, { w: 16, d: 9 }], ['domTowarowy', 60, 30, { w: 60, d: 30, n: 3 }],
   ['domTowarowy', 44, 26, { w: 44, d: 26, n: 4, word: 'MODA POLSKA' }], ['pasaz', 50, 14, { w: 50, d: 12 }], ['kino', 40, 28], ['rotunda', 20, 20, { w: 18 }],
-  ['biurowiecSzklo', 34, 24, { n: 13, word: 'PKO' }], ['parkingowiec', 56, 36, { w: 56, d: 36 }],
+  ['biurowiecSzklo', 39, 30, { n: 13, word: 'PKO' }], ['parkingowiec', 70, 37, { w: 56, d: 36 }],
 ];
 const INDUSTRIAL: Spec[] = [
-  ['mur', 24, 1, { w: 24 }], ['mur', 30, 1, { w: 30 }], ['mur', 18, 1, { w: 18 }], ['mur', 24, 1, { w: 24 }], ['garaze', 16, 6, { n: 5 }], ['oficyna', 20, 10, { w: 20, d: 10 }], ['warsztat', 18, 10],
+  ['mur', 24, 1, { w: 24 }], ['mur', 30, 1, { w: 30 }], ['mur', 18, 1, { w: 18 }], ['mur', 24, 1, { w: 24 }], ['garaze', 16, 6, { n: 5 }], ['oficyna', 20, 10, { w: 20, d: 10 }], ['warsztat', 18, 13],
 ];
 const ESTATE_EDGE: Spec[] = [
   ['pawilon', 22, 11, { w: 22, d: 11 }], ['pawilon', 30, 12, { w: 30, d: 12 }], ['garaze', 20, 6, { n: 6 }], ['trafostacja', 6, 5], ['przedszkole', 32, 22], ['kiosk', 6, 4],
@@ -260,8 +262,8 @@ const ESTATE_EDGE: Spec[] = [
 const VILLAS: Spec[] = [['willaOgrod', 18, 16, { w: 10 }], ['willaOgrod', 19, 17, { w: 11 }], ['domOgrod', 22, 15, { w: 12, d: 8 }]];
 const COTTAGES: Spec[] = [['domOgrod', 19, 15, { w: 9, d: 7 }], ['domOgrod', 22, 15, { w: 12, d: 9 }], ['domSpadzisty', 16, 10, { w: 11, d: 8 }]];
 const ROWS: Spec[] = [['szeregowka', 26, 11, { n: 4 }], ['szeregowka', 33, 11, { n: 5 }], ['szeregowka', 39, 11, { n: 6 }]];
-const FLATS: Spec[] = [['mrowkowiec', 44, 13, { w: 44, n: 4 }], ['mrowkowiec', 58, 13, { w: 58, n: 5 }], ['kamienica', 30, 11, { w: 30, d: 11, n: 3, word: 'SPOŁEM' }], ['garaze', 20, 6, { n: 6 }]];
-const WORKS: Spec[] = [['warsztat', 18, 10], ['warsztat', 18, 10], ['domOgrod', 19, 15, { w: 9, d: 7 }], ['garaze', 26, 6, { n: 8 }], ['halaSzedowa', 34, 22, { w: 34, d: 22 }]];
+const FLATS: Spec[] = [['mrowkowiec', 44, 18, { w: 44, n: 4 }], ['mrowkowiec', 58, 18, { w: 58, n: 5 }], ['kamienica', 30, 11, { w: 30, d: 11, n: 3, word: 'SPOŁEM' }], ['garaze', 20, 6, { n: 6 }]];
+const WORKS: Spec[] = [['warsztat', 18, 13], ['warsztat', 18, 13], ['domOgrod', 19, 15, { w: 9, d: 7 }], ['garaze', 26, 6, { n: 8 }], ['halaSzedowa', 34, 22, { w: 34, d: 22 }]];
 const ALLOT: Spec[] = [['altanka', 9, 10]];
 /** charakter przedmieścia w kratach ~700 m */
 const SUBURB_KINDS: Spec[][] = [VILLAS, ROWS, COTTAGES, FLATS, VILLAS, COTTAGES, WORKS, ROWS];
@@ -506,7 +508,7 @@ const BYARD: Spec[] = [['garaze', 16, 6, { n: 5 }], ['garaze', 26, 6, { n: 8 }],
 const ESTATE: Record<string, Spec[]> = {
   sloneczne: tint(OCHRE, [['falowiec', 100, 30, { w: 96 }], ['deska', 86, 18, { w: 84, n: 11 }], ['naPalach', 90, 18, { w: 88, n: 9 }], ['kukurydza', 30, 30, { n: 17 }], ['superjednostka', 100, 20, { w: 96, n: 12 }]]),
   tysiaclecia: tint(COOL, [['sedesowiec', 34, 34, { n: 16 }], ['megablok', 120, 34, { w: 116 }], ['deska', 110, 18, { w: 108, n: 13 }], ['tarasowiec', 92, 40, { w: 88, d: 36 }], ['punktowiec', 40, 40, { n: 18 }], ['trojramienny', 74, 70, { w: 70, n: 17 }]]),
-  gornikow: tint(BRICK, [['mrowkowiec', 130, 16, { w: 126, n: 8 }], ['mrowkowiec', 70, 15, { w: 66, n: 5 }], ['punktowiec', 40, 40, { w: 38, n: 11 }], ['szkola', 56, 28, { w: 54 }], ['halaSzedowa', 74, 32, { w: 70, d: 28 }]]),
+  gornikow: tint(BRICK, [['mrowkowiec', 130, 18, { w: 126, n: 8 }], ['mrowkowiec', 70, 18, { w: 66, n: 5 }], ['punktowiec', 40, 40, { w: 38, n: 11 }], ['szkola', 56, 28, { w: 54 }], ['halaSzedowa', 74, 32, { w: 70, d: 28 }]]),
   polnocne: tint(GREEN, [['kukurydza', 30, 30, { n: 17 }], ['naPalach', 130, 18, { w: 126, n: 10 }], ['trojramienny', 74, 70, { w: 70, n: 16 }], ['punktowiec', 40, 40, { n: 15 }], ['tarasowiec', 78, 36, { w: 74, d: 32, n: 7 }], ['halaLupinowa', 58, 38, { w: 54, d: 34, word: 'SAM' }]]),
 };
 
@@ -514,10 +516,10 @@ function yardFor(a: CityArea, x: number, z: number): Yard | null {
   switch (a.style) {
     case 'oldtown': return { big: [], bigStep: 0, step: 14, gap: 1.6, small: [['oficyna', 15, 7, { w: 15, d: 7 }], ['oficyna', 20, 8, { w: 20, d: 8 }], ['oficyna', 11, 7, { w: 11, d: 7 }], ['waska', 9, 10, { w: 9, d: 10 }], ['kamienica', 14, 11, { w: 14, d: 11, n: 3 }], ['kiosk', 6, 4], ['garaze', 13, 6, { n: 4 }]] };
     case 'center': return {
-      big: [['punktowiec', 40, 40, { w: 36, n: 24 }], ['schodkowiec', 42, 38, { w: 40, d: 34, n: 30 }], ['okraglak', 30, 30, { w: 26, n: 18 }], ['biurowiecSzklo', 34, 24, { n: 24 }], ['trojkat', 42, 40, { w: 40, n: 24 }], ['deska', 70, 18, { w: 68, n: 22 }], ['tarasowiec', 80, 40, { w: 76, d: 36, n: 9 }]],
+      big: [['punktowiec', 40, 40, { w: 36, n: 24 }], ['schodkowiec', 42, 38, { w: 40, d: 34, n: 30 }], ['okraglak', 30, 30, { w: 26, n: 18 }], ['biurowiecSzklo', 39, 30, { n: 24 }], ['trojkat', 42, 40, { w: 40, n: 24 }], ['deska', 70, 18, { w: 68, n: 22 }], ['tarasowiec', 80, 40, { w: 76, d: 36, n: 9 }]],
       bigStep: 105, step: 24, gap: 3, small: [['pawilon', 20, 10, { w: 20, d: 10 }], ['oficyna', 22, 9, { w: 22, d: 9 }], ['mansarda', 24, 13, { w: 22 }], ['rotunda', 22, 22, { w: 20 }], ['garaze', 13, 6, { n: 4 }], ['kamienica', 18, 12, { w: 18, d: 12 }]],
     };
-    case 'commerce': return { big: [['domTowarowy', 70, 34, { w: 70, d: 32, n: 3, word: 'MEBLE' }], ['halaLupinowa', 100, 56, { w: 96, d: 52, word: 'DELIKATESY' }], ['biurowiecSzklo', 34, 24, { n: 16, word: 'ORBIS' }], ['hotelSkos', 50, 30, { n: 16 }]], bigStep: 130, step: 30, gap: 5, small: [['pawilon', 22, 11, { w: 22, d: 11 }], ['pawilon', 16, 10, { w: 16, d: 9 }], ['rotunda', 20, 20, { w: 18 }], ['garaze', 20, 6, { n: 6 }], ['kiosk', 6, 4]] };
+    case 'commerce': return { big: [['domTowarowy', 70, 34, { w: 70, d: 32, n: 3, word: 'MEBLE' }], ['halaLupinowa', 100, 56, { w: 96, d: 52, word: 'DELIKATESY' }], ['biurowiecSzklo', 39, 30, { n: 16, word: 'ORBIS' }], ['hotelSkos', 50, 30, { n: 16 }]], bigStep: 130, step: 30, gap: 5, small: [['pawilon', 22, 11, { w: 22, d: 11 }], ['pawilon', 16, 10, { w: 16, d: 9 }], ['rotunda', 20, 20, { w: 18 }], ['garaze', 20, 6, { n: 6 }], ['kiosk', 6, 4]] };
     case 'blocks': return { big: ESTATE[a.id] ?? ESTATE.sloneczne, bigStep: 72, step: 34, gap: 7, small: BYARD };
     case 'industry': return {
       big: [['warzelnia', 56, 30, { w: 52 }], ['halaSzedowa', 72, 46, { w: 68, d: 42 }], ['magazynSuwnica', 62, 30, { w: 58 }], ['silosy', 46, 16, { n: 5 }], ['komin', 16, 16, { n: 62, w: 7 }]],
@@ -528,7 +530,7 @@ function yardFor(a: CityArea, x: number, z: number): Yard | null {
       return { big: [], bigStep: 0, step: k === FLATS ? 40 : 27, gap: k === FLATS ? 6 : 1.5, small: k };
     }
     case 'allotments': return { big: [], bigStep: 0, step: 11, gap: 0.5, small: ALLOT };
-    case 'park': return { big: [], bigStep: 0, step: 120, gap: 6, small: [['altana', 12, 12], ['muszla', 24, 14], ['pawilon', 16, 10, { w: 16, d: 9, word: 'KAWIARNIA' }], ['altana', 12, 12]] };
+    case 'park': return { big: [], bigStep: 0, step: 120, gap: 6, small: [['altana', 12, 12], ['muszla', 28, 27], ['pawilon', 16, 10, { w: 16, d: 9, word: 'KAWIARNIA' }], ['altana', 12, 12]] };
     default: return null;
   }
 }
@@ -707,13 +709,13 @@ function dress(plan: BlockPlan, bi: number, bj: number): void {
       const off = n.street.width / 2 + 1;
       const a: V2 = [n.x + nx * off, n.z + nz * off], c: V2 = [a[0] + n.tx * 14, a[1] + n.tz * 14];
       const m = nearestStreet(c[0], c[1], 20);
-      if (m && m.dist > m.street.width / 2 + 0.3) plan.walks.push([a[0], a[1], c[0], c[1]]);
+      if (m && m.dist > m.street.width / 2 + 0.3 && !onRondo(a[0], a[1], 0.5) && !onRondo(c[0], c[1], 0.5)) plan.walks.push([a[0], a[1], c[0], c[1]]);
     } else if (plan.parked.length < (plan.style === 'oldtown' || plan.style === 'suburb' || plan.style === 'allotments' ? 4 : 9) && n.street.width >= 8) {
       // dwoma kołami na chodniku: pas ruchu zostaje wolny
       const off = n.street.width / 2 - 0.35;
       const px = n.x + nx * off, pz = n.z + nz * off;
       const other = nearestStreet(px, pz, 14, n.street.id);
-      if (other && other.dist < other.street.width / 2 + 3) continue;
+      if ((other && other.dist < other.street.width / 2 + 3) || onRondo(px, pz, 5)) continue;
       if (cityKeepPoints().some((k) => Math.hypot(k.x - px, k.z - pz) < k.r + 4) || riverDist(px, pz) < CITY_RIVER.width / 2 + 6) continue;
       if (plan.parked.some(([qx, qz]) => Math.hypot(qx - px, qz - pz) < 6)) continue;
       plan.parked.push([px, pz, Math.atan2(n.tx, n.tz)]);

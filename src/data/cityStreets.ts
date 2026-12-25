@@ -422,6 +422,10 @@ export function nearestStreet(x: number, z: number, max = 600, skip?: string): N
   return { street: best, dist: bd, x: bx, z: bz, tx: dx / l, tz: dz / l };
 }
 
+/** Czy punkt leży na rondzie: jezdnia sięga tam dalej niż osie dochodzących ulic. */
+export const onRondo = (x: number, z: number, pad: number): boolean =>
+  CITY_SQUARES.some((q) => q.kind === 'rondo' && Math.abs(x - q.x) < q.r + pad && Math.abs(z - q.z) < q.r + pad && Math.hypot(x - q.x, z - q.z) < q.r + pad);
+
 road('obwodnica', 'aleja', 'Obwodnica', CITY_RING, CITY_RING_WIDTH);
 for (let i = 0; i < streets.length; i++) index(i);
 

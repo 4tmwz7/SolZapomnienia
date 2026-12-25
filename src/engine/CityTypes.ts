@@ -863,23 +863,25 @@ export const TYPES = {
     b.door(0, r - 1.1, 0x2c3238, 2);
   },
   muszla(b) {
-    b.box(0, 6, 24, 10, 0, 1.2, 0x8f897c, S.PLAIN);
+    // scena z tyłu działki, widownia przed nią
+    b.box(0, -6, 24, 10, 0, 1.2, 0x8f897c, S.PLAIN);
     b.sheet((u, v) => {
       const a = u * Math.PI, r = 13 - v * 5;
-      return [-Math.cos(a) * r, Math.sin(a) * r * 0.8 + 1.2, 10 - v * 10];
+      return [-Math.cos(a) * r, Math.sin(a) * r * 0.8 + 1.2, -2 - v * 10];
     }, 14, 5, 0xe6e2d5, S.PLAIN);
-    b.box(0, 0.4, 16, 0.8, 0, 9, 0x6a8a90, S.BLANK);
-    for (let k = 0; k < 4; k++) for (let x = -12; x <= 12; x += 6) b.deco(x, 15 + k * 3, 4.6, 0.5, 0.3, 0.14, 0x7a5532);
+    b.box(0, -11.6, 16, 0.8, 0, 9, 0x6a8a90, S.BLANK);
+    for (let k = 0; k < 4; k++) for (let x = -12; x <= 12; x += 6) b.deco(x, 3 + k * 3, 4.6, 0.5, 0.3, 0.14, 0x7a5532);
   },
   parkingowiec(b, p) {
     const w = p.w ?? 44, d = p.d ?? 28, n = p.n ?? b.int(4, 6);
+    // budynek z rampą jest wyśrodkowany na działce
     for (let f = 0; f <= n; f++) {
-      b.box(0, 0, w, d, f * 3, 0.45, 0xb4ada0, S.PLAIN);
-      for (const s of [-1, 1]) b.deco(0, (s * d) / 2, w, 0.2, f * 3 + 0.45, 0.9, 0xc9785e);
-      if (f < n) b.box(0, 0, w - 1.2, d - 1.2, f * 3 + 0.45, 2.55, 0x8a857c, S.DECK);
+      b.box(-6.3, 0, w, d, f * 3, 0.45, 0xb4ada0, S.PLAIN);
+      for (const s of [-1, 1]) b.deco(-6.3, (s * d) / 2, w, 0.2, f * 3 + 0.45, 0.9, 0xc9785e);
+      if (f < n) b.box(-6.3, 0, w - 1.2, d - 1.2, f * 3 + 0.45, 2.55, 0x8a857c, S.DECK);
     }
     // rampa ślimakowa
-    const rx = w / 2 + 6;
+    const rx = w / 2 - 0.3;
     b.ngon(rx, 0, 2, 10, 0, n * 3 + 3, 0xa39d92, S.PLAIN);
     b.sheet((u, v) => {
       const a = u * n * Math.PI * 2, r = 2 + v * 4.4;
@@ -890,7 +892,7 @@ export const TYPES = {
       return [rx + Math.cos(a) * 6.4, u * n * 3 + 0.2 + v * 0.9, Math.sin(a) * 6.4];
     }, n * 20, 1, 0xc9785e, S.PLAIN);
     b.ngon(rx, 0, 6.6, 12, 0, 0.4, 0x6d685e, S.PLAIN);
-    b.sign('MOTOZBYT', 0, n * 3 + 2.6, d / 2, 2, 0x5ad8ff, 0, false, 1);
+    b.sign('MOTOZBYT', -6.3, n * 3 + 2.6, d / 2, 2, 0x5ad8ff, 0, false, 1);
   },
   garaze(b, p) {
     const n = p.n ?? b.int(5, 9), w = n * 3.2, c = p.c ?? b.pick([0x9a948a, 0x8a7a68, 0xa89c84]);

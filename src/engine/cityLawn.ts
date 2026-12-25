@@ -2,7 +2,7 @@
  * cityLawn.ts — co w mieście jest wolnym trawnikiem: bez domów, ulic, rzeki i miejsc zarezerwowanych.
  * Osobny moduł, bo pytają o to i podwórka, i krajobraz.
  */
-import { cityAreaAt, CITY_RIVER, CITY_WALK, nearestStreet, pavedNear } from '../data/cityStreets';
+import { cityAreaAt, CITY_RIVER, CITY_WALK, nearestStreet, onRondo, pavedNear } from '../data/cityStreets';
 import { CAPITAL_SERVICE_SPOTS, CITY_PLAZA } from './CapitalWorldBuilder';
 import { cityTurf } from './CityGround';
 import { cityFootprints, onRoadway, type CityRect } from './CityPlan';
@@ -31,7 +31,7 @@ function riverNear(x: number, z: number, d: number): boolean {
 /** Czy koło o promieniu `r` nie zahacza o jezdnię ani chodnik. */
 export function offStreet(x: number, z: number, r: number): boolean {
   // łączniki do A-47 i szosy nie są ulicami miasta, a też przez nie biegną
-  if (onRoadway(x, z, r)) return false;
+  if (onRoadway(x, z, r) || onRondo(x, z, 2.8 + r)) return false;
   const n = nearestStreet(x, z, 24 + r);
   if (!n) return true;
   const clear = (s: NonNullable<typeof n>): boolean => s.dist > s.street.width / 2 + CITY_WALK[s.street.kind] + r;

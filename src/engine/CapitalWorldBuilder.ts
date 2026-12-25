@@ -37,7 +37,7 @@ import { WILD_LAKES } from '../data/wildlands';
 import { setMassifBase } from './massifTerrain';
 import { MASSIF_RECT } from '../data/massif';
 import { lakeLevelOf, nearRoadDistance, polyDist, wildColor, wildDeck, wildHeight, wildReserved } from './wildTerrain';
-import { CITY_RAIL, CITY_RING, CITY_RING_WIDTH, CITY_RIVER, CITY_STREETS, inCity } from '../data/cityStreets';
+import { CITY_RAIL, CITY_RING, CITY_RING_WIDTH, CITY_RIVER, CITY_SQUARES, CITY_STREETS, inCity, onRondo } from '../data/cityStreets';
 import { CITY_AREAS, cityAreaAt, nearestStreet, pointInCityPoly, type CityStyle } from '../data/cityStreets';
 import { plotAt } from '../data/landscape';
 import { patchCityGround } from './CityGround';
@@ -588,6 +588,13 @@ let lampMap: Map<string, Array<[number, number]>> | null = null;
 function streetLamps(): Map<string, Array<[number, number]>> {
   if (lampMap) return lampMap;
   lampMap = new Map();
+  const lamps = lampMap;
+  const add = (x: number, z: number): void => {
+    const k = `${Math.floor(x / CHUNK_SIZE)}:${Math.floor(z / CHUNK_SIZE)}`;
+    const list = lamps.get(k);
+    if (list) list.push([x, z]);
+    else lamps.set(k, [[x, z]]);
+  };
   const step = { aleja: 34, ulica: 46, uliczka: 34, bulwar: 30 } as const;
   for (const s of CITY_STREETS) {
     let run = 10;
@@ -604,12 +611,17 @@ function streetLamps(): Map<string, Array<[number, number]>> {
         const z = az + ((bz - az) * run) / len + ((bx - ax) / len) * off;
         side = -side;
         if (onRoadway(x, z, 0.5)) continue;
-        const k = `${Math.floor(x / CHUNK_SIZE)}:${Math.floor(z / CHUNK_SIZE)}`;
-        const list = lampMap.get(k);
-        if (list) list.push([x, z]);
-        else lampMap.set(k, [[x, z]]);
+        add(x, z);
       }
       run -= len;
+    }
+  }
+  // rondo świeci dookoła, poza wlotami ulic
+  for (const q of CITY_SQUARES) {
+    if (q.kind !== 'rondo') continue;
+    for (let i = 0; i < 12; i++) {
+      const x = q.x + Math.cos((i * Math.PI) / 6) * (q.r + 1.4), z = q.z + Math.sin((i * Math.PI) / 6) * (q.r + 1.4);
+      if (!onRoadway(x, z, 0.9)) add(x, z);
     }
   }
   return lampMap;
@@ -1318,7 +1330,7 @@ class ChunkBuilder {
       if (seaTownGap(x, z) < 6 + r) return false;
     }
     const street = nearestStreet(x, z, 14 + r);
-    if (street && street.dist < street.street.width / 2 + 1 + r) return false;
+    if ((street && street.dist < street.street.width / 2 + 1 + r) || onRondo(x, z, 1 + r)) return false;
     if (riverDistance(x, z) < CITY_RIVER.width / 2 + 3 + r) return false;
     for (const l of LAKES) if (Math.hypot(x - l.x, z - l.z) < l.r + 8 + r) return false;
     if (wildReserved(x, z, r)) return false;

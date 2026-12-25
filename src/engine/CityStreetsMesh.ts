@@ -148,6 +148,7 @@ export function buildCityStreetsMesh(): { group: THREE.Group; dispose(): void } 
   for (const q of CITY_SQUARES) {
     tread(q.x, q.z, q.x, q.z, q.r);
     if (q.kind === 'rondo') {
+      t.disc(q.x, q.z, q.r + 2.8, 0.04, 0x9b968a, 24, SURF.SLABS);
       t.disc(q.x, q.z, q.r, 0.095, 0x3d3c3a, 24, SURF.ASPHALT);
       t.disc(q.x, q.z, q.r * 0.48, 0.11, 0x9b968a, 24, SURF.COBBLE);
       t.disc(q.x, q.z, q.r * 0.42, 0.12, 0x5f7a3a);
