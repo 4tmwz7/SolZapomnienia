@@ -2201,6 +2201,8 @@ class ChunkBuilder {
     });
     for (const lot of villageLots(v)) this.homestead(v, lot, h);
     for (const [kind, lx, lz, size] of v.trees) {
+      // działki wyliczają się z ulic i potrafią trafić na drzewo z planu wsi
+      if (villageLots(v).some((o) => Math.hypot(o.x - lx, o.z - lz) < 6.3)) continue;
       this.trees.push({ x: x + lx, y: h(x + lx, z + lz), z: z + lz, s: size, kind });
       this.solid(x + lx, z + lz, 0.6 * size, 0.6 * size);
     }

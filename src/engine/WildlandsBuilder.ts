@@ -15,6 +15,7 @@ import { flowGeometry, inlandWater, lakeGeometry } from './InlandWater';
 import { Kit, deadTree, lowPlants, merge, textPlane, type Sign } from './wildKit';
 import { BUSH_TINT, V, treeKit, underwood, type TreeItem, type TreeKind } from './landTrees';
 import { PLACE_BUILDERS, placeMarkers, type Spin } from './wildPlaces';
+import { seaRoadDistance } from './SeaBuilder';
 import { BRIDGES, RIVER_LINE, ROAD_HALF, ROAD_LINES, STREAM_HALF, STREAM_LINES, clamp, hash2, meshHeight, nearLine, nearPond, pondLevels, wildMask, nearRoadDistance, noise, pointInPoly, wildDeck, wildReserved, type Line } from './wildTerrain';
 
 const CELL = 200;
@@ -439,6 +440,9 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
     const band = (r: Ribbon, a: (typeof pts)[number], b: (typeof pts)[number], off: number, w: number, lift: number, hex: number): void =>
       r.quad(at(a, off - w, lift), at(a, off + w, lift), at(b, off + w, lift), at(b, off - w, lift), hex);
     const kit = new Kit(collision, shapes);
+    /** Skrzyżowanie: przez jezdnię innej szosy nie ciągnie się linii ani nie stawia słupków. */
+    const crossing = (x: number, z: number, gap: number): boolean =>
+      seaRoadDistance(x, z) < 4.1 + gap || ROAD_LINES.some((q) => q !== line && q.kind === 'szosa' && nearLine(q, x, z, 12).d < ROAD_HALF.szosa + gap);
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1];
       const b = pts[i];
@@ -446,11 +450,13 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
       if (line.kind === 'szosa') {
         band(base, a, b, 0, half + 1.5, 0.14, 0x7a705c - tone);
         band(base, a, b, 0, half, 0.22, 0x3b3a38 + tone);
-        for (const s of [-1, 1]) band(paintR, a, b, s * (half - 0.35), 0.08, 0.25, 0xd9d5c4);
-        if (i % 3 === 1) band(paintR, a, b, 0, 0.08, 0.25, 0xd9d5c4);
+        const clearAt = (off: number): boolean => ![a, b].some((p) => crossing(p.x + p.nx * off, p.z + p.nz * off, 0));
+        for (const s of [-1, 1]) if (clearAt(s * (half - 0.35))) band(paintR, a, b, s * (half - 0.35), 0.08, 0.25, 0xd9d5c4);
+        if (i % 3 === 1 && clearAt(0)) band(paintR, a, b, 0, 0.08, 0.25, 0xd9d5c4);
         if (i % 12 === 0) {
           for (const s of [-1, 1]) {
             const [x, y, z] = at(a, s * (half + 1.6), 0);
+            if (crossing(x, z, 1)) continue;
             kit.round(0.16, 1, 0.16, x, y - 0.15, z, 0xe9e4d6, 0, 0.04);
             kit.box(0.17, 0.16, 0.17, x, y + 0.6, z, 0x17171a);
           }
