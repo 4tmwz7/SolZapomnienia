@@ -467,7 +467,7 @@ function gridHeight(x: number, z: number): number {
   const nodes = (chunkNodes[key] ??= new Float32Array(row * row).fill(NaN));
   const node = (a: number, b: number): number => {
     const h = nodes[b * row + a];
-    return Number.isNaN(h) ? (nodes[b * row + a] = meshHeight(EXT.minX + (ci + a / n) * CHUNK_W, EXT.minZ + (cj + b / n) * CHUNK_D, crossingsOf())) : h;
+    return Number.isNaN(h) ? (nodes[b * row + a] = nodeHeight(ci, cj, a, b, n, crossingsOf())) : h;
   };
   const pu = (u - ci) * n, pv = (v - cj) * n;
   const a = clamp(Math.floor(pu), 0, n - 1), b = clamp(Math.floor(pv), 0, n - 1);
@@ -728,31 +728,62 @@ const seamNodes = new Map<string, number>();
 export function mountainSeamHeight(x: number, z: number): number {
   const key = `${x}:${z}`;
   let h = seamNodes.get(key);
-  if (h === undefined) seamNodes.set(key, (h = groundHeight(x, z)));
+  if (h === undefined) seamNodes.set(key, (h = seamLevel(x, z)));
   return h;
 }
 
+/** Brzeg wygładzony wzdłuż krawędzi: węzły gór co 12 m i krain co 20 m rozjeżdżają się na każdym ostrym garbie. */
+function seamLevel(x: number, z: number): number {
+  const alongZ = Math.min(Math.abs(x - EXT.minX), Math.abs(x - EXT.maxX)) < Math.min(Math.abs(z - EXT.minZ), Math.abs(z - EXT.maxZ));
+  const room = alongZ ? Math.min(z - EXT.minZ, (Math.abs(x - EXT.maxX) < 1 ? -2640 : EXT.maxZ) - z) : Math.min(x - EXT.minX, (Math.abs(z - EXT.maxZ) < 1 ? -230 : EXT.maxX) - x);
+  const reach = clamp(room, 0, 48);
+  if (reach < 1) return groundHeight(x, z);
+  let sum = 0, all = 0;
+  for (let k = -4; k <= 4; k++) {
+    const w = 5 - Math.abs(k), d = (k / 4) * reach;
+    sum += (alongZ ? groundHeight(x, z + d) : groundHeight(x + d, z)) * w;
+    all += w;
+  }
+  return sum / all;
+}
+
 function seamFix(x: number, z: number): number {
-  let fix = 0;
+  // w narożniku działają dwa boki naraz: na samej krawędzi liczy się tylko jej poprawka
+  const fixes: Array<[number, number]> = [];
   const side = (off: number, axis: 0 | 1, at: number, t: number, lo: number, hi: number, weight = 1): void => {
     if (off >= SEAM || weight <= 0) return;
     t = clamp(t, lo + 0.001, hi - 0.001);
     const [a, b] = landGridSpan(axis, t);
     const h = (v: number): number => (axis ? mountainSeamHeight(at, v) : mountainSeamHeight(v, at));
     const here = axis ? groundHeight(at, t) : groundHeight(t, at);
-    fix += (h(a) + ((h(b) - h(a)) * (t - a)) / (b - a) - here) * weight * (1 - smooth(Math.max(0, off) / SEAM));
+    fixes.push([h(a) + ((h(b) - h(a)) * (t - a)) / (b - a) - here, weight * (1 - smooth(Math.max(0, off) / SEAM))]);
   };
   side(x - EXT.minX, 1, EXT.minX, z, EXT.minZ, EXT.maxZ);
   // z pasem autostrady (wschód od z = −2640, południe od x = −230) góry mają osobne dopasowanie
   side(EXT.maxX - x, 1, EXT.maxX, z, EXT.minZ, -2640, smooth((-2640 - z) / 20));
   side(z - EXT.minZ, 0, EXT.minZ, x, EXT.minX, EXT.maxX);
   side(EXT.maxZ - z, 0, EXT.maxZ, x, EXT.minX, EXT.maxX, smooth((-205 - x) / 25));
-  return fix;
+  if (fixes.length < 2) return fixes.length ? fixes[0][0] * fixes[0][1] : 0;
+  const [[f1, w1], [f2, w2]] = fixes, a = w1 * (1 - w2) + 1e-6, b = w2 * (1 - w1) + 1e-6;
+  return ((f1 * a + f2 * b) / (a + b)) * Math.max(w1, w2);
 }
 
 function meshHeight(x: number, z: number, crossings: Crossing[]): number {
   const h = meshShape(x, z, crossings);
   return x < EXT.minX + SEAM || x > EXT.maxX - SEAM || z < EXT.minZ + SEAM || z > EXT.maxZ - SEAM ? h + seamFix(x, z) : h;
+}
+
+/** Węzeł kafla: na boku stykającym się z rzadszym kaflem gęsty kafel trzyma się jego trójkątów, bez uskoku. */
+function nodeHeight(ci: number, cj: number, a: number, b: number, n: number, crossings: Crossing[]): number {
+  const at = (q: number, r: number): number => meshHeight(EXT.minX + (ci + q / n) * CHUNK_W, EXT.minZ + (cj + r / n) * CHUNK_D, crossings);
+  if (n === FINE) {
+    const step = FINE / COARSE;
+    const coarse = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < CHUNKS_X && j < CHUNKS_Z && !fineChunks().has(i + j * CHUNKS_X);
+    const da = a % step, db = b % step;
+    if (db && ((a === 0 && coarse(ci - 1, cj)) || (a === n && coarse(ci + 1, cj)))) return at(a, b - db) + ((at(a, b - db + step) - at(a, b - db)) * db) / step;
+    if (da && ((b === 0 && coarse(ci, cj - 1)) || (b === n && coarse(ci, cj + 1)))) return at(a - da, b) + ((at(a - da + step, b) - at(a - da, b)) * da) / step;
+  }
+  return at(a, b);
 }
 
 function meshShape(x: number, z: number, crossings: Crossing[]): number {
@@ -809,7 +840,7 @@ function buildTerrain(c: Ctx, crossings: Crossing[]): void {
       const stride = n + 3;
       const heights = new Float32Array(stride * stride);
       for (let b = 0; b < stride; b++) {
-        for (let a = 0; a < stride; a++) heights[a + b * stride] = meshHeight(x0 + (a - 1) * dx, z0 + (b - 1) * dz, crossings);
+        for (let a = 0; a < stride; a++) heights[a + b * stride] = nodeHeight(i, j, a - 1, b - 1, n, crossings);
       }
       const at = (a: number, b: number): number => heights[a + 1 + (b + 1) * stride];
       const pos: number[] = [];

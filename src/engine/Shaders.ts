@@ -1642,6 +1642,7 @@ const MIST_VERTEX = /* glsl */ `
 attribute vec4 aPatch; // x, z w kaflu 0..1, warstwa, ziarno
 uniform float uAtTime;
 uniform float uSpan;
+uniform float uLow;
 varying vec2 vUv;
 varying float vFade;
 varying float vSeed;
@@ -1665,7 +1666,7 @@ void main() {
   vSeed = aPatch.w;
   float d = distance(c, cameraPosition.xz);
   // mgla lezy w dolinach i nad woda, rzednie na wzgorzach
-  vFade = (1.0 - smoothstep(uSpan * 0.30, uSpan * 0.48, d)) * (1.0 - 0.72 * smoothstep(3.5, 13.0, centre - uAtWater));
+  vFade = (1.0 - smoothstep(uSpan * 0.30, uSpan * 0.48, d)) * (1.0 - 0.72 * smoothstep(3.5, 13.0, centre - max(uAtWater, uLow)));
   gl_Position = vFade < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(vAtPos, 1.0);
 }
 `;
@@ -1706,22 +1707,35 @@ void main() {
 `;
 
 export interface GroundMistOptions {
-  /** Materiał wody, z którego mgła pożycza heightmapę terenu i jej odwzorowanie. */
-  water: THREE.ShaderMaterial;
+  /** Wysokość powierzchni (gruntu albo wody), nad którą leży mgła. */
+  surface: (x: number, z: number) => number;
+  /** Czy poziomem odniesienia dolin jest woda zalewu, a nie najniższy grunt w okolicy. */
+  atReservoir: (x: number, z: number) => boolean;
   strength?: number;
   /** Bok kafla (m), w którym płaty zawijają się wokół kamery. */
   span?: number;
 }
 
-export function createGroundMistMaterial(options: GroundMistOptions): THREE.ShaderMaterial {
-  const w = options.water.uniforms;
-  return new THREE.ShaderMaterial({
+/** Oczka i bok mapki wysokości wokół kamery; zapas ponad zasięg płatów pozwala odświeżać ją co kilkadziesiąt metrów. */
+const MIST_CELLS = 80, MIST_SIDE = 640;
+
+/**
+ * Mgła układa się na terenie całego świata, a nie samej doliny, więc nosi ze sobą małą mapkę wysokości wokół kamery.
+ * `follow` dolicza ją po kilka rzędów na klatkę; po teleportacji liczy całość od razu.
+ */
+export function createGroundMistMaterial(options: GroundMistOptions): { material: THREE.ShaderMaterial; follow: (x: number, z: number) => void } {
+  const n = MIST_CELLS, step = MIST_SIDE / n;
+  const tex = new THREE.DataTexture(new Uint16Array(n * n), n, n, THREE.RedFormat, THREE.HalfFloatType);
+  tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  const rect = new THREE.Vector4(0, 0, MIST_SIDE, MIST_SIDE), decode = new THREE.Vector2(1, 0);
+  const material = new THREE.ShaderMaterial({
     name: 'SolGroundMistMaterial',
     uniforms: {
       ...ATMOSPHERE,
-      uHeightTex: w.uHeightTex,
-      uHeightRect: w.uHeightRect,
-      uHeightDecode: w.uHeightDecode,
+      uHeightTex: { value: tex },
+      uHeightRect: { value: rect },
+      uHeightDecode: { value: decode },
+      uLow: { value: -1000 },
       uStrength: { value: options.strength ?? 0.42 },
       uSpan: { value: options.span ?? 380 },
     },
@@ -1732,6 +1746,29 @@ export function createGroundMistMaterial(options: GroundMistOptions): THREE.Shad
     side: THREE.DoubleSide,
     fog: false,
   });
+  const next = new Float32Array(n * n);
+  let atX = 1e9, atZ = 1e9, toX = 0, toZ = 0, row = n;
+  const follow = (x: number, z: number): void => {
+    const jump = Math.max(Math.abs(x - atX), Math.abs(z - atZ));
+    if (row >= n) {
+      if (jump < 30) return;
+      toX = x; toZ = z; row = 0;
+    } else if (jump > 200 && Math.max(Math.abs(x - toX), Math.abs(z - toZ)) > 60) { toX = x; toZ = z; row = 0; }
+    for (const end = jump > 200 ? n : Math.min(n, row + 4); row < end; row++) {
+      for (let i = 0; i < n; i++) next[row * n + i] = options.surface(toX - MIST_SIDE / 2 + (i + 0.5) * step, toZ - MIST_SIDE / 2 + (row + 0.5) * step);
+    }
+    if (row < n) return;
+    // połówkowa precyzja wystarcza dopiero względem wysokości środka
+    const base = next[(n >> 1) * n + (n >> 1)], data = tex.image.data as Uint16Array;
+    for (let i = 0; i < next.length; i++) data[i] = THREE.DataUtils.toHalfFloat(next[i] - base);
+    tex.needsUpdate = true;
+    decode.y = base;
+    rect.x = toX - MIST_SIDE / 2; rect.y = toZ - MIST_SIDE / 2;
+    const some = next.filter((_, i) => i % 13 === 0).sort();
+    material.uniforms.uLow.value = options.atReservoir(toX, toZ) ? -1000 : some[some.length >> 3] - 2;
+    atX = toX; atZ = toZ;
+  };
+  return { material, follow };
 }
 
 /** Płaty mgły rozłożone równo po kaflu (ciąg złoty), naprzemiennie w dwóch warstwach. */

@@ -2411,8 +2411,8 @@ class ChunkBuilder {
     const R = CAPITAL_RING;
     const inCityRing = (x: number, z: number): boolean => x > R.minX - 24 && x < R.maxX + 24 && z > R.minZ - 24 && z < R.maxZ + 24;
     const inCity = (x: number, z: number): boolean => x > C.minX && x < C.maxX && z > C.minZ && z < C.maxZ;
-    // polne drogi (w kawałkach po 10 m, z pominięciem miasta i stref)
-    const h = (x: number, z: number): number => meshHeight(x, z);
+    // polne drogi (w kawałkach po 10 m, z pominięciem miasta i stref); przy moście wchodzą na nasyp
+    const h = (x: number, z: number): number => { const y = meshHeight(x, z); return landDeck(x, z, y) ?? y; };
     const dirt = (ax: number, az: number, ex: number, ez: number): void => {
       if (ax < coastX(az) + 130 || inRect(ax, az, FARM) || inCityRing(ax, az) || !this.free((ax + ex) / 2, (az + ez) / 2, 2)) return;
       if (waterEdge(ax, az) < 3 || waterEdge(ex, ez) < 3) return;

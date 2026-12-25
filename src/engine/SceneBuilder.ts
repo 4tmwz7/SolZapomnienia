@@ -108,6 +108,8 @@ import {
   type GodRaySource,
   type LampConeSource,
 } from './Shaders';
+import { SEA_Y, SEA_ZONE_X } from './SeaBuilder';
+import { inMassif, lakeAt } from './massifTerrain';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  KONTRAKT (wspólny z Engine.ts)
@@ -10792,7 +10794,12 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       m.renderOrder = order;
       root.add(m);
     };
-    effect('GroundMist', createGroundMistGeometry(), createGroundMistMaterial({ water: waterMaterial }), 2);
+    const mist = createGroundMistMaterial({
+      surface: (x, z) => { const h = getTerrainHeight(x, z); return x < SEA_ZONE_X ? Math.max(h, SEA_Y) : inMassif(x, z) ? Math.max(h, lakeAt(x, z, 2)?.y ?? h) : h; },
+      atReservoir: (x, z) => Math.max(Math.abs(x), Math.abs(z)) < WORLD_HALF_SIZE,
+    });
+    effect('GroundMist', createGroundMistGeometry(), mist.material, 2);
+    root.children[root.children.length - 1].onBeforeRender = (_r, _s, camera) => mist.follow(camera.matrixWorld.elements[12], camera.matrixWorld.elements[14]);
     if (lampCones.length > 0) effect('LampCones', createLampConeGeometry(lampCones), createLampConeMaterial(), 3);
     if (godRays.length > 0) effect('GodRays', createGodRaysGeometry(godRays), createGodRaysMaterial(), 4);
   }

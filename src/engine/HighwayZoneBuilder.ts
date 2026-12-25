@@ -130,7 +130,7 @@ export function getHighwayZoneHeight(x: number, z: number): number | null {
   let lo = 0, hi = rows.length - 2;
   while (lo < hi) {
     const m = (lo + hi) >> 1;
-    if (z >= rows[m + 1]) hi = m; else lo = m + 1;
+    if (z > rows[m + 1]) hi = m; else lo = m + 1;
   }
   const line = rows[lo] > CAUSEWAY_END ? CAUSEWAY_COLS : cols;
   let c = 0;

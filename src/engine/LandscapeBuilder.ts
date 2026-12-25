@@ -1381,6 +1381,12 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
   // ── mosty nad Kłosówką ──
   {
     const lines: Array<{ pts: number[]; half: number }> = ROAD_LINES.map((l) => ({ pts: Array.from(l.xz), half: ROAD_HALF[l.kind] }));
+    // polne drogi co kilometr na zachód od pól też przechodzą przez rzekę (`landDeck` liczy tam pokład)
+    for (let k = -10; k <= -5; k++) {
+      const pts: number[] = [];
+      for (let z = 4000; z <= 5100; z += 10) pts.push(k * 1000 + 300 + 70 * Math.sin(z / 310 + k), z);
+      lines.push({ pts, half: 2.3 });
+    }
     for (const line of lines) {
       // drobne próbki wzdłuż drogi; ciągły odcinek nad doliną to jeden most
       const run: number[] = [];
