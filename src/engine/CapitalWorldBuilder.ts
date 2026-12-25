@@ -160,7 +160,7 @@ const rect = (x0: number, x1: number, z0: number, z1: number): Rect => ({ x0, x1
 
 /** Obszary, w których teren rysują istniejące strefy (moje siatki je omijają). */
 const CUT_VALLEY = rect(-1400, 1400, -1400, 1400);
-const CUT_HIGHWAY = rect(-240, 260, -2620, -545);
+const CUT_HIGHWAY = rect(-240, 260, -2640, -545);
 const CUT_MOUNTAIN = rect(-2260, -105, -3560, -1540);
 const CUT_MASSIF = rect(MASSIF_RECT.x0, MASSIF_RECT.x1, MASSIF_RECT.z0, MASSIF_RECT.z1);
 const CUTS = [CUT_VALLEY, CUT_HIGHWAY, CUT_MOUNTAIN, CUT_MASSIF];
@@ -561,7 +561,7 @@ function meshHeight(x: number, z: number): number {
 export function getCapitalWorldHeight(x: number, z: number): number | null {
   if (Math.abs(x) > HALF || Math.abs(z) > HALF) return null;
   if (Math.abs(x) <= 1400 && Math.abs(z) <= 1400) return null;
-  if (z >= -2620 && z <= -545 && Math.abs(x - 10) < 250) return null;
+  if (z >= CUT_HIGHWAY.z0 && z <= CUT_HIGHWAY.z1 && Math.abs(x - 10) < 250) return null;
   if (x >= CUT_MOUNTAIN.x0 && x <= CUT_MOUNTAIN.x1 && z >= CUT_MOUNTAIN.z0 && z <= CUT_MOUNTAIN.z1) return null;
   if (x >= MASSIF_RECT.x0 && x <= MASSIF_RECT.x1 && z >= MASSIF_RECT.z0 && z <= MASSIF_RECT.z1) return null;
   const h = meshHeight(x, z);
@@ -1463,9 +1463,7 @@ class ChunkBuilder {
       done[v] = 1;
       const x = xs[i];
       const z = zs[j];
-      let y = (x % GRID || z % GRID ? rawHeight(x, z) : nodeHeight(x / GRID, z / GRID)) - 0.04;
-      // pod brzegiem siatki autostrady chowamy się, żeby nie migotać
-      if (rectDist(x, z, CUT_HIGHWAY) < 15) y -= 0.5;
+      const y = (x % GRID || z % GRID ? rawHeight(x, z) : nodeHeight(x / GRID, z / GRID)) - 0.04;
       pos.set([x, y, z], v * 3);
       uv.set([x / 9, z / 9], v * 2);
       const n = noise(x / 90, z / 90, 31);

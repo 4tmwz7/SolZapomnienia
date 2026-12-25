@@ -34,7 +34,7 @@ const hash = (a: number, b: number): number => {
 const ground = (x: number, z: number): number => (inMassif(x, z) ? farHeight(x, z) : getTerrainHeight(x, z));
 
 /** Wycięcia na strefy rysowane osobno. */
-const CUT_RECTS = [[-1400, 1400, -1400, 1400], [-230, 250, -2620, -545], [-2260, -105, -3560, -1540], [8400, 15000, -15000, -9200]];
+const CUT_RECTS = [[-1400, 1400, -1400, 1400], [-230, 250, -2640, -545], [-2260, -105, -3560, -1540], [8400, 15000, -15000, -9200]];
 
 /** Mapa barw województwa dla panoramy: pola, łąki, lasy, woda, wsie i miasto. */
 function* paintProvince(): Generator<void, THREE.CanvasTexture> {

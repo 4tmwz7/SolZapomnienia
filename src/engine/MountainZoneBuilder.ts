@@ -308,10 +308,15 @@ function massif(x: number, z: number): number {
   return clamp(h, 6, TOP_Y - 4 * smooth((r - R_TOP) / 30));
 }
 
+const FOOT_REACH = 120;
 /** Masyw z dopasowaniem do Osady Szyb-7 i autostrady na wschodzie. */
 function foothill(x: number, z: number): number {
   let h = massif(x, z);
-  if (x < -240) return h;
+  if (x < -240) {
+    // żleby opadają od skraju autostrady łagodnie; bez tego na granicy stała ściana do 28 m
+    const w = (1 - smooth((-240 - x) / FOOT_REACH)) * smooth((z + 2640) / 80);
+    return w > 0 ? h + (foothill(-240, z) - h) * w : h;
+  }
   const hw = getHighwayZoneHeight(x, z);
   h = BASE_Y + (h - BASE_Y) * smooth(rectDist(x, z, -150, -105, -2560, -2430) / 95);
   const east = smooth((-105 - x) / 75);
@@ -338,7 +343,9 @@ interface Stream {
 
 const streamAngle = (s: Stream, r: number): number => s.th0 + 0.022 * Math.sin(r / 57 + s.th0 * 9) + 0.009 * Math.sin(r / 23);
 
-const STREAMS: Stream[] = [
+/** Liczone przy pierwszym użyciu: wysokość przy autostradzie jest gotowa dopiero po wczytaniu jej modułu. */
+let streamList: Stream[] | null = null;
+const streams = (): Stream[] => (streamList ??= [
   { th0: -0.19, r1: 990 },
   { th0: 0.115, r1: 1010 },
   { th0: 2.45, r1: 900 },
@@ -353,7 +360,7 @@ const STREAMS: Stream[] = [
     s.floor[i] = low;
   }
   return s;
-});
+}));
 
 function streamFloor(s: Stream, r: number): number {
   const u = clamp((r - R_STREAM0) / R_STEP, 0, s.floor.length - 1.001);
@@ -369,7 +376,7 @@ function queryStream(x: number, z: number): boolean {
   const r = Math.hypot(x - SX, z - SZ);
   if (r < R_STREAM0 || r > 1040) return false;
   const th = Math.atan2(z - SZ, x - SX);
-  for (const s of STREAMS) {
+  for (const s of streams()) {
     if (r > s.r1) continue;
     const d = Math.abs(wrap(th - streamAngle(s, r))) * r;
     if (d < streamHit.d) {
@@ -433,7 +440,7 @@ function fineChunks(): Set<number> {
     }
   };
   for (const p of MOUNTAIN_ROAD) mark(p.x, p.z);
-  for (const s of STREAMS) {
+  for (const s of streams()) {
     for (let r = R_STREAM0; r <= s.r1; r += 40) mark(SX + Math.cos(streamAngle(s, r)) * r, SZ + Math.sin(streamAngle(s, r)) * r);
   }
   return fine;
@@ -691,7 +698,7 @@ function findCrossings(): Crossing[] {
     const b = MOUNTAIN_ROAD[i + 1];
     const ra = Math.hypot(a.x - SX, a.z - SZ);
     const rb = Math.hypot(b.x - SX, b.z - SZ);
-    for (const s of STREAMS) {
+    for (const s of streams()) {
       if (ra < R_STREAM0 + 20 || ra > s.r1) continue;
       const da = wrap(Math.atan2(a.z - SZ, a.x - SX) - streamAngle(s, ra));
       const db = wrap(Math.atan2(b.z - SZ, b.x - SX) - streamAngle(s, rb));
@@ -736,8 +743,8 @@ function seamFix(x: number, z: number): number {
     fix += (h(a) + ((h(b) - h(a)) * (t - a)) / (b - a) - here) * weight * (1 - smooth(Math.max(0, off) / SEAM));
   };
   side(x - EXT.minX, 1, EXT.minX, z, EXT.minZ, EXT.maxZ);
-  // z pasem autostrady (wschód od z = −2620, południe od x = −230) góry mają osobne dopasowanie
-  side(EXT.maxX - x, 1, EXT.maxX, z, EXT.minZ, -2620, smooth((-2620 - z) / 20));
+  // z pasem autostrady (wschód od z = −2640, południe od x = −230) góry mają osobne dopasowanie
+  side(EXT.maxX - x, 1, EXT.maxX, z, EXT.minZ, -2640, smooth((-2640 - z) / 20));
   side(z - EXT.minZ, 0, EXT.minZ, x, EXT.minX, EXT.maxX);
   side(EXT.maxZ - z, 0, EXT.maxZ, x, EXT.minX, EXT.maxX, smooth((-205 - x) / 25));
   return fix;
@@ -1001,7 +1008,7 @@ function buildStreams(c: Ctx): (t: number) => void {
   const white = new THREE.Color(0xf4fbff);
   const deep = new THREE.Color(0x7f9c94);
   const tmp = new THREE.Color();
-  for (const s of STREAMS) {
+  for (const s of streams()) {
     const pos: number[] = [];
     const uv: number[] = [];
     const colors: number[] = [];
