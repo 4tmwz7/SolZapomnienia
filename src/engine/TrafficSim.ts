@@ -812,6 +812,12 @@ export class TrafficSim {
       }
     } else c.playerT = 0;
     if (c.stopped > 1.6 && hit !== -1 && (this.hitStatic || (hit >= 0 && this.cars[hit].pause > 0))) this.tryPass(c);
+    if (c.stopped > 2.5 && c.latT !== 0 && hit !== -1) {
+      // w połowie omijania ktoś wyjechał z przeciwka: cofamy i wracamy na swój pas
+      c.latT = c.passing = c.stopped = 0;
+      c.reverse = 4.5;
+      return;
+    }
     if (c.stopped > 14 && c.stopped - dt <= 14 && c.next >= 0 && !c.turning) {
       // inna droga: omijamy odcinek, na którym się korkuje
       c.avoid = c.next;
@@ -850,6 +856,8 @@ export class TrafficSim {
     c.braking = false;
     const e = this.graph.edges[c.edge];
     const u = c.u - 1.6 * dt, s = c.s - 1.6 * dt;
+    const lat = c.lat;
+    if (c.latT === 0) c.lat -= clamp(c.lat, -0.8 * dt, 0.8 * dt);
     if (c.turning) {
       if (u > 0) this.bezier(c.c, u / c.clen, this.at);
       else this.lanePoint(c.edge, c.back, c.s + u, c.lane, c.lat, this.at);
@@ -858,6 +866,7 @@ export class TrafficSim {
     const yaw = c.yaw + wrap(Math.atan2(this.at.tx, this.at.tz) - c.yaw) * Math.min(1, dt * 12);
     // za autem ma być pusto
     if (this.collides(c, this.at.x, this.at.z, yaw) !== -1) {
+      c.lat = lat;
       c.reverse = 0;
       return;
     }

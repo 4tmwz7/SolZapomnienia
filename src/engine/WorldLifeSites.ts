@@ -21,7 +21,7 @@ import { SEA_ROAD, seaTownGap } from './SeaBuilder';
 import { getTerrainHeight, TERRAIN_CORRIDORS } from './Terrain';
 import type { PropKind, Species } from './WorldLifeModels';
 import { cityOpen } from './cityLawn';
-import { onRoadway } from './CityPlan';
+import { onRoadway, planBlock } from './CityPlan';
 
 export const CELL = 250;
 
@@ -163,6 +163,21 @@ function kerbsIn(i: number, j: number): readonly Kerb[] {
     }
   }
   return kerbs.get(i * 100003 + j) ?? [];
+}
+
+/** To samo miejsce przesunięte wzdłuż chodnika tak, by nie stało na nim zaparkowane auto. */
+function besideParked(k: Kerb): Kerb | null {
+  for (const du of [0, 7, -7, 13, -13]) {
+    const x = k.x + k.tx * du, z = k.z + k.tz * du;
+    const px = x - k.tz * k.side * k.half, pz = z + k.tx * k.side * k.half;
+    const bi = Math.floor(px / CELL), bj = Math.floor(pz / CELL);
+    let taken = false;
+    for (let i = bi - 1; i <= bi + 1 && !taken; i++) {
+      for (let j = bj - 1; j <= bj + 1 && !taken; j++) taken = planBlock(i, j).parked.some(([qx, qz]) => Math.hypot(qx - px, qz - pz) < 6);
+    }
+    if (!taken) return du ? { ...k, x, z } : k;
+  }
+  return null;
 }
 
 /** Punkt przy krawężniku: `du` wzdłuż ulicy, `off` od krawędzi jezdni; yaw = twarzą do jezdni. */
@@ -371,7 +386,9 @@ class Scene {
 
   // ── miasto ────────────────────────────────────────────────────────────────
 
-  private sidewalkScene(kind: number, kerb: Kerb): void {
+  private sidewalkScene(kind: number, spot: Kerb): void {
+    const kerb = besideParked(spot);
+    if (!kerb) return;
     const walk = (du: number, off: number): ReturnType<typeof kerbFrame> => kerbFrame(kerb, du, off);
     const s = walk(0, 1.3);
     const back = walk(0, 2.4);
@@ -615,6 +632,7 @@ class Scene {
       if (k % 3 === 0) this.cell.smoke.push({ x: X + lot.x, y: groundAt(X + lot.x, Z + lot.z) + 6, z: Z + lot.z, k: r() });
       if (k % 5 > 2) continue;
       const [yx, yz] = at(-6, 9.4), [qx, qz] = at(3.4, 9.6);
+      if (this.world.overlaps(yx, yz, 0.8, GROUND) || this.world.overlaps(qx, qz, 0.8, GROUND)) continue;
       const roll = r();
       if (roll < 0.3) {
         this.prop('kennel', yx, yz, yaw + Math.PI, 0xffffff, 1);
