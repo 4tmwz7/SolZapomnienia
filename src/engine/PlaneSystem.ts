@@ -219,6 +219,8 @@ export class PlaneSystem {
   /** Koniec sterowania (wysiadka, kraksa, szybka podróż). */
   private unboard(): void {
     this.flying = PLANE_STATE.flying = false;
+    this.crashTimer = 0;
+    document.body.classList.remove('plane-crash');
     this.keys.clear();
     this.drag = null;
     this.cockpit = false;
@@ -250,6 +252,8 @@ export class PlaneSystem {
   }
 
   private exit(): void {
+    // po kraksie samolot i pilot wracają na lotnisko; wysiadka w tej chwili zostawiała na ekranie efekt zderzenia
+    if (this.crashTimer > 0) return;
     if (!this.grounded || this.speed > 2) {
       this.say('Najpierw wyląduj i zatrzymaj samolot.');
       return;
