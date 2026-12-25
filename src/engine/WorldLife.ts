@@ -23,7 +23,7 @@ import { CityYards } from './WorldLifeYards';
 import { getTerrainHeight } from './Terrain';
 import { slopeAt } from './uplands';
 import { bakeVehicles, createCritterMaterial, createPropMaterial, createSignTexture, PROPS, SPECIES, type BakedVehicle, type PropKind, type Species } from './WorldLifeModels';
-import { activeAt, buildCell, CELL, groundAt, SIGN_TEXTS, type Cell, type Critter, type Person, type Stop } from './WorldLifeSites';
+import { activeAt, buildCell, CELL, groundAt, SIGN_TEXTS, wet, type Cell, type Critter, type Person, type Stop } from './WorldLifeSites';
 
 export type LifeSound = 'moo' | 'cluck' | 'bark' | 'meow' | 'wings' | 'honk' | 'crow';
 export type LifeDensity = 'low' | 'medium' | 'high';
@@ -1081,7 +1081,7 @@ export class WorldLife {
   }
 
   /** Diagnostyka: liczność i rzeczy postawione w ścianach (tylko w pobliżu, gdzie kolizje są pełne). */
-  audit(px: number, pz: number): { cells: number; people: number; agents: number; animals: number; inWalls: string[] } {
+  audit(px: number, pz: number): { cells: number; people: number; agents: number; animals: number; inWalls: string[]; inWater: string[] } {
     const inWalls: string[] = [];
     const check = (label: string, x: number, z: number, r: number): void => {
       if (Math.hypot(x - px, z - pz) < 85 && this.world.overlaps(x, z, r, 1)) inWalls.push(`${label}@${x.toFixed(0)},${z.toFixed(0)}`);
@@ -1090,9 +1090,19 @@ export class WorldLife {
       for (const p of c.persons) if (p.slot >= 0) check('os', p.cx, p.cz, 0.15);
       for (const q of c.props) if (q.kind !== 'reeds' && q.kind !== 'awning') check(q.kind, q.x, q.z, 0.3);
     }
+    // na pomostach, mostach i łodziach stoją wyżej niż grunt
+    const inWater: string[] = [];
+    const soaked = (label: string, x: number, y: number, z: number): void => {
+      if (Math.hypot(x - px, z - pz) < 330 && y - getTerrainHeight(x, z) < 0.5 && wet(x, z)) inWater.push(`${label}@${x.toFixed(0)},${z.toFixed(0)}`);
+    };
+    for (const c of this.cells.values()) {
+      for (const p of c.persons) soaked('os' + p.mode, p.cx, p.y, p.cz);
+      for (const q of c.props) if (q.kind !== 'reeds' && q.kind !== 'rod' && q.kind !== 'stool') soaked(q.kind, q.x, q.y, q.z);
+      for (const q of c.critters) if (q.beh !== 'swim' && q.beh !== 'soar' && q.beh !== 'flutter') soaked(q.sp, q.x, q.y, q.z);
+    }
     let animals = 0;
     for (const p of this.critters.values()) animals += p.n;
-    return { cells: this.cells.size, people: PEOPLE_MAX - this.freeSlots[0].length - this.freeSlots[1].length, agents: this.traffics?.cars.filter((a) => a.on).length ?? 0, animals, inWalls: inWalls.slice(0, 40) };
+    return { cells: this.cells.size, people: PEOPLE_MAX - this.freeSlots[0].length - this.freeSlots[1].length, agents: this.traffics?.cars.filter((a) => a.on).length ?? 0, animals, inWalls: inWalls.slice(0, 40), inWater };
   }
 
   dispose(): void {

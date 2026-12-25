@@ -17,8 +17,10 @@ import { GROUND, type CollisionWorld } from './Collision';
 import { MOUNTAIN_BOUNDS, MOUNTAIN_ROAD, MOUNTAIN_SHELTER, MOUNTAIN_SUMMIT, MOUNTAIN_TRAILHEAD } from './MountainZoneBuilder';
 import { cityLook, summerLook, CROWD_PLAY, CROWD_SIT, CROWD_SIT_GROUND, CROWD_STAND, CROWD_WALK, CROWD_WAVE, type CrowdLook } from './models/CrowdKit';
 import { mulberry32 } from './models/MeshKit';
-import { SEA_ROAD, seaTownGap } from './SeaBuilder';
+import { SEA_ROAD, seaDepth, seaTownGap } from './SeaBuilder';
+import { waterEdge } from './landTerrain';
 import { getTerrainHeight, TERRAIN_CORRIDORS } from './Terrain';
+import { WATER_HEIGHTS } from '../types/game';
 import type { PropKind, Species } from './WorldLifeModels';
 import { cityOpen } from './cityLawn';
 import { onRoadway, planBlock } from './CityPlan';
@@ -237,6 +239,14 @@ function inWater(x: number, z: number): boolean {
   return false;
 }
 
+/** Czy w (x,z) stoi woda: morze, rzeka, staw albo jezioro. */
+export function wet(x: number, z: number): boolean {
+  if (seaDepth(x, z) > 0.05 || waterEdge(x, z) < 0) return true;
+  // dolina: poziom wody zmienia się w fabule, liczy się najwyższy
+  if (Math.abs(x) < 850 && Math.abs(z) < 850 && getTerrainHeight(x, z) < WATER_HEIGHTS[3] + 0.15) return true;
+  return WILD_LAKES.some((l) => Math.hypot(x - l.x, z - l.z) < l.r * 1.7 && getTerrainHeight(x, z) < lakeSurface(l) - 0.05);
+}
+
 /** Budowniczy jednej komórki. */
 class Scene {
   readonly cell: Cell;
@@ -278,7 +288,8 @@ class Scene {
       x1: x, z1: z, speed: 0, bike: false, tool: null, phase: this.rnd() * 6.28, slot: -1, on: false, face: yaw, barkAt: 0, away: 0, cx: x, cz: z, u: -1, off: 0, halted: false,
       ...o,
     };
-    this.cell.persons.push(p);
+    // nikt nie stoi po pas w rzece (na mostach i pomostach grunt jest dużo niżej)
+    if (p.y - getTerrainHeight(x, z) > 0.5 || !wet(x, z)) this.cell.persons.push(p);
     return p;
   }
 
@@ -302,6 +313,7 @@ class Scene {
   prop(kind: PropKind, x: number, z: number, yaw = 0, color = 0xffffff, s = 1, y = groundAt(x, z)): void {
     // gospodarstwa, płoty i sągi rozkładane wzorem omijają szosy, które przez nie przechodzą
     if (onRoadway(x, z, -3.8)) return;
+    if (kind !== 'reeds' && kind !== 'rod' && kind !== 'stool' && y - getTerrainHeight(x, z) < 0.5 && wet(x, z)) return;
     this.cell.props.push({ kind, x, y, z, yaw, s, color });
   }
 
@@ -310,6 +322,8 @@ class Scene {
   }
 
   critter(sp: Species, x: number, z: number, beh: Behaviour, o: Partial<Critter> = {}): void {
+    // stada rozrzucone losowo nie brodzą w jeziorze i nie pasą się na szosie
+    if (o.y === undefined && beh !== 'swim' && beh !== 'soar' && beh !== 'flutter' && (onRoadway(x, z, -3) || wet(x, z))) return;
     const k = 1 + Math.floor(this.rnd() * 997);
     const shade = 200 + Math.floor(this.rnd() * 56);
     this.cell.critters.push({
@@ -896,9 +910,9 @@ class Scene {
   private valley(): void {
     const r = this.rnd;
     const spot = (): [number, number] | null => {
-      for (let t = 0; t < 12; t++) {
+      for (let t = 0; t < 30; t++) {
         const x = this.x0 + 20 + r() * 210, z = this.z0 + 20 + r() * 210;
-        if (this.free(x, z, 5) && corridorDistance(x, z) > 9 && getTerrainHeight(x, z) > 1.4) return [x, z];
+        if (this.free(x, z, 5) && corridorDistance(x, z) > 9 && getTerrainHeight(x, z) > WATER_HEIGHTS[3] + 0.3) return [x, z];
       }
       return null;
     };
