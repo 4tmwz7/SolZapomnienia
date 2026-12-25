@@ -1622,9 +1622,18 @@ class ChunkBuilder {
       for (let k = 0; k < n; k++) {
         const x = ax + ux * len * ((k + 0.5) / n);
         const z = az + uz * len * ((k + 0.5) / n);
-        const street = nearestStreet(x, z, 40);
-        const bridge = !!street && street.dist < street.street.width / 2 + 2.5;
-        if (!bridge) this.solidAlong(x, z, ux, uz, len / n / 2 + 0.3, half + 0.6);
+        const near = riverBridges().filter((b) => Math.hypot(b.x - x, b.z - z) < b.length / 2 + half + 12);
+        if (!near.length) this.solidAlong(x, z, ux, uz, len / n / 2 + 0.3, half + 0.6);
+        else {
+          // przy mostach woda blokowana kratką, żeby skośne pasy nie wchodziły niewidzialną ścianą na jezdnię
+          for (let off = -half + 1.2; off < half; off += 3) {
+            for (const v of [-len / n / 4, len / n / 4]) {
+              const wx = x + ux * v - uz * off, wz = z + uz * v + ux * off;
+              if (near.some((b) => Math.abs((wx - b.x) * b.tx + (wz - b.z) * b.tz) < b.length / 2 + 8 && Math.abs((wz - b.z) * b.tx - (wx - b.x) * b.tz) < b.half + 2.3)) continue;
+              this.solidAlong(wx, wz, ux, uz, len / n / 4 + 0.1, 1.55);
+            }
+          }
+        }
         for (const s of [-1, 1]) {
           const ex = x - uz * s * (half + 0.6);
           const ez = z + ux * s * (half + 0.6);

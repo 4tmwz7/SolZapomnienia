@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { HILL_SHOPS } from '../data/hillShops';
 import { WILD_DAM, WILD_KEEP, WILD_LAKES, WILD_PONDS, WILD_STREAMS, WILD_PLACES, WILD_RIVERS, WILD_ROADS, WILD_FORESTS, type WildLake, type WildRoadKind } from '../data/wildlands';
+import { STREET_HALF, villageStreetDist, VILLAGES } from '../data/villages';
 import { bluffAt } from './uplands';
 
 export type HeightFn = (x: number, z: number) => number;
@@ -569,6 +570,8 @@ export function wildReserved(x: number, z: number, r: number): boolean {
   for (const s of HILL_SHOPS) if ((x - s.x) ** 2 + (z - s.z) ** 2 < (32 + r) ** 2) return true;
   const road = nearRoadDistance(x, z);
   if (road.d < road.half + 4 + r) return true;
+  // końce wiejskich ulic wychodzą poza polanę wsi
+  for (const v of VILLAGES) if (Math.abs(x - v.x) < 160 && Math.abs(z - v.z) < 160 && villageStreetDist(v, x - v.x, z - v.z) < STREET_HALF + 2 + r) return true;
   if (nearPond(x, z).d < 9 + r) return true;
   if (streamDistance(x, z, 30) < 8 + r) return true;
   for (const p of WILD_PLACES) {

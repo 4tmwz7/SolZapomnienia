@@ -124,6 +124,7 @@ class Tiles {
       mesh.matrixAutoUpdate = false;
       group.add(mesh);
     }
+    this.data.clear();
   }
 }
 

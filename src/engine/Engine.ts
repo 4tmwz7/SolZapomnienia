@@ -10515,8 +10515,22 @@ export class GameEngine {
     // głębia pod przodem (tyłem przy cofaniu) i środkiem; płycej niż dotąd zawsze wolno
     const dir = car.u >= 0 ? 1.9 : -1.9;
     const next = this.carDepth(nx, nz, fx * dir, fz * dir);
-    const maxCarDepth = this.explorationMode ? 999 : TAXI_MAX_DEPTH;
-    if (next <= maxCarDepth || next < this.carDepth(prevX, prevZ, fx * dir, fz * dir)) {
+    // w Eksploracji dolinę da się objechać także po dnie rzeki, ale nie morze i górskie jeziora
+    const maxCarDepth = this.explorationMode && nx >= SEA_ZONE_X && !inMassif(nx, nz) ? 999 : TAXI_MAX_DEPTH;
+    const nose = car.u >= 0 ? 1.5 : -1.5;
+    if (massifBlocks(prevX + fx * nose, prevZ + fz * nose, nx + fx * nose, nz + fz * nose)) {
+      // ściana skalna: auto odbija się od niej jak od muru, zamiast wjeżdżać pionowo z rozpędu
+      const hit = Math.abs(car.u);
+      if (hit > 4.5 && this.crashCooldown <= 0) {
+        this.crashCooldown = 0.55;
+        this.crashCount++;
+        this.cameraShake(0.1 + 0.24 * clamp(hit / 22, 0.18, 1), 0.28);
+        audioEngine.playCollision(clamp(hit / 22, 0.18, 1));
+      }
+      car.u = -Math.sign(car.u) * Math.min(1.3, hit * 0.06);
+      car.v = 0;
+      this.taxiYaw = wrapAngle(yaw);
+    } else if (next <= maxCarDepth || next < this.carDepth(prevX, prevZ, fx * dir, fz * dir)) {
       this.taxiX = nx;
       this.taxiZ = nz;
       this.taxiYaw = wrapAngle(yaw);
@@ -10528,7 +10542,7 @@ export class GameEngine {
   }
 
   private carDepth(x: number, z: number, dx: number, dz: number): number {
-    return this.currentWaterHeight - Math.min(getTerrainHeight(x, z), getTerrainHeight(x + dx, z + dz));
+    return this.waterAt(x + dx, z + dz) - Math.min(getTerrainHeight(x, z), getTerrainHeight(x + dx, z + dz));
   }
 
   /** Ratunek: kilka sekund z gazem w dole albo w klinie → auto ląduje na najbliższym wolnym miejscu. */
