@@ -73,6 +73,9 @@ export const ATMOSPHERE = {
   uAtFog: { value: new THREE.Color(PALETTE.fog) },
   /** Barwa nieba kilkanaście stopni nad horyzontem: w nią, a nie w jasny horyzont, rozpływają się wysokie góry. */
   uAtUp: { value: new THREE.Color(PALETTE.fog) },
+  /** Zachmurzenie całkowite: 0 = obłoki na błękicie, 1 = jednolity pułap w kolorze mgły (deszcz, burza solna). */
+  uAtVeil: { value: 0 },
+  uAtDeck: { value: new THREE.Color(PALETTE.fog) },
   uAtDensity: { value: FOG_DENSITY as number },
   /** Stosunek koloru mgły do domyślnej — barwi niebo zgodnie z pogodą. */
   uAtTint: { value: new THREE.Color(1, 1, 1) },
@@ -130,6 +133,8 @@ float vnoise(vec2 p) {
 export const ATMOSPHERE_GLSL = /* glsl */ `
 uniform vec3 uAtFog;
 uniform vec3 uAtUp;
+uniform float uAtVeil;
+uniform vec3 uAtDeck;
 uniform float uAtDensity;
 uniform float uAtClear;
 uniform vec3 uAtSunDir;
@@ -198,7 +203,7 @@ vec3 skyGradient(vec3 d, vec3 zenith, vec3 horizon) {
   c = mix(c, top, smoothstep(0.06, 0.62, h));
   float s = max(dot(d, uAtSunDir), 0.0);
   c += uAtSunColor * vec3(1.0, 0.70, 0.40) * (pow(s, 26.0) * 0.42 + pow(s, 5.0) * 0.12) * uAtClear;
-  return c;
+  return mix(c, uAtDeck, uAtVeil * smoothstep(0.0, 0.12, h));
 }
 `;
 
@@ -1348,6 +1353,13 @@ void main() {
     vec3 bandC = mix(uCloudShade * vec3(0.62, 0.70, 0.86), uSunColor * vec3(0.95, 0.50, 0.28), pow(sd, 2.2) * uAtClear + 0.12) * uAtTint;
     col = mix(col, bandC, band * 0.22);
     }
+  }
+
+  // pulap: przy pelnym zachmurzeniu blekit i obloki znikaja, zostaje poklebiona szarosc w kolorze mgly
+  if (uAtVeil > 0.0 && h > 0.0) {
+    vec2 cp = dir.xz / (h + 0.42);
+    float lump = cloudFbm(cp * 1.4 + uTime * vec2(0.012, 0.006)) * 0.65 + vnoise(cp * 5.3 + uTime * vec2(0.02, 0.01)) * 0.35;
+    col = mix(col, uAtDeck * mix(1.12, 0.80, smoothstep(0.25, 0.75, lump) * smoothstep(0.03, 0.4, h)), uAtVeil * smoothstep(0.0, 0.09, h));
   }
 
   // trzy pasma odleglych wzgorz doliny — kazde blizsze ciemniejsze

@@ -7277,6 +7277,10 @@ export class GameEngine {
       THREE.MathUtils.lerp(this.todHorizon.g * tint.g * 0.72, top(this.todZenith.g, tint.g), 0.32),
       THREE.MathUtils.lerp(this.todHorizon.b * tint.b * 0.7, top(this.todZenith.b, tint.b), 0.32),
     );
+    // deszcz i burza zasnuwają całe niebo, mgła tylko je przyćmiewa; góry i domy giną wtedy w tym samym kolorze co pułap
+    const veil = Math.max(0.94 * this.saltStormBlend, 0.88 * this.wxRain, 0.55 * THREE.MathUtils.smoothstep(this.wxFogDensity, 0.004, 0.0076));
+    ATMOSPHERE.uAtVeil.value = veil;
+    up.lerp(ATMOSPHERE.uAtDeck.value.copy(this.outdoorFog.color).multiplyScalar(1 + 0.22 * this.wxRain * (1 - night)), veil);
     const sky = this.exterior.skyMaterial.uniforms;
     (sky.uSunDirection.value as THREE.Vector3).copy(this.todSunDir);
     (sky.uSunColor.value as THREE.Color).copy(ATMOSPHERE.uAtSunColor.value);
