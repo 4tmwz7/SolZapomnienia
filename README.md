@@ -41,7 +41,7 @@ Najpierw `npm install` i `npm run build` w katalogu głównym. Pliki lądują w 
 
 ### Aktualizacje
 
-Od wersji po 1.4.0 gra sama szuka nowego wydania przy starcie, pobiera je w tle i pokazuje to na ekranie tytułowym.
+Od wersji 1.5.0 gra sama szuka nowego wydania przy starcie, pobiera je w tle i pokazuje to na ekranie tytułowym.
 
 - **Windows i Linux:** plik gry podmienia się na nowy, a nowa wersja rusza przy następnym uruchomieniu albo od razu po kliknięciu. Nazwa pliku zostaje stara, żeby skróty dalej działały.
 - **Android:** po pobraniu trzeba kliknąć „Zainstaluj” i potwierdzić w oknie systemu.
