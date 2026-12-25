@@ -1486,6 +1486,8 @@ function bootstrap(): void {
         engine.setWaterLevel(save.waterLevel, true);
         if (save.currentInterior && INTERIORS[save.currentInterior]) {
           engine.enterInterior(save.currentInterior);
+          // kopalnia ma dziesięć kilometrów chodników: gracz wraca tam, gdzie zapisał, a nie pod szyb
+          if (save.currentInterior === 'kopalnia_s47') engine.teleportInterior(save.playerX, save.playerZ);
         } else if (engine.interiorId) {
           engine.exitInterior(save.playerX, save.playerZ);
         } else {
