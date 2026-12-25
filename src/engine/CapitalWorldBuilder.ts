@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { TileLoader } from './arrival';
 import { makeShrub } from './SceneBuilder';
 import { makeTwigs } from './ProceduralTextures';
-import { STREET_HALF, VILLAGES, villageFree, villageLots, villageStreets, type VillageLot, type VillagePlan } from '../data/villages';
+import { STREET_HALF, VILLAGES, villageFree, villageLots, villageRibbons, villageStreets, type VillageLot, type VillagePlan } from '../data/villages';
 import { leafMaterial, treeKit, type TreeItem, type Wood } from './landTrees';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patchLanes } from './paving';
@@ -2212,7 +2212,7 @@ class ChunkBuilder {
     const { x, z } = v;
     const h = (px: number, pz: number): number => meshHeight(px, pz);
     const y = h(x, z);
-    villageStreets(v).forEach((s, i) => {
+    villageRibbons(v).forEach((s, i) => {
       this.surf.strip(s.map(([lx, lz]) => [x + lx, z + lz] as const), STREET_HALF, 0x8a775a, 0.2 + i * 0.012, h);
     });
     for (const lot of villageLots(v)) this.homestead(v, lot, h);

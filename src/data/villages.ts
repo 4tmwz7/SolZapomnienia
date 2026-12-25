@@ -439,6 +439,28 @@ export function villageStreets(v: VillagePlan): P2[][] {
   return out;
 }
 
+/** Te same ulice do rysowania: koniec, który po ścięciu zakrętu został obok drugiej ulicy, dociągnięty do jej osi. */
+export function villageRibbons(v: VillagePlan): P2[][] {
+  const all = villageStreets(v);
+  const reach = (p: P2, own: number): P2 | null => {
+    let best = 8, at: P2 | null = null;
+    all.forEach((s, j) => {
+      if (j === own) return;
+      for (let i = 1; i < s.length; i++) {
+        const a = s[i - 1], b = s[i], dx = b[0] - a[0], dz = b[1] - a[1];
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+        const q: P2 = [a[0] + dx * t, a[1] + dz * t], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+        if (d < best) [best, at] = [d, q];
+      }
+    });
+    return best > 0.3 ? at : null;
+  };
+  return all.map((s, i) => {
+    const head = reach(s[0], i), tail = reach(s[s.length - 1], i);
+    return [...(head ? [head] : []), ...s, ...(tail ? [tail] : [])];
+  });
+}
+
 /** Odległość lokalnego punktu od osi najbliższej ulicy wsi. */
 export function villageStreetDist(v: VillagePlan, lx: number, lz: number): number {
   let best = Infinity;
