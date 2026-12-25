@@ -2,7 +2,7 @@
  * cityLawn.ts — co w mieście jest wolnym trawnikiem: bez domów, ulic, rzeki i miejsc zarezerwowanych.
  * Osobny moduł, bo pytają o to i podwórka, i krajobraz.
  */
-import { cityAreaAt, CITY_RIVER, CITY_WALK, nearestStreet, onRondo, pavedNear } from '../data/cityStreets';
+import { cityAreaAt, CITY_RIVER, CITY_WALK, nearestStreet, onRail, onRondo, pavedNear } from '../data/cityStreets';
 import { CAPITAL_SERVICE_SPOTS, CITY_PLAZA } from './CapitalWorldBuilder';
 import { cityTurf } from './CityGround';
 import { cityFootprints, onRoadway, type CityRect } from './CityPlan';
@@ -31,7 +31,7 @@ function riverNear(x: number, z: number, d: number): boolean {
 /** Czy koło o promieniu `r` nie zahacza o jezdnię ani chodnik. */
 export function offStreet(x: number, z: number, r: number): boolean {
   // łączniki do A-47 i szosy nie są ulicami miasta, a też przez nie biegną
-  if (onRoadway(x, z, r) || onRondo(x, z, 2.8 + r)) return false;
+  if (onRoadway(x, z, r) || onRondo(x, z, 2.8 + r) || onRail(x, z, 3.2 + r)) return false;
   const n = nearestStreet(x, z, 24 + r);
   if (!n) return true;
   const clear = (s: NonNullable<typeof n>): boolean => s.dist > s.street.width / 2 + CITY_WALK[s.street.kind] + r;
@@ -42,7 +42,7 @@ export function offStreet(x: number, z: number, r: number): boolean {
 
 /** Czy punkt w mieście jest wolny od budynków i obiektów specjalnych. */
 export function cityOpen(x: number, z: number, pad: number): boolean {
-  if (riverNear(x, z, CITY_RIVER.width / 2 + 4 + pad)) return false;
+  if (riverNear(x, z, CITY_RIVER.width / 2 + 4 + pad) || onRail(x, z, 2.4 + pad)) return false;
   const i = Math.floor(x / BLOCK), j = Math.floor(z / BLOCK);
   for (const r of cityFootprints(i, j)) if (x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad) return false;
   for (const [lx, lz, lr] of landmarks()) if (Math.abs(x - lx) < lr + pad && Math.abs(z - lz) < lr + pad && Math.hypot(x - lx, z - lz) < lr + pad) return false;

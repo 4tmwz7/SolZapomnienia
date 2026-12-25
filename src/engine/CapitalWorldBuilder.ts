@@ -37,7 +37,7 @@ import { WILD_LAKES } from '../data/wildlands';
 import { setMassifBase } from './massifTerrain';
 import { MASSIF_RECT } from '../data/massif';
 import { lakeLevelOf, nearRoadDistance, polyDist, wildColor, wildDeck, wildHeight, wildReserved } from './wildTerrain';
-import { CITY_RAIL, CITY_RING, CITY_RING_WIDTH, CITY_RIVER, CITY_SQUARES, CITY_STREETS, inCity, onRondo } from '../data/cityStreets';
+import { CITY_RAIL, CITY_RING, CITY_RING_WIDTH, CITY_RIVER, CITY_SQUARES, CITY_STREETS, inCity, onRail, onRondo } from '../data/cityStreets';
 import { CITY_AREAS, cityAreaAt, nearestStreet, pointInCityPoly, type CityStyle } from '../data/cityStreets';
 import { plotAt } from '../data/landscape';
 import { patchCityGround } from './CityGround';
@@ -1332,6 +1332,7 @@ class ChunkBuilder {
     if ((street && street.dist < street.street.width / 2 + 1 + r) || onRondo(x, z, 1 + r)) return false;
     if (riverDistance(x, z) < CITY_RIVER.width / 2 + 3 + r) return false;
     for (const l of LAKES) if (Math.hypot(x - l.x, z - l.z) < l.r + 8 + r) return false;
+    if (onRail(x, z, 3.2 + r)) return false;
     if (wildReserved(x, z, r)) return false;
     return true;
   }

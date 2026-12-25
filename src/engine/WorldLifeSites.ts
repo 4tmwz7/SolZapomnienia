@@ -7,7 +7,7 @@ import { villageFree, villageLots, type VillagePlan } from '../data/villages';
 import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
 import { inAirport } from '../data/airport';
 import * as STORY from '../data/capitalStory';
-import { CITY_RING, CITY_STREETS, cityAreaAt, inCity, nearestStreet, onRondo } from '../data/cityStreets';
+import { CITY_RING, CITY_STREETS, cityAreaAt, inCity, nearestStreet, onRail, onRondo } from '../data/cityStreets';
 import { WILD_LAKES, WILD_PLACES, WILD_RIVERS, WILD_ROADS, type WildPlace } from '../data/wildlands';
 import {
   CAPITAL_FARM_FIELDS, CAPITAL_SERVICE_SPOTS, CAPITAL_WORLD_HALF,
@@ -267,7 +267,7 @@ class Scene {
 
   free(x: number, z: number, r: number): boolean {
     // `onRoadway` liczy szosom 4 m pobocza
-    return !onRoadway(x, z, r - 4) && !this.world.overlaps(x, z, r, GROUND) && Math.abs(x) < HALF - 5 && Math.abs(z) < HALF - 5;
+    return !onRoadway(x, z, r - 4) && !onRail(x, z, 2.4 + r) && !this.world.overlaps(x, z, r, GROUND) && Math.abs(x) < HALF - 5 && Math.abs(z) < HALF - 5;
   }
 
   /** Najbliższy punkt podwórka wolny od budynków (spirala co 6 m). */

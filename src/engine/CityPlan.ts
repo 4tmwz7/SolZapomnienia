@@ -17,7 +17,7 @@ import { roadAxis, thin } from './wildTerrain';
 import { WILD_ROADS } from '../data/wildlands';
 import { REAL_ESTATE_LIST } from '../data/agriBusiness';
 import {
-  CITY_AREAS, CITY_KEEPS, CITY_LANDMARKS, CITY_OUTLINE, CITY_RAIL, CITY_RIVER, CITY_SQUARES, CITY_STREETS, onRondo,
+  CITY_AREAS, CITY_KEEPS, CITY_LANDMARKS, CITY_OUTLINE, CITY_RAIL, CITY_RIVER, CITY_SQUARES, CITY_STREETS, onRail, onRondo,
   cityAreaAt, nearestStreet, type CityArea, type CityStreet,
 } from '../data/cityStreets';
 
@@ -756,6 +756,7 @@ function dress(plan: BlockPlan, bi: number, bj: number): void {
       const other = nearestStreet(px, pz, 14, n.street.id);
       if ((other && other.dist < other.street.width / 2 + 3) || onRondo(px, pz, 5)) continue;
       if (cityKeepPoints().some((k) => Math.hypot(k.x - px, k.z - pz) < k.r + 4) || riverDist(px, pz) < CITY_RIVER.width / 2 + 6) continue;
+      if (onRail(px, pz, 5)) continue;
       if (plan.parked.some(([qx, qz]) => Math.hypot(qx - px, qz - pz) < 6)) continue;
       plan.parked.push([px, pz, Math.atan2(n.tx, n.tz)]);
     }

@@ -136,6 +136,16 @@ export const CITY_RAIL: CityPoint[] = smoothLine([
   [1450, -900], [2600, -1020], [3500, -1090], [4130, -1040], [5000, -880], [6300, -640], [7600, -720], [8700, -1280], [9900, -1600], [11550, -1750],
 ], false, 40);
 
+/** Czy punkt leży bliżej niż `d` od osi toru: nic tam nie rośnie i nie stoi. */
+export function onRail(x: number, z: number, d: number): boolean {
+  if (z < -1750 - d || z > -600 + d) return false;
+  for (let i = 1; i < CITY_RAIL.length; i++) {
+    const a = CITY_RAIL[i - 1], b = CITY_RAIL[i];
+    if (x > Math.min(a[0], b[0]) - d && x < Math.max(a[0], b[0]) + d && segDist(x, z, a, b) < d) return true;
+  }
+  return false;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  Punkty, placów i ronda, punkty orientacyjne
 // ─────────────────────────────────────────────────────────────────────────────
