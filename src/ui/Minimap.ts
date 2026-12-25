@@ -4,16 +4,17 @@
  * Pieszo: północ u góry. Za kierownicą: kierunek jazdy u góry, auto niżej, a kadr rośnie z prędkością.
  */
 import { cityAreaAt, inCity, nearestStreet } from '../data/cityStreets';
-import { MASSIF_PLACES } from '../data/massif';
+import { AIRPORT_NAME, inAirport } from '../data/airport';
+import { MASSIF_AREA, MASSIF_PEAKS, MASSIF_PLACES } from '../data/massif';
 import { WILD_FORESTS, WILD_PLACES } from '../data/wildlands';
 import { ARTIFACTS, ECHOES, FAST_TRAVEL_STOPS, INTERIORS, REGIONS } from '../data/world';
-import { CAPITAL_SERVICE_SPOTS, PROVINCE_VILLAGES } from '../engine/CapitalWorldBuilder';
+import { CAPITAL_FARM_FIELDS, CAPITAL_SERVICE_SPOTS, PROVINCE_VILLAGES } from '../engine/CapitalWorldBuilder';
 import { cityFootprints, CITY_CELLS, BLOCK } from '../engine/CityPlan';
 import { MOUNTAIN_SUMMIT } from '../engine/MountainZoneBuilder';
 import { navRoute, type NavTurn } from '../engine/NavRoute';
 import { gameStore } from '../systems/GameStore';
 import { WORLD_HALF_SIZE, type GameSnapshot } from '../types/game';
-import { seaTownGap } from '../engine/SeaBuilder';
+import { coastX, seaTownGap } from '../engine/SeaBuilder';
 import { BANDSHELL, FUNFAIR, MARKET, PORT, PROMENADE, SPA, TOWN_STREETS } from '../engine/SeasidePlan';
 import { drawProvince } from './ProvinceMap';
 import { drawRelief, reliefReady, reliefVersion, stepRelief, type ReliefLayer } from './ReliefTiles';
@@ -535,6 +536,34 @@ function townPlace(x: number, z: number): string {
   return 'Kurort „Słone Piaski”';
 }
 
+let areaKey = '';
+let areaHit: { name: string; subtitle: string } | null = null;
+/**
+ * Okolica dla karty miejsca, gdy gracz jest poza doliną i poza miastem. Dla fabuły całe otwarte województwo to
+ * jeden region `solnogrod`, więc karta pokazywała stolicę nawet na środku morza. `null` = zostaje nazwa regionu.
+ */
+export function areaName(x: number, z: number): typeof areaHit {
+  const key = `${Math.round(x / 40)}:${Math.round(z / 40)}`;
+  if (key === areaKey) return areaHit;
+  areaKey = key;
+  const at = (name: string, subtitle: string): typeof areaHit => (areaHit = { name, subtitle });
+  if (x < -9500 && seaTownGap(x, z) < 10 && x > coastX(z) - 60) return at('Kurort „Słone Piaski”', 'Plaża · molo · deptak · wesołe miasteczko');
+  if (x < coastX(z) - 5) return at('Morze Słone', 'Otwarta woda na zachód od województwa');
+  if (insidePoly(x, z, MASSIF_AREA)) {
+    const top = MASSIF_PEAKS.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a));
+    return at('Masyw Śpiącego Górnika', `Najbliższy szczyt: ${top.name}, ${top.h} m n.p.m.`);
+  }
+  if (inAirport(x, z, 40)) return at(AIRPORT_NAME, 'Pas startowy · terminal · hangary');
+  if (inCity(x, z)) return (areaHit = null);
+  for (const v of PROVINCE_VILLAGES) if (Math.hypot(v.x - x, v.z - z) < 320) return at(v.name, 'Wieś w województwie solnogrodzkim');
+  for (const f of WILD_FORESTS) if (insidePoly(x, z, f.poly)) return at(f.name, 'Las w województwie solnogrodzkim');
+  const f = CAPITAL_FARM_FIELDS;
+  if (x > f.minX && x < f.maxX && z > f.minZ && z < f.maxZ) return at('Pola „Złotego Kłosa”', '203 km² ziemi gospodarstwa rolnego');
+  let near = '', d = 2600;
+  for (const v of PROVINCE_VILLAGES) if (Math.hypot(v.x - x, v.z - z) < d) [near, d] = [v.name, Math.hypot(v.x - x, v.z - z)];
+  return at('Ziemia Solnogrodzka', near ? `Okolice: ${near}` : 'Pola, łąki i lasy województwa');
+}
+
 /** Gdzie jest gracz: ulica, miejsce, wieś, las albo region. */
 export function placeName(s: GameSnapshot): string {
   const { playerX: x, playerZ: z } = s;
@@ -542,6 +571,7 @@ export function placeName(s: GameSnapshot): string {
   const street = nearestStreet(x, z, 24);
   if (street?.street.name) return street.street.name;
   if (x < -9500 && seaTownGap(x, z) < 10) return townPlace(x, z);
+  if (x < coastX(z) - 5) return 'Morze Słone';
   let best = '', near = Infinity;
   for (const [name, px, pz, r] of [
     ...WILD_PLACES.map((p) => [p.name.split(/[(,]/)[0].trim(), p.x, p.z, p.r + 60] as const),
@@ -552,6 +582,7 @@ export function placeName(s: GameSnapshot): string {
     if (d < r && d < near) [best, near] = [name, d];
   }
   if (best) return best;
+  if (inAirport(x, z, 40)) return AIRPORT_NAME;
   if (inCity(x, z)) return cityAreaAt(x, z)?.name || 'Solnogród';
   for (const f of WILD_FORESTS) if (insidePoly(x, z, f.poly)) return f.name;
   let village = '', vd = 2600;
@@ -559,6 +590,7 @@ export function placeName(s: GameSnapshot): string {
     const d = Math.hypot(v.x - x, v.z - z);
     if (d < vd) [village, vd] = [v.name, d];
   }
+  if (insidePoly(x, z, MASSIF_AREA)) return 'Masyw Śpiącego Górnika';
   return village ? `okolice: ${village}` : 'Ziemia Solnogrodzka';
 }
 

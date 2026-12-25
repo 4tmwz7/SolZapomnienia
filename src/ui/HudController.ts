@@ -130,6 +130,7 @@ import { STORY_TITLES, isStoryFinished, resolveStoryEnding, type StoryEnding } f
 import { addFoundThing } from '../data/foundThings';
 import { storyRecap } from '../data/recap';
 import { drawProvince } from './ProvinceMap';
+import { areaName } from './Minimap';
 import { navRoute } from '../engine/NavRoute';
 import { SEA_MAP } from '../engine/SeaBuilder';
 import { CITY_AREAS, CITY_RIVER } from '../data/cityStreets';
@@ -1687,8 +1688,9 @@ export class HudController {
     const explo = this.store.exploration;
     const interior = s.currentInterior ? this.interiorById.get(s.currentInterior) : undefined;
     const region = this.regionById.get(s.currentRegion);
-    const name = interior?.name ?? region?.name ?? s.currentRegion;
-    const subtitle = interior?.subtitle ?? region?.subtitle ?? '';
+    const area = !interior && s.currentRegion === 'solnogrod' ? areaName(s.playerX, s.playerZ) : null;
+    const name = interior?.name ?? area?.name ?? region?.name ?? s.currentRegion;
+    const subtitle = interior?.subtitle ?? area?.subtitle ?? region?.subtitle ?? '';
     const water = WATER_LABELS[s.waterLevel] ?? WATER_LABELS[3];
     const goal = explo ? null : this.objective;
     const muted = this.audio.isMuted;
