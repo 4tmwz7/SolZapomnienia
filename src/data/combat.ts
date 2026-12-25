@@ -511,6 +511,7 @@ export const COURIER_PACKAGES: readonly string[] = [
   'Przesyłka polecona (pilna)',
 ];
 
+/** Bramki stoją na osi szos doliny: wyścig nie może prowadzić przez rzekę ani przez podwórza. */
 export const RALLY_STAGES: readonly RallyStageDef[] = [
   {
     id: 'odcinek_1',
@@ -518,11 +519,11 @@ export const RALLY_STAGES: readonly RallyStageDef[] = [
     subtitle: 'Szybki przejazd brzegiem przez mostek do stacji CPN',
     rewardZloty: 1500,
     gates: [
-      { x: 35, z: -304 },
-      { x: 96, z: -296 },
-      { x: 156, z: -288 },
-      { x: 204, z: -280 },
-      { x: 245, z: -252 },
+      { x: 35, z: -307 },
+      { x: 96, z: -292 },
+      { x: 156, z: -280.5 },
+      { x: 204, z: -273.5 },
+      { x: 250, z: -261 },
     ],
   },
   {
@@ -531,11 +532,12 @@ export const RALLY_STAGES: readonly RallyStageDef[] = [
     subtitle: 'Techniczny sprint od CPN pod betonową ścianę Zapory 47',
     rewardZloty: 2200,
     gates: [
-      { x: 190, z: -310 },
-      { x: 163, z: -342 },
-      { x: 68, z: -460 },
-      { x: 46, z: -490 },
-      { x: 16, z: -536 },
+      { x: 136, z: -284 },
+      { x: 33, z: -326 },
+      { x: 24, z: -417 },
+      { x: 37, z: -468 },
+      { x: 60, z: -514 },
+      { x: 30, z: -552 },
     ],
   },
   {
@@ -544,11 +546,13 @@ export const RALLY_STAGES: readonly RallyStageDef[] = [
     subtitle: 'Długi oes od Starego Przypławia pod Radar R-47 i z powrotem',
     rewardZloty: 3000,
     gates: [
-      { x: 119, z: -294 },
-      { x: 248, z: -282 },
-      { x: 402, z: -352 },
-      { x: 486, z: -422 },
-      { x: 224, z: -278 },
+      { x: 118, z: -287 },
+      { x: 240, z: -265.5 },
+      { x: 306, z: -284 },
+      { x: 405, z: -348 },
+      { x: 491, z: -415 },
+      { x: 341, z: -298 },
+      { x: 222, z: -271 },
     ],
   },
 ];

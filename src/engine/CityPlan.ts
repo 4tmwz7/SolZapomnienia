@@ -161,6 +161,8 @@ function laneGrid(): Map<number, Seg[]> {
   add(AIRPORT_MAP.road, 9 / 2 + 3);
   add(SEA_ROAD.map(([x, z]): V2 => [x, z]), 5.4 + 4);
   for (const pts of CAPITAL_LINK_ROADS) add(pts.map(([x, z]): V2 => [x, z]), 6.4 + 4);
+  // zjazd z obwodnicy do gospodarstwa „Złoty Kłos”
+  add([[6120, 2300], [6120, 2800]], 3.4 + 2);
   return grid;
 }
 

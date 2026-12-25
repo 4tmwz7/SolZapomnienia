@@ -4185,7 +4185,7 @@ export const CAPITAL_CARGO_RUNS: CapitalCargoRun[] = [
     toName: 'Kopalnia Soli S-47, brama główna',
     toX: 84,
     toZ: -2505,
-    timeLimitSec: 360,
+    timeLimitSec: 640,
     rewardZloty: 24000,
     saltBonus: 35,
     maxBumps: 1,

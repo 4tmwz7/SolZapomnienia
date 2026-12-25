@@ -7,7 +7,7 @@ import { AIRPORT_MAP } from '../data/airport';
 import { CITY_STREETS } from '../data/cityStreets';
 import { WILD_ROADS } from '../data/wildlands';
 import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
-import { PROVINCE_VILLAGES } from './CapitalWorldBuilder';
+import { CAPITAL_FARM_FIELDS, CAPITAL_RING, PROVINCE_VILLAGES } from './CapitalWorldBuilder';
 import { HIGHWAY_X, HIGHWAY_Z_END, HIGHWAY_Z_START } from './HighwayZoneBuilder';
 import { MOUNTAIN_ROAD } from './MountainZoneBuilder';
 import { PathFinder, RoadGraph, roadSources, type Nearest, type RoadSource } from './RoadGraph';
@@ -15,6 +15,7 @@ import { SEA_ROAD } from './SeaBuilder';
 import { TOWN_STREETS } from './SeasidePlan';
 import { TERRAIN_CORRIDORS } from './Terrain';
 import { roadAxis } from './wildTerrain';
+import { FARM_BRIDGES, farmTrack } from './landTerrain';
 
 /** Drogi spoza danych miasta i dzikich terenów — wspólne dla ruchu ulicznego i nawigacji. */
 export function extraRoads(): RoadSource[] {
@@ -156,6 +157,21 @@ class NavRoute {
     for (let z = 5100; z <= 14320; z += 30) rim.skraj.push(alongX(-5, z));
     for (let x = -4800; x <= 7640; x += 30) rim.poludnie.push(alongZ(9, x));
     for (const [id, pts] of Object.entries(rim)) track(`polna_${id}`, pts, 9);
+    // siatka dróg „Złotego Kłosa”: bez niej z miasta do Jodłowa GPS prowadził czterdzieści kilometrów dookoła pól
+    const F = CAPITAL_FARM_FIELDS, line = (x0: number, z0: number, x1: number, z1: number): Array<[number, number]> => {
+      const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 100));
+      return Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, z0 + ((z1 - z0) * i) / n]);
+    };
+    for (let n = FARM_BRIDGES.first; n <= FARM_BRIDGES.last; n++) {
+      const x = farmTrack(n);
+      const pts = line(x, x === 6120 ? CAPITAL_RING.maxZ : F.minZ + 10, x, F.maxZ);
+      // za południową miedzą droga idzie dalej lasem, o niecałe 200 m w bok
+      if (n >= -4 && n <= 7) pts.push(...line(x, F.maxZ, alongX(n, F.maxZ)[0], F.maxZ).slice(1), ...Array.from({ length: 12 }, (_, i) => alongX(n, F.maxZ + (i + 1) * 110)));
+      track(`pola_ns_${n}`, pts, 9);
+    }
+    // wzdłuż rzeki (z = 4000) drogi nie ma
+    for (let z = Math.ceil(F.minZ / 1000) * 1000; z <= F.maxZ; z += 1000) if (z !== 4000) track(`pola_ew_${z}`, line(F.minX + 5, z, F.maxX - 100, z), 9);
+    track('pola_zachod', [...line(-4769, 5000, F.minX + 5, 5000)], 9);
     // szosy doliny: bez nich trasa szła prostą kreską od wsi do zapory, przez murki i drzewa
     for (const c of TERRAIN_CORRIDORS) {
       if (c.kind !== 'road') continue;

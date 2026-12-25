@@ -92,7 +92,7 @@ export function roadEdge(x: number, z: number): number {
   // polne drogi w lesie (ta sama siatka co w CapitalWorldBuilder)
   const k = Math.round((x - 300) / 1000);
   const m = Math.round((z - 700) / 1500);
-  const inFarm = x >= LAND_FIELDS.minX && z >= LAND_FIELDS.minZ && z <= LAND_FIELDS.maxZ;
+  const inFarm = x >= LAND_FIELDS.minX && z >= LAND_FIELDS.minZ && z <= LAND_FIELDS.maxZ + 8; // z = 13000 to ostatnia droga
   if (!inFarm) {
     best = Math.min(best, Math.abs(x - (k * 1000 + 300 + 70 * Math.sin(z / 310 + k))) - 2.3);
     best = Math.min(best, Math.abs(z - (m * 1500 + 700 + 80 * Math.sin(x / 410 + m))) - 2.3);

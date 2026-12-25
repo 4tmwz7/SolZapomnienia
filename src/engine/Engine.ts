@@ -129,6 +129,7 @@ import { isInsideHighwayBounds } from './HighwayZoneBuilder';
 import { inMountainGully, getMountainDeckHeight, isInsideMountainBounds } from './MountainZoneBuilder';
 import { inMassif, lakeAt, massifBlocks, queryRoadLine, queryTrailLine, lineHit } from './massifTerrain';
 import { MASSIF_CACHES } from '../data/massif';
+import { PROVINCE_STOPS, reachable } from '../data/fares';
 import { CAPITAL_SERVICE_SPOTS, CAPITAL_WORLD_HALF } from './CapitalWorldBuilder';
 import { setCityNight, setCityQuality } from './CityArchitecture';
 import { navRoute } from './NavRoute';
@@ -344,6 +345,8 @@ const TAXI_MAX_DEPTH = 0.5;
 const TAXI_EXIT_SPEED = 4;
 const TAXI_ARRIVE_RADIUS = 16;
 const TAXI_MIN_FARE_DIST = 120;
+/** dopłata za każdy kilometr trasy powyżej 800 m [zł] */
+const FARE_PER_KM = 1000;
 const TAXI_TIP = 400;
 const TAXI_NEXT_FARE_DELAY = 2;
 const ARROW_YAW_SPEED = 2.1;
@@ -358,7 +361,9 @@ const TAXI_DESTINATIONS: ReadonlyArray<{ name: string; x: number; z: number; acc
   { name: 'Baza R-47', x: 490, z: -420, accessibleAtWater: 3 },
   { name: 'Zakład Karny „Solnik”', x: -285, z: 175, accessibleAtWater: 2 },
   { name: 'Zatopiona Stacja', x: 235, z: 15, accessibleAtWater: 2 },
+  ...PROVINCE_STOPS.map(([name, x, z]) => ({ name, x, z, accessibleAtWater: 3 as WaterLevel })),
 ];
+const PARCEL_STOPS = [...COURIER_STOPS, ...PROVINCE_STOPS.map(([name, x, z]) => ({ name, x, z }))];
 
 const TAXI_PASSENGERS = [
   'Pani Halina z siatkami',
@@ -9952,8 +9957,8 @@ export class GameEngine {
   /** Rozpoczyna wybrane Zlecenie Kurierskie (działa także na WSK-125!). */
   startCourierJob(): void {
     if (!this.taxiBoarded) return;
-    const pool = COURIER_STOPS.map((s, i) => ({ s, i, dist: Math.hypot(s.x - this.taxiX, s.z - this.taxiZ) }))
-      .filter((c) => c.dist > 110);
+    const pool = reachable(PARCEL_STOPS.map((s, i) => ({ s, i, dist: Math.hypot(s.x - this.taxiX, s.z - this.taxiZ) }))
+      .filter((c) => c.dist > 110));
     if (pool.length === 0) return;
     const fresh = pool.filter((c) => c.i !== this.courierLastStop);
     const from = fresh.length > 0 ? fresh : pool;
@@ -9969,6 +9974,9 @@ export class GameEngine {
       timeLeftSec: pick.dist / 16 + 12,
     };
     this.courierJob = job;
+    const road = this.routeLength(pick.dist);
+    job.timeLeftSec = road / 16 + 12;
+    job.rewardZloty += FARE_PER_KM * THREE.MathUtils.clamp(Math.round(road / 100 - 8) / 10, 0, 15);
     this.callbacks.onCourierJobStart?.(job);
     this.updateGpsVisual();
   }
@@ -10156,9 +10164,9 @@ export class GameEngine {
       this.callbacks.onTaxiDeniedWsk?.();
       return;
     }
-    const pool = TAXI_DESTINATIONS.map((d, i) => ({ d, i, dist: Math.hypot(d.x - this.taxiX, d.z - this.taxiZ) })).filter(
+    const pool = reachable(TAXI_DESTINATIONS.map((d, i) => ({ d, i, dist: Math.hypot(d.x - this.taxiX, d.z - this.taxiZ) })).filter(
       (c) => c.d.accessibleAtWater >= this.waterLevelValue && c.dist > TAXI_MIN_FARE_DIST,
-    );
+    ));
     if (pool.length === 0) return;
     const fresh = pool.filter((c) => c.i !== this.taxiLastDestination);
     const from = fresh.length > 0 ? fresh : pool;
@@ -10174,7 +10182,16 @@ export class GameEngine {
       rewardZloty: Math.round((baseReward * vDef.fareMult) / 50) * 50,
       timeLeftSec: pick.dist / 13 + 10,
     };
+    const road = this.routeLength(pick.dist);
+    this.taxiFare.timeLeftSec = road / 13 + 10;
+    this.taxiFare.rewardZloty += FARE_PER_KM * THREE.MathUtils.clamp(Math.round(road / 100 - 8) / 10, 0, 15);
     this.updateGpsVisual();
+  }
+
+  /** Długość trasy po drogach do bieżącego celu; bez trasy (woda, bezdroże) liczy się odległość w linii prostej. */
+  private routeLength(straight: number): number {
+    this.updateGpsVisual();
+    return navRoute.active ? Math.max(straight, navRoute.length) : straight;
   }
 
   private updateTaxiFare(dt: number): void {
