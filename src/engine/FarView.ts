@@ -15,7 +15,8 @@ import { coastX, SEA_Y } from './SeaBuilder';
 import { CITY_RING, inCity, cityAreaAt } from '../data/cityStreets';
 import { CROP_COLORS, LAND_PONDS, LAND_RIVER, LAND_STREAMS, LAND_WOODS, plotAt } from '../data/landscape';
 import { woodAt } from './landTerrain';
-import { inWildForest } from './wildTerrain';
+import { inWildForest, noise, smooth } from './wildTerrain';
+import { applyAtmosphere } from './Shaders';
 import { FAR_TINT, treeKit } from './landTrees';
 
 export interface FarView {
@@ -215,6 +216,63 @@ export function buildFarView(parent: THREE.Object3D): FarView {
   trash.push(geo, map, landMat);
   yield;
 
+  // Kraj za granicą mapy: zaczyna się na wysokości ostatniego kafla i przechodzi w dalekie wzgórza. Nie da się tam wejść,
+  // ale bez niego na skraju świata stała ciemna ściana albo ziała pustka.
+  const EDGE = 15000;
+  const roll = (x: number, z: number): number => (noise(x / 420, z / 420, 611) - 0.5) * 70 + (noise(x / 150, z / 150, 612) - 0.5) * 14;
+  /** Punkt `d` metrów za granicą: `at` leży na krawędzi, a kolejne pierścienie to coraz większe kwadraty. */
+  const beyond = (ax: number, az: number, edge: number, d: number): [number, number, number] => {
+    const k = 1 + d / EDGE, x = ax * k, z = az * k;
+    const hills = 7.4 + 0.9 * (260 + 180 * Math.sin(x * 0.00055) * Math.cos(z * 0.00048) + 95 * Math.sin((x + z) * 0.0011));
+    const t = smooth(d / 2800);
+    return [x, edge * (1 - t) + hills * t + roll(x, z) * Math.min(1, d / 450) * (1 - t * 0.5), z];
+  };
+  const landMats = applyAtmosphere(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  trash.push(landMats);
+  const paint = new THREE.Color(), other = new THREE.Color();
+  const patch = (x: number, z: number): number => noise(x / 330, z / 330, 613);
+  /** Trzy lądowe boki; zachodni i dolne końce pozostałych zasłania morze. */
+  const sides: Array<(u: number) => [number, number]> = [(u) => [EDGE, u], (u) => [-u, EDGE], (u) => [u, -EDGE]];
+  const outskirts: number[] = [];
+  for (const side of sides) {
+    for (const [step, rings] of [[20, [-6, 0, 18, 45, 85, 135]], [100, [95, 180, 300, 480, 740, 1080, 1520, 2100, 2800, 3600]]] as const) {
+      const cols = (EDGE * 2) / step, w = rings.length;
+      const p: number[] = [], c: number[] = [], ix: number[] = [];
+      for (let i = 0; i <= cols; i++) {
+        if (i % 60 === 0) yield;
+        const [ax, az] = side(-EDGE + i * step);
+        const dry = ax > coastX(az) - 30;
+        const edge = dry ? ground(ax, az) : SEA_Y - 14;
+        rings.forEach((d, k) => {
+          let [x, y, z] = beyond(ax, az, edge, Math.max(0, d));
+          if (!dry) y = SEA_Y - 14;
+          else if (k === 0) y -= step === 20 ? 0.5 : 2.5;
+          if (d < 0) { x = ax * (1 + d / EDGE); z = az * (1 + d / EDGE); }
+          p.push(x, y, z);
+          const f = patch(x, z);
+          paint.set(0x55663a).lerp(other.set(0x75794a), smooth((noise(x / 90, z / 90, 614) - 0.3) * 1.6));
+          if (f > 0.56) paint.lerp(other.set(0x3b4a2e), smooth((f - 0.56) * 9));
+          else if (f < 0.4) paint.lerp(other.set(noise(x / 700, z / 700, 615) > 0.5 ? 0x8a7a42 : 0x5b4a34), smooth((0.4 - f) * 9) * 0.8);
+          c.push(paint.r, paint.g, paint.b);
+          if (step === 100 && dry && k > 0 && d < 2200 && f > 0.6) for (let q = 0; q < (d < 200 ? 1 : d < 800 ? 4 : 3); q++) outskirts.push(ax, az, edge, d + hash(i, k * 3 + q) * (d < 800 ? 130 : 320), hash(k, i));
+        });
+        if (i === cols) continue;
+        for (let k = 0; k + 1 < w; k++) {
+          const a = i * w + k;
+          ix.push(a, a + w, a + 1, a + 1, a + w, a + w + 1);
+        }
+      }
+      const skirt = new THREE.BufferGeometry();
+      skirt.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+      skirt.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+      skirt.setIndex(ix);
+      skirt.computeVertexNormals();
+      group.add(new THREE.Mesh(skirt, landMats));
+      trash.push(skirt);
+      yield;
+    }
+  }
+
   // lasy: kępy koron w kaflach 5 × 5 km
   const kit = treeKit();
   const clumpMat = holed(new THREE.MeshLambertMaterial({ map: (kit.farMat as THREE.MeshLambertMaterial).map, vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide }));
@@ -237,6 +295,11 @@ export function buildFarView(parent: THREE.Object3D): FarView {
       if (!list) tiles.set(key, (list = []));
       list.push(x, ground(x, z) - 3.5, z, h, own === 'bor' ? 0 : own === 'brzezina' ? 2 : 3);
     }
+  }
+  for (let i = 0; i < outskirts.length; i += 5) {
+    const [x, y, z] = beyond(outskirts[i], outskirts[i + 1], outskirts[i + 2], outskirts[i + 3]);
+    const key = `${Math.floor(x / 5000)}:${Math.floor(z / 5000)}`;
+    (tiles.get(key) ?? tiles.set(key, []).get(key)!).push(x, y - 2, z, outskirts[i + 4], outskirts[i + 4] > 0.6 ? 0 : 3);
   }
   const fm = new THREE.Matrix4();
   const tint = new THREE.Color();
