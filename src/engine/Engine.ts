@@ -7264,6 +7264,14 @@ export class GameEngine {
     const glare = 1 - 0.7 * night;
     ATMOSPHERE.uAtSunDir.value.copy(this.todSunDir);
     ATMOSPHERE.uAtSunColor.value.copy(_sunBase).multiply(this.todSunTint).multiplyScalar(glare);
+    // to samo mieszanie co `skyGradient` ok. 14 stopni nad horyzontem
+    const tint = ATMOSPHERE.uAtTint.value, up = ATMOSPHERE.uAtUp.value;
+    const top = (z: number, t: number): number => z * (0.25 + 0.75 * t);
+    up.setRGB(
+      THREE.MathUtils.lerp(this.todHorizon.r * tint.r * 0.76, top(this.todZenith.r, tint.r), 0.32),
+      THREE.MathUtils.lerp(this.todHorizon.g * tint.g * 0.72, top(this.todZenith.g, tint.g), 0.32),
+      THREE.MathUtils.lerp(this.todHorizon.b * tint.b * 0.7, top(this.todZenith.b, tint.b), 0.32),
+    );
     const sky = this.exterior.skyMaterial.uniforms;
     (sky.uSunDirection.value as THREE.Vector3).copy(this.todSunDir);
     (sky.uSunColor.value as THREE.Color).copy(ATMOSPHERE.uAtSunColor.value);

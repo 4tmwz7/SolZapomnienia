@@ -71,6 +71,8 @@ export const HEIGHT_DECODE = { scale: 16, offset: -4 } as const;
 export const ATMOSPHERE = {
   uAtTime: { value: 0 },
   uAtFog: { value: new THREE.Color(PALETTE.fog) },
+  /** Barwa nieba kilkanaście stopni nad horyzontem: w nią, a nie w jasny horyzont, rozpływają się wysokie góry. */
+  uAtUp: { value: new THREE.Color(PALETTE.fog) },
   uAtDensity: { value: FOG_DENSITY as number },
   /** Stosunek koloru mgły do domyślnej — barwi niebo zgodnie z pogodą. */
   uAtTint: { value: new THREE.Color(1, 1, 1) },
@@ -127,6 +129,7 @@ float vnoise(vec2 p) {
 
 export const ATMOSPHERE_GLSL = /* glsl */ `
 uniform vec3 uAtFog;
+uniform vec3 uAtUp;
 uniform float uAtDensity;
 uniform float uAtClear;
 uniform vec3 uAtSunDir;
@@ -149,6 +152,7 @@ vec3 atmosColor(vec3 rd) {
   vec3 cool = uAtFog * mix(vec3(0.92, 0.96, 1.0), vec3(0.50, 0.66, 0.92), uAtClear);
   vec3 warm = uAtFog * mix(vec3(1.0), vec3(1.34, 1.02, 0.70), uAtClear);
   vec3 c = mix(cool, warm, smoothstep(0.12, 0.98, side));
+  c = mix(c, uAtUp, smoothstep(0.03, 0.30, rd.y) * 0.85);
   c += uAtSunColor * vec3(1.0, 0.72, 0.42) * (pow(s, 10.0) * 0.34 + pow(s, 3.0) * 0.07) * uAtClear;
   return c;
 }
