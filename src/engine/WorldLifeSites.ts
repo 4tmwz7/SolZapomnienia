@@ -19,6 +19,7 @@ import { cityLook, summerLook, CROWD_PLAY, CROWD_SIT, CROWD_SIT_GROUND, CROWD_ST
 import { mulberry32 } from './models/MeshKit';
 import { SEA_ROAD, seaDepth, seaTownGap } from './SeaBuilder';
 import { roadEdge, waterEdge } from './landTerrain';
+import { HILL_SHOPS, hillAt } from '../data/hillShops';
 import { getTerrainHeight, TERRAIN_CORRIDORS } from './Terrain';
 import { WATER_HEIGHTS } from '../types/game';
 import type { PropKind, Species } from './WorldLifeModels';
@@ -627,7 +628,12 @@ class Scene {
   private services(): void {
     for (const s of CAPITAL_SERVICE_SPOTS) {
       if (!this.here(s.x, s.z)) continue;
-      if (s.kind === 'shop') this.queue(s.x + 2.2, s.z + 0.9, 1, 0, 6);
+      const gs = HILL_SHOPS.find((h) => h.id === s.id);
+      if (gs) {
+        // sklep przy szosie stoi pod kątem: kolejka ustawia się wzdłuż jego frontu
+        const a = hillAt(gs, 2.2, 0.9), b = hillAt(gs, 3.2, 0.9);
+        this.queue(a.x, a.z, b.x - a.x, b.z - a.z, 6);
+      } else if (s.kind === 'shop') this.queue(s.x + 2.2, s.z + 0.9, 1, 0, 6);
       else if (s.kind === 'cpn') {
         this.talk(s.x - 4, s.z + 3, 2);
         this.critter('dog', s.x - 6, s.z + 4, 'idle');
@@ -828,7 +834,7 @@ class Scene {
     for (let q = 0; q < 4; q++) {
       const x = X + (q % 2) * 125 + 30 + r() * 65, z = Z + Math.floor(q / 2) * 125 + 30 + r() * 65;
       const theme = Math.floor(r() * 8);
-      const clear = this.free(x, z, 3);
+      const clear = this.free(x, z, 3) && roadEdge(x, z) > 4;
       if (seaTownGap(x, z) < 60) continue; // zwierzęta trzymają się z dala od miasteczka
       if (theme === 0 && clear) this.flock('deer', x, z, 3, 7, 'flee');
       else if (theme === 1) {
