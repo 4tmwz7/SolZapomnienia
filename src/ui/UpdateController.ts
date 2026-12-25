@@ -126,7 +126,7 @@ export class UpdateController {
           text = `${news}: pobieranie się nie udało`;
           button = ['download', 'Spróbuj ponownie'];
         } else if (this.asked) {
-          text = `Wersja ${this.version}. Nie udało się sprawdzić aktualizacji, zobacz, czy jest internet`;
+          text = `Wersja ${this.version}. Nie udało się sprawdzić aktualizacji. Zobacz, czy jest internet, albo spróbuj później`;
           button = ['check', 'Spróbuj ponownie'];
         }
         break;

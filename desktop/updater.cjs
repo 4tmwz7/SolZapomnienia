@@ -103,7 +103,8 @@ async function check() {
       page: `https://github.com/${REPO}/releases/tag/v${version}`,
     };
     set({ phase: gameFile() ? 'available' : 'manual', ...asset.info });
-  } catch {
+  } catch (err) {
+    console.error('aktualizacje:', err.message);
     set({ phase: 'error', step: 'check' });
   } finally {
     timer.stop();
@@ -165,6 +166,7 @@ async function download() {
     }
     set({ phase: 'ready', ...asset.info });
   } catch (err) {
+    console.error('aktualizacje:', err.message);
     // katalog tylko do odczytu albo pełny dysk: ponawianie nic nie da, zostaje pobranie ręczne
     if (['EACCES', 'EPERM', 'EROFS', 'ENOSPC', 'EBUSY'].includes(err.code)) set({ phase: 'manual', ...asset.info });
     else set({ phase: 'error', step: 'download', ...asset.info });
