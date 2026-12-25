@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
         }
-        updater = new Updater(ownVersion(), Updater.API, Updater.FILES, new File(getCacheDir(), "aktualizacja.apk"),
+        updater = new Updater(ownVersion(), Updater.API, Updater.FILES, new File(getCacheDir(), "aktualizacja/gra.apk"),
                 news -> runOnUiThread(() -> {
                     if (web != null) web.evaluateJavascript("window.solUpdate && window.solUpdate(" + news + ")", null);
                 }));

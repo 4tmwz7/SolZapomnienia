@@ -89,6 +89,7 @@ final class Updater {
             if (url == null || ready) return;
             set("downloading", put(info, "percent", 0));
             try {
+                apk.getParentFile().mkdirs();
                 if (apk.length() != size || !sha.equals(shaOf(apk))) fetch();
                 ready = true;
                 set("ready", info);
