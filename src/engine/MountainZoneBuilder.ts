@@ -813,7 +813,7 @@ function buildTerrain(c: Ctx, crossings: Crossing[]): void {
   const granite = new THREE.Color(0x85807a);
   const salt = new THREE.Color(0xcfccc2);
   const scree = new THREE.Color(0x9a9282);
-  const bed = new THREE.Color(0x4f6d78);
+  const bed = new THREE.Color(0x6b736e);
   const yard = new THREE.Color(0x6e624c);
   const col = new THREE.Color();
 
@@ -1052,7 +1052,7 @@ function buildStreams(c: Ctx): (t: number) => void {
     for (let r = R_STREAM0 + 14; r <= s.r1; r += 4, row++) {
       const th = streamAngle(s, r);
       const slope = (streamFloor(s, r - 4) - streamFloor(s, r + 4)) / 8;
-      const half = 0.9 + 1.1 * smooth((r - R_STREAM0) / 600);
+      const half = 1.5 + 1.7 * smooth((r - R_STREAM0) / 600);
       const y = streamFloor(s, r) + 0.45;
       tmp.copy(deep).lerp(white, smooth((slope - 0.55) / 0.7));
       run += Math.hypot(4, slope * 4);

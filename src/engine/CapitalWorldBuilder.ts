@@ -2412,12 +2412,19 @@ class ChunkBuilder {
     const inCity = (x: number, z: number): boolean => x > C.minX && x < C.maxX && z > C.minZ && z < C.maxZ;
     // polne drogi (w kawałkach po 10 m, z pominięciem miasta i stref); przy moście wchodzą na nasyp
     const h = (x: number, z: number): number => { const y = meshHeight(x, z); return landDeck(x, z, y) ?? y; };
+    // koleiny kończą się na skraju asfaltu, zamiast leżeć w poprzek szosy
+    const open = (x: number, z: number): boolean =>
+      x >= coastX(z) + 130 && !inRect(x, z, FARM) && !inCityRing(x, z) && this.free(x, z, -3.6) && waterEdge(x, z) >= 3 && !onRoadway(x, z, -3.6);
     const dirt = (ax: number, az: number, ex: number, ez: number): void => {
-      if (ax < coastX(az) + 130 || inRect(ax, az, FARM) || inCityRing(ax, az) || !this.free((ax + ex) / 2, (az + ez) / 2, 2)) return;
-      if (waterEdge(ax, az) < 3 || waterEdge(ex, ez) < 3) return;
-      // koleiny kończą się na skraju asfaltu, zamiast leżeć w poprzek szosy
-      if (onRoadway((ax + ex) / 2, (az + ez) / 2, -2.6)) return;
-      this.surf.ribbon(ax, az, ex, ez, 2.3, 0x8a775a, 0.25, h);
+      if (open(ax, az) && open((ax + ex) / 2, (az + ez) / 2) && open(ex, ez)) {
+        this.surf.ribbon(ax, az, ex, ez, 2.3, 0x8a775a, 0.25, h);
+        return;
+      }
+      // przy skrzyżowaniu, strefie albo wodzie: krótkie odcinki aż do krawędzi, bez kilkumetrowej przerwy
+      for (let i = 0; i < 5; i++) {
+        const p = i / 5, q = (i + 1) / 5, x = ax + (ex - ax) * p, z = az + (ez - az) * p, u = ax + (ex - ax) * q, v = az + (ez - az) * q;
+        if (open((x + u) / 2, (z + v) / 2)) this.surf.ribbon(x, z, u, v, 2.3, 0x8a775a, 0.25, h);
+      }
     };
     for (let k = Math.floor((this.x0 - 370) / 1000); k <= Math.ceil((this.x1 - 230) / 1000); k++) {
       const fx = (z: number): number => k * 1000 + 300 + 70 * Math.sin(z / 310 + k);
