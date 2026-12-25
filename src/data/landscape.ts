@@ -175,10 +175,10 @@ const pond = (id: string, name: string, x: number, z: number, r: number, seed: n
 export const LAND_PONDS: LandPond[] = [
   pond('ppoz', 'Staw przeciwpożarowy', 4935, -9090, 36, 1.3, 3.6),
   pond('brzozowy', 'Brzozowe Oczko', 3560, -8560, 34, 2.1),
-  pond('sosnowy', 'Staw pod Górką', 3300, -8050, 46, 0.4, 0.8),
+  pond('sosnowy', 'Staw pod Górką', 3225, -8050, 46, 0.4, 0.8),
   pond('kacze', 'Kacze Doły', 5500, -8450, 52, 3.2, 2.2),
   pond('radarowy', 'Oczko Radarowe', 4900, -7700, 28, 4.6),
-  pond('zacisze', 'Staw Zacisze', 2350, -7750, 38, 5.2, 4.4),
+  pond('zacisze', 'Staw Zacisze', 2140, -7760, 38, 5.2, 4.4),
   pond('komunalny', 'Staw Komunalny', 8550, -7800, 48, 0.9, 1.6),
   pond('lisi', 'Lisi Dół', 10300, -7700, 30, 2.7),
   pond('zielony', 'Zielone Oko', 11800, -4500, 42, 1.8, 3.1),

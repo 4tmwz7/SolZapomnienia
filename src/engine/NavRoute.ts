@@ -171,7 +171,7 @@ class NavRoute {
     }
     // wzdłuż rzeki (z = 4000) drogi nie ma
     for (let z = Math.ceil(F.minZ / 1000) * 1000; z <= F.maxZ; z += 1000) if (z !== 4000) track(`pola_ew_${z}`, line(F.minX + 5, z, F.maxX - 100, z), 9);
-    track('pola_zachod', [...line(-4769, 5000, F.minX + 5, 5000)], 9);
+    track('pola_zachod', [alongZ(3, -4600), alongZ(3, -4570), alongZ(3, -4540), alongZ(3, -4510), [F.minX + 5, 5150], [F.minX + 5, 5000]], 9);
     // szosy doliny: bez nich trasa szła prostą kreską od wsi do zapory, przez murki i drzewa
     for (const c of TERRAIN_CORRIDORS) {
       if (c.kind !== 'road') continue;

@@ -1907,3 +1907,16 @@ export function thinFog<T extends THREE.Material>(mat: T, seeThrough = true): T 
 }
 
 export const farFog = <T extends THREE.Material>(mat: T, seeThrough = true): T => thinFog(applyAtmosphere(mat), seeThrough);
+
+/**
+ * Światełko z daleka (przeszkodowe na maszcie, pas startowy): okrągłe i miękkie, a od `full` metrów coraz
+ * mniejsze. Zwykły punkt o stałym rozmiarze jest kwadratem i z kilku kilometrów zasłaniał cały maszt.
+ */
+export function roundLights<T extends THREE.PointsMaterial>(mat: T, full = 700): T {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <logdepthbuf_vertex>', `gl_PointSize *= clamp(${full.toFixed(1)} / max(1.0, gl_Position.w), 0.4, 1.0);\n  #include <logdepthbuf_vertex>`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  float dotR = length(gl_PointCoord - 0.5) * 2.0;\n  if (dotR > 1.0) discard;\n  diffuseColor.a *= 1.0 - smoothstep(0.35, 1.0, dotR) * 0.85;');
+  };
+  mat.customProgramCacheKey = () => `round-lights-${full}`;
+  return mat;
+}

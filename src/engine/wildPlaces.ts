@@ -1107,7 +1107,7 @@ function skansen(ctx: PlaceCtx): void {
     k.house(x + dx, z + dz, 11, 2.8, 7, wall, 0xa08a4a, ry, 0.2);
   }
   // droga przez wieś, ogródki za sztachetami, pasieka i wozy
-  path(k, [[x, z + 60], [x, z + 14], [x + 6, z - 26]], 3, 0xb09c74);
+  path(k, [[x, z + 118.5], [x, z + 90], [x, z + 60], [x, z + 14], [x + 6, z - 26]], 3, 0xb09c74);
   path(k, [[x - 42, z + 4], [x, z + 14], [x + 46, z - 2]], 2.4, 0xb09c74);
   path(k, [[x - 20, z + 28], [x - 1, z + 16], [x + 26, z + 26]], 1.8, 0xb09c74);
   path(k, [[x + 6, z - 26], [x - 2.5, z - 29.5]], 2.4, 0xb09c74);

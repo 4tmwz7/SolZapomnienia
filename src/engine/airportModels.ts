@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { applyAtmosphere } from './Shaders';
+import { applyAtmosphere, roundLights } from './Shaders';
 
 const color = new THREE.Color();
 
@@ -105,7 +105,7 @@ export function lightPoints(positions: number[], hex: number, size: number): THR
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   g.computeBoundingSphere();
-  return new THREE.Points(g, new THREE.PointsMaterial({ color: hex, size, sizeAttenuation: false, transparent: true, depthWrite: false, toneMapped: false }));
+  return new THREE.Points(g, roundLights(new THREE.PointsMaterial({ color: hex, size, sizeAttenuation: false, transparent: true, depthWrite: false, toneMapped: false })));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

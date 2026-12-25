@@ -9,7 +9,7 @@ import { TileLoader, arrival, rushNow } from './arrival';
 import { weatherMaterial } from './weathering';
 import { WILD_DAM, WILD_FORESTS, WILD_PLACES, WILD_PONDS } from '../data/wildlands';
 import { GROUND, type CollisionWorld, type LiveBox, type Shape } from './Collision';
-import { applyAtmosphere } from './Shaders';
+import { applyAtmosphere, roundLights } from './Shaders';
 import { getTerrainHeight } from './Terrain';
 import { flowGeometry, inlandWater, lakeGeometry } from './InlandWater';
 import { Kit, deadTree, lowPlants, merge, textPlane, type Sign } from './wildKit';
@@ -590,7 +590,7 @@ export function buildWildlands(collision: CollisionWorld): Wildlands {
   const mast = new THREE.Group();
   const mastMat = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });
   materials.push(mastMat);
-  const beaconMat = new THREE.PointsMaterial({ color: 0xff3020, size: 7, sizeAttenuation: false, fog: false, transparent: true });
+  const beaconMat = roundLights(new THREE.PointsMaterial({ color: 0xff3020, size: 7, sizeAttenuation: false, fog: false, transparent: true, depthWrite: false }));
   materials.push(beaconMat);
   const wireMat = new THREE.LineBasicMaterial({ color: 0x55595c, fog: false });
   materials.push(wireMat);
