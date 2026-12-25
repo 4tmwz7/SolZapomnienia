@@ -2830,7 +2830,7 @@ export class GameEngine {
   private readonly resort: Resort;
   private readonly seasideTown: SeasideTown;
   private readonly resortLife: ResortLife;
-  private readonly seaPlayer: ResortPlayer = { x: 0, y: 0, z: 0, heading: 0, speed: 0, swimming: false, craft: null };
+  private readonly seaPlayer: ResortPlayer = { x: 0, y: 0, z: 0, heading: 0, speed: 0, swimming: false, surface: SEA_Y, craft: null };
   private seaCraft: SeaCraft | null = null;
   private seaHidden = false;
 
@@ -6439,7 +6439,10 @@ export class GameEngine {
     else this.fallHeight = 0;
     // unoszenie na wodzie: nad dnem głębszym niż po pas, o ile nie stoi się na molo
     if (this.seaCraft) this.playerY = SEA_Y - 0.5;
-    else if (seaDepth(this.playerX, this.playerZ) > 1.15 && this.playerY < SEA_Y) this.playerY = SEA_Y - 1.2;
+    else {
+      const surface = this.swimSurface(this.playerX, this.playerZ);
+      if (surface !== null && this.playerY < surface - 1.15) this.playerY = surface - 1.2;
+    }
     const speed = Math.hypot(this.velX, this.velZ);
     const moved = Math.hypot(this.playerX - prevX, this.playerZ - prevZ);
 
@@ -9688,6 +9691,14 @@ export class GameEngine {
     return this.currentWaterHeight;
   }
 
+  /** Lustro wody, w której się pływa, albo null. W dolinie bez łodzi pływa się tylko w Trybie Eksploracji (fabuła pozwala brodzić). */
+  private swimSurface(x: number, z: number): number | null {
+    if (x < SEA_ZONE_X) return seaDepth(x, z) > 1.15 ? SEA_Y : null;
+    if (!this.explorationMode) return null;
+    const water = this.waterAt(x, z);
+    return water - getTerrainHeight(x, z) > 1.15 ? water : null;
+  }
+
   /** Jazda kabiną kolejki: gracz stoi na podłodze kabiny, na drugiej stacji wysiada. */
   private stepRide(dt: number): void {
     const side = this.massifRide!;
@@ -9735,7 +9746,8 @@ export class GameEngine {
     const busy = this.flyMode || this.taxiBoarded || this.boatBoarded || this.handcarBoarded || this.currentInterior !== null;
     // teleport albo przesiadka na ląd kończy wypożyczenie
     if (this.seaCraft && (busy || seaDepth(x, z) < 0.2)) this.seaCraft = null;
-    const swimming = !busy && !this.seaCraft && seaDepth(x, z) > 1.15 && this.playerY < SEA_Y;
+    const surface = busy || this.seaCraft ? null : this.swimSurface(x, z);
+    const swimming = surface !== null && this.playerY < surface;
     const s = this.seaPlayer;
     if (swimming && !s.swimming) splash(1);
     s.x = x;
@@ -9744,6 +9756,7 @@ export class GameEngine {
     s.heading = this.playerHeading;
     s.speed = Math.hypot(this.velX, this.velZ);
     s.swimming = swimming;
+    s.surface = surface ?? SEA_Y;
     s.craft = this.seaCraft;
     const hidden = swimming || this.seaCraft !== null;
     if (hidden !== this.seaHidden) {

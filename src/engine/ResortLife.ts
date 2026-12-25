@@ -70,6 +70,8 @@ export interface ResortPlayer {
   heading: number;
   speed: number;
   swimming: boolean;
+  /** Wysokość lustra, w którym pływa gracz. */
+  surface: number;
   craft: SeaCraft | null;
 }
 
@@ -418,7 +420,7 @@ export function buildResortLife(): ResortLife {
       const moving = p.speed > 0.4;
       me.setMode(0, moving ? CROWD_SWIM : CROWD_STAND, moving ? 3.2 : 1);
       // w miejscu: tylko głowa i ramiona nad wodą
-      me.place(0, p.x, SEA_Y + (moving ? 0 : -1.38 + bob), p.z, p.heading);
+      me.place(0, p.x, p.surface + (moving ? 0 : -1.38 + bob), p.z, p.heading);
     }
     me.commit();
   };
