@@ -196,6 +196,16 @@ const WINDOWS_SWAP = [
   '',
 ].join('\r\n');
 
+/**
+ * Electron zostawia potomkom otwarte pliki zapisu, połączenie z ekranem i plik samej paczki, a sh nie umie
+ * zamknąć uchwytów powyżej 9. Przykrywamy więc wszystkie przez /dev/null.
+ */
+function cleanStdio() {
+  const none = fs.openSync('/dev/null', 'r+');
+  const last = Math.max(2, ...fs.readdirSync('/proc/self/fd').map(Number));
+  return Array(last + 1).fill(none);
+}
+
 /** Ostatnia rzecz przed końcem programu. Pomocnik jest osobnym procesem i przeżywa grę. */
 function finish() {
   if (state.phase !== 'ready') return;
@@ -211,7 +221,7 @@ function finish() {
     const env = { ...process.env };
     for (const name of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete env[name];
     const wait = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
-    spawn('/bin/sh', ['-c', wait, 'sh', String(process.pid), target, ...process.argv.slice(1)], { ...own, env }).unref();
+    spawn('/bin/sh', ['-c', wait, 'sh', String(process.pid), target, ...process.argv.slice(1)], { ...own, env, stdio: cleanStdio() }).unref();
   }
 }
 
