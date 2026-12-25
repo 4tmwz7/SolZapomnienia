@@ -2399,6 +2399,8 @@ class ChunkBuilder {
     const dirt = (ax: number, az: number, ex: number, ez: number): void => {
       if (ax < coastX(az) + 130 || inRect(ax, az, FARM) || inCityRing(ax, az) || !this.free((ax + ex) / 2, (az + ez) / 2, 2)) return;
       if (waterEdge(ax, az) < 3 || waterEdge(ex, ez) < 3) return;
+      // koleiny kończą się na skraju asfaltu, zamiast leżeć w poprzek szosy
+      if (onRoadway((ax + ex) / 2, (az + ez) / 2, -2.6)) return;
       this.surf.ribbon(ax, az, ex, ez, 2.3, 0x8a775a, 0.25, h);
     };
     for (let k = Math.floor((this.x0 - 370) / 1000); k <= Math.ceil((this.x1 - 230) / 1000); k++) {

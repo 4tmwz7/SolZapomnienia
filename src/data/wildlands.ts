@@ -68,7 +68,7 @@ export const WILD_ROADS: WildRoad[] = [
   { id: 'pegeerowska', kind: 'polna', pts: [[7000, -13580], [5600, -13720], [4300, -13900], [3230, -13890]] },
   { id: 'pegeerowska_lesna', kind: 'polna', pts: [[3230, -13890], [2350, -13000], [2150, -12100], [2300, -11500]] },
   // od Zarzecza: drugi dojazd do masywu i droga na poligon
-  { id: 'zarzecka', kind: 'szosa', pts: [[12670, -9000], [12580, -9350], [12600, -9700]] },
+  { id: 'zarzecka', kind: 'szosa', pts: [[12670, -9000], [12580, -9350], [12598, -9672]] },
   { id: 'poligonowa', kind: 'polna', pts: [[12670, -9000], [11700, -8600], [10800, -8420], [10000, -8100], [9500, -7300]] },
   { id: 'lipowiecka', kind: 'szosa', pts: [[2470, -10500], [2450, -9900], [2450, -9000], [2500, -7300]] },
   { id: 'radiowa', kind: 'polna', pts: [[-4820, -9610], [-5800, -10200], [-6900, -11100], [-7720, -11700]] },

@@ -502,7 +502,9 @@ function buildStreams(c: Ctx): { water: THREE.MeshStandardMaterial; spray: THREE
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Wstęga wzdłuż linii: przekrój `across` = [odsunięcie, podniesienie, kolor]. */
-function lineRibbon(c: Ctx, mat: THREE.Material, line: Line, across: ReadonlyArray<readonly [number, number, THREE.Color]>, lift: number, skip?: (x: number, z: number) => boolean): void {
+function lineRibbon(c: Ctx, mat: THREE.Material, line: Line, across: ReadonlyArray<readonly [number, number, THREE.Color]>, lift: number, skip?: (x: number, z: number, midX: number, midZ: number) => boolean): void {
+  // środek wstęgi względem osi: linie krawędziowe leżą z boku
+  const mid = (across[0][0] + across[across.length - 1][0]) / 2;
   const CHUNK = 60;
   for (let start = 0; start + 1 < line.n; start += CHUNK) {
     const pos: number[] = [];
@@ -521,7 +523,7 @@ function lineRibbon(c: Ctx, mat: THREE.Material, line: Line, across: ReadonlyArr
         uv.push(o / 3, line.s[i] / 3);
         colors.push(color.r, color.g, color.b);
       }
-      if (i === end || skip?.(x, z)) continue;
+      if (i === end || skip?.(x, z, x - (dz / len) * mid, z + (dx / len) * mid)) continue;
       const row = (i - start) * across.length;
       for (let k = 0; k + 1 < across.length; k++) {
         const q = row + k;
@@ -537,10 +539,25 @@ function buildRoads(c: Ctx, road: THREE.Material, mark: THREE.Material): void {
   const posts: THREE.Matrix4[] = [];
   const delineators: THREE.Matrix4[] = [];
   for (const line of ROAD_LINES) {
-    lineRibbon(c, road, line, [[-5.6, -2.6, bank], [-4.4, -0.05, shoulder], [-3.3, 0, shoulder], [-3.2, 0.03, asphalt], [-1.6, 0.05, asphalt], [0, 0.06, asphalt], [1.6, 0.05, asphalt], [3.2, 0.03, asphalt], [3.3, 0, shoulder], [4.4, -0.05, shoulder], [5.6, -2.6, bank]], 0.14);
+    // dojazd z Zarzecza ma nawierzchnię i linie z WildlandsBuilder; tu dostaje tylko bariery
+    const paved = line.id === 'zarzecka';
+    const verge = paved ? 5.3 : 4.3;
+    /** Przez skrzyżowanie nie ciągnie się linii. */
+    const junction = (x: number, z: number): boolean => ROAD_LINES.some((o) => {
+      if (o === line) return false;
+      for (let i = 0; i < o.n - 1; i++) {
+        const ax = o.xyz[i * 3], az = o.xyz[i * 3 + 1];
+        if (Math.abs(ax - x) > 40 || Math.abs(az - z) > 40) continue;
+        const bx = o.xyz[i * 3 + 3] - ax, bz = o.xyz[i * 3 + 4] - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1)));
+        if (Math.hypot(ax + bx * t - x, az + bz * t - z) < 3.4) return true;
+      }
+      return false;
+    });
+    if (!paved) lineRibbon(c, road, line, [[-5.6, -2.6, bank], [-4.4, -0.05, shoulder], [-3.3, 0, shoulder], [-3.2, 0.03, asphalt], [-1.6, 0.05, asphalt], [0, 0.06, asphalt], [1.6, 0.05, asphalt], [3.2, 0.03, asphalt], [3.3, 0, shoulder], [4.4, -0.05, shoulder], [5.6, -2.6, bank]], 0.14);
     // przerywana oś i linie krawędziowe
     for (const [o, gap] of [[0, true], [-2.9, false], [2.9, false]] as const) {
-      lineRibbon(c, mark, line, [[o - 0.08, 0, paint], [o + 0.08, 0, paint]], 0.23, gap ? (x, z) => (Math.floor((x + z) / 9) & 1) === 0 : undefined);
+      if (!paved) lineRibbon(c, mark, line, [[o - 0.08, 0, paint], [o + 0.08, 0, paint]], 0.23, (x, z, mx, mz) => (gap && (Math.floor((x + z) / 9) & 1) === 0) || junction(mx, mz));
     }
     // bariery od strony przepaści, słupki w pozostałych miejscach
     let prev: THREE.Vector3 | null = null;
@@ -553,7 +570,7 @@ function buildRoads(c: Ctx, road: THREE.Material, mark: THREE.Material): void {
       const dl = y - height(x + nx * 13, z + nz * 13), dr = y - height(x - nx * 13, z - nz * 13);
       const side = dl > dr ? 1 : -1;
       const drop = Math.max(dl, dr);
-      const px = x + nx * side * 4.3, pz = z + nz * side * 4.3;
+      const px = x + nx * side * verge, pz = z + nz * side * verge;
       // inna nitka serpentyny przebiega przez to miejsce
       queryRoadLine(px, pz);
       const clear = lineHit.d > 3.9;
