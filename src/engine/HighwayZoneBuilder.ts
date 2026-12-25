@@ -30,7 +30,8 @@ export const MINE_ENTRANCE = { x: 92, z: -2505 } as const;
 export const HIGHWAY_BASE_Y = 11.2;
 
 const Y = HIGHWAY_BASE_Y;
-const ZONE_SOUTH = -545;
+/** Droga na koronie zapory (z ≈ -552) zostaje brukiem doliny; asfalt zaczyna się tuż za nią. */
+const ZONE_SOUTH = -560;
 const ZONE_NORTH = -2640;
 export const ZONE_HALF = 250;
 /** Do tego z strefa to tylko grobla drogi: obok biegną stare drogi i korona zapory. */
@@ -108,7 +109,7 @@ function groundLattice(): NonNullable<typeof lattice> {
   if (lattice) return lattice;
   const half = [0, 8, 16, 18, 22, 28, 34, 46, 58, 72, 88, 104, 115, 125, 150, 175, 190, 210, 230, 250];
   const cols = [...half.slice(1).map((v) => -v).reverse(), ...half];
-  const set = new Set<number>([ZONE_SOUTH, -560, -1540, CAUSEWAY_END, -1470, -1530, -2415, HIGHWAY_Z_END, -2620, ZONE_NORTH]);
+  const set = new Set<number>([ZONE_SOUTH, -1540, CAUSEWAY_END, -1470, -1530, -2415, HIGHWAY_Z_END, -2620, ZONE_NORTH]);
   for (let z = ZONE_SOUTH; z > ZONE_NORTH; z -= 12) set.add(z);
   const rows = [...set].sort((a, b) => b - a);
   const h = new Float32Array(rows.length * cols.length);
