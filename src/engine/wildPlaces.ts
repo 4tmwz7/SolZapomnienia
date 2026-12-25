@@ -855,7 +855,7 @@ function maszt(ctx: PlaceCtx): void {
     k.add(new THREE.SphereGeometry(1.8, 16, 8, 0, Math.PI * 2, 0, 0.7).rotateX(-Math.PI / 2 - 0.3), WHITE, x + 18 + i * 8, dy + 9.4, z - 6);
     k.box(0.2, 1.6, 0.2, x + 18 + i * 8, dy + 7.6, z - 8, DARK);
   }
-  fence(k, [[x - 30, z + 44], [x - 30, z - 34], [x + 52, z - 34], [x + 52, z + 44], [x + 12, z + 44]], 0x6a6e70);
+  fence(k, [[x - 30, z + 44], [x - 30, z - 34], [x + 52, z - 34], [x + 52, z + 32], [x + 34, z + 32], [x + 34, z + 44], [x + 12, z + 44]], 0x6a6e70);
   k.cyl(3, 3.4, 2, x - 6, k.h(x - 6, z) - 0.4, z, CONCRETE, 12);
   k.round_block(x - 6, z, 3.4);
   board(ctx, ['RADIOWO-TELEWIZYJNE CENTRUM', 'NADAWCZE SOLNOGRÓD'], x + 2, z + 46, 0, 7, 1.5, '#f1ead2', '#1d3a4a', 2.6);
