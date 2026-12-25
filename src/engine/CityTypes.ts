@@ -177,16 +177,16 @@ function fence(b: B, x0: number, z0: number, x1: number, z1: number, c: number):
   for (const y of [0.45, 0.88]) b.beam([x0, y, z0], [x1, y, z1], 0.06, c, { lod: 0, solid: false });
 }
 
-/** płot z furtką i podjazdem, żywopłot, krzaki */
+/** płot z furtką i podjazdem, żywopłot, krzaki; ogródek ma 3 m, bo dalej kończy się działka i zaczyna chodnik */
 function garden(b: B, w: number, d: number): void {
-  const hw = w / 2 + 2.6, front = d / 2 + 4, c = b.pick([0x8a7a5a, 0x6d6f6a, 0x4a5a48, 0xd9d4c4]);
+  const hw = w / 2 + 2.6, front = d / 2 + 3, c = b.pick([0x8a7a5a, 0x6d6f6a, 0x4a5a48, 0xd9d4c4]);
   fence(b, -hw, front, -w * 0.05, front, c);
   fence(b, w * 0.05 + 1.3, front, hw - 3.2, front, c);
   for (const s of [-1, 1]) fence(b, s * hw, front, s * hw, -d / 2 - 2, c);
   b.deco(hw - 1.7, d / 2 + 0.5, 2.8, front * 2 - d, 0.02, 0.05, 0x8f897c);
-  b.deco(w * 0.05 + 0.65, d / 2 + 2, 1.2, 4, 0.02, 0.06, 0xa39d92);
+  b.deco(w * 0.05 + 0.65, d / 2 + 1.5, 1.2, 3, 0.02, 0.06, 0xa39d92);
   for (let i = 0; i < 5; i++) {
-    const x = -hw + 1 + b.rnd() * (w - 1), z = d / 2 + 1.4 + b.rnd() * 1.8;
+    const x = -hw + 1 + b.rnd() * (w - 1), z = d / 2 + 1.1 + b.rnd() * 1.2;
     b.lathe(x, z, [[0.1, 0], [0.5 + b.rnd() * 0.3, 0.35], [0.45, 0.8], [0.05, 1.05]], 7, b.pick([0x4f7a3a, 0x3f6a34, 0x6a8a3a]), S.PLAIN, { lod: 0, solid: false });
   }
   for (let x = -hw; x < hw - 1; x += 1.3) b.deco(x + 0.6, -d / 2 - 2.4, 1.3, 0.8, 0, 0.9 + b.rnd() * 0.3, 0x3f6a34);

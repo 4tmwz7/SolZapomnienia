@@ -55,7 +55,7 @@
  */
 
 import { WORLD_HALF_SIZE, type RegionId, type WaterLevel } from '../types/game';
-import { CAUSEWAY_END, getHighwayZoneHeight, HIGHWAY_X, ZONE_HALF } from './HighwayZoneBuilder';
+import { CAUSEWAY_END, causewaySlope, getHighwayZoneHeight, HIGHWAY_X, ZONE_HALF } from './HighwayZoneBuilder';
 import { getMountainZoneHeight, isInsideMountainBounds } from './MountainZoneBuilder';
 import { getMassifHeight } from './massifTerrain';
 import { getCapitalWorldHeight, landGridSpan, landRimHeight } from './CapitalWorldBuilder';
@@ -1735,6 +1735,12 @@ export function getTerrainHeight(x: number, z: number): number {
   if (hw !== null) return hw;
   const cap = getCapitalWorldHeight(x, z);
   if (cap !== null) return cap;
+  const h = valleyHeight(x, z, scratch);
+  return Math.max(h, causewaySlope(x, z) ?? h);
+}
+
+/** Sam grunt doliny, bez stref nałożonych na nią z zewnątrz. Pytana w trakcie liczenia innej próbki dostaje własny bufor. */
+export function valleyHeight(x: number, z: number, scratch = makeInternal()): number {
   sampleInternal(x, z, scratch);
   const rim = smoothstep(RIM_FROM, RIM_FROM + 40, Math.max(Math.abs(x), Math.abs(z)));
   return rim > 0 ? scratch.height * (1 - rim) + rimMeshHeight(x, z) * rim : scratch.height;

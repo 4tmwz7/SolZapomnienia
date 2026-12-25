@@ -320,7 +320,10 @@ function foothill(x: number, z: number): number {
   const hw = getHighwayZoneHeight(x, z);
   h = BASE_Y + (h - BASE_Y) * smooth(rectDist(x, z, -150, -105, -2560, -2430) / 95);
   const east = smooth((-105 - x) / 75);
-  const edge = hw ?? Math.min(h, 60);
+  // na północ od strefy autostrady zbocze podnosi się od jej krawędzi stopniowo, bez progu w poprzek
+  const rim = hw === null && z < -2640 && z > -2720 ? getHighwayZoneHeight(x, -2640) : null;
+  const free = Math.min(h, 60);
+  const edge = hw ?? (rim === null ? free : rim + (free - rim) * smooth((-2640 - z) / 80));
   h = edge + (h - edge) * east;
   // grunt autostrady nigdy nie może przebijać zbocza
   if (hw !== null && hw > BASE_Y) h = Math.max(h, hw + 0.25 * east);

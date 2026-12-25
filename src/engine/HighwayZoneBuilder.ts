@@ -16,6 +16,7 @@ import { weatherMaterial } from './weathering';
 import { Kit } from './wildKit';
 import { twoFaced } from './twoFaced';
 import { mottleGround } from './weathering';
+import { valleyHeight } from './Terrain';
 import { treeKit, type TreeItem } from './landTrees';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GROUND, type CollisionWorld } from './Collision';
@@ -98,7 +99,11 @@ function profile(x: number, z: number): number {
   const shore = smooth01((-z + CAUSEWAY_END) / 120);
   // na samej koronie zapory grobla łączy się z placem na równo, bez rowu w poprzek drogi
   const apron = smooth01((-z - 572) / 28);
-  return (Y + rise) * (1 - smooth01(d / 14) * (1 - shore) * apron);
+  const h = (Y + rise) * (1 - smooth01(d / 14) * (1 - shore) * apron);
+  // brzeg doliny wchodzi w strefę łagodnie, zamiast urywać się na jej granicy ścianą
+  if (z > CAUSEWAY_END || z < CAUSEWAY_END - 50 || Math.abs(x - HIGHWAY_X) <= CAUSEWAY_HALF) return h;
+  const bank = valleyHeight(x, CAUSEWAY_END + 0.5);
+  return Math.max(h, bank + (h - bank) * smooth01((CAUSEWAY_END - z) / 50));
 }
 
 /** Linie siatki gruntu: odsunięcia od osi szosy i rzędy z południa na północ. */
@@ -123,7 +128,16 @@ function groundLattice(): NonNullable<typeof lattice> {
 
 /** Wysokość na trójkącie widocznej siatki, więc nic nie lewituje i nie tonie na stoku. */
 export function getHighwayZoneHeight(x: number, z: number): number | null {
-  if (!inZone(x, z)) return null;
+  return inZone(x, z) ? latticeHeight(x, z) : null;
+}
+
+/** Skarpa grobli obok korony zapory: jej siatka wychodzi poza strefę i leży na gruncie doliny. */
+export function causewaySlope(x: number, z: number): number | null {
+  const dx = Math.abs(x - HIGHWAY_X);
+  return z <= ZONE_SOUTH && z > CAUSEWAY_END && dx > CAUSEWAY_HALF && dx < 34 ? latticeHeight(x, z) : null;
+}
+
+function latticeHeight(x: number, z: number): number {
   const { cols, rows, h } = groundLattice();
   const dx = x - HIGHWAY_X;
   const W = cols.length;

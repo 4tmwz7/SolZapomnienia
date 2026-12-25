@@ -260,7 +260,7 @@ const ESTATE_EDGE: Spec[] = [
   ['pawilon', 22, 11, { w: 22, d: 11 }], ['pawilon', 30, 12, { w: 30, d: 12 }], ['garaze', 20, 6, { n: 6 }], ['trafostacja', 6, 5], ['przedszkole', 32, 22], ['kiosk', 6, 4],
 ];
 const VILLAS: Spec[] = [['willaOgrod', 18, 16, { w: 10 }], ['willaOgrod', 19, 17, { w: 11 }], ['domOgrod', 22, 15, { w: 12, d: 8 }]];
-const COTTAGES: Spec[] = [['domOgrod', 19, 15, { w: 9, d: 7 }], ['domOgrod', 22, 15, { w: 12, d: 9 }], ['domSpadzisty', 16, 10, { w: 11, d: 8 }]];
+const COTTAGES: Spec[] = [['domOgrod', 19, 15, { w: 9, d: 7 }], ['domOgrod', 22, 15, { w: 12, d: 9 }], ['domSpadzisty', 16, 13, { w: 11, d: 8 }]];
 const ROWS: Spec[] = [['szeregowka', 26, 11, { n: 4 }], ['szeregowka', 33, 11, { n: 5 }], ['szeregowka', 39, 11, { n: 6 }]];
 const FLATS: Spec[] = [['mrowkowiec', 44, 18, { w: 44, n: 4 }], ['mrowkowiec', 58, 18, { w: 58, n: 5 }], ['kamienica', 30, 11, { w: 30, d: 11, n: 3, word: 'SPOŁEM' }], ['garaze', 20, 6, { n: 6 }]];
 const WORKS: Spec[] = [['warsztat', 18, 13], ['warsztat', 18, 13], ['domOgrod', 19, 15, { w: 9, d: 7 }], ['garaze', 26, 6, { n: 8 }], ['halaSzedowa', 34, 22, { w: 34, d: 22 }]];
