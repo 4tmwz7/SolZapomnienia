@@ -581,7 +581,8 @@ function buildRoads(c: Ctx, road: THREE.Material, mark: THREE.Material): void {
       const px = x + nx * side * verge, pz = z + nz * side * verge;
       // inna nitka serpentyny przebiega przez to miejsce
       queryRoadLine(px, pz);
-      const clear = lineHit.d > 3.9;
+      // przejście w barierze tam, gdzie od drogi odchodzi szlak
+      const clear = lineHit.d > 3.9 && !(queryTrailLine(px, pz) && lineHit.d < 6);
       if (!clear || PADS.some((p) => Math.hypot(px - p.x, pz - p.z) < p.r)) {
         prev = null;
         continue;
@@ -1351,7 +1352,9 @@ function buildPlaces(c: Ctx): void {
     }
     for (const s of [-1.2, 1.2]) batch.box(mats.darkWood, px + s, y + 0.8, pz, 0.14, 1.7, 0.14);
     signBoard(c, [name, `${h} m n.p.m.`], px, y + 1.5, pz + 0.09, 3, 0.85, 0);
-    bench(c, x - 7, height(x - 7, z + 8), z + 8, 0);
+    // na szczyt z drogą ławka nie wchodzi na jezdnię
+    const [bx, bz] = ([[-7, 8], [2, 12], [12, -2], [-12, -4], [0, -13]] as const).map(([u, v]): [number, number] => [x + u, z + v]).find(([u, v]) => !queryRoadLine(u, v) || lineHit.d > 5.5) ?? [x - 7, z + 8];
+    bench(c, bx, height(bx, bz), bz, 0);
     collision.addCircle(px - 2.6, pz, 0.7, GROUND);
   }
 }
