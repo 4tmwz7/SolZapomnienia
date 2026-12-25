@@ -307,6 +307,21 @@ export function buildSea(): Sea {
   nearMesh.renderOrder = 1;
   group.add(nearMesh);
 
+  // pełne morze: kwadrat wokół gracza, najgęstszy pod nim. Płat brzegowy kończy się 2,4 km od lądu,
+  // a łódką można odpłynąć dwa razy dalej; barwa i fala zależą od miejsca w świecie, więc zamiany nie widać
+  const REACH = 5200;
+  const open = new THREE.PlaneGeometry(2, 2, 190, 190);
+  open.rotateX(-Math.PI / 2);
+  const at = open.getAttribute('position');
+  const spread = (u: number): number => u * (0.24 + 0.76 * u * u) * REACH;
+  for (let i = 0; i < at.count; i++) at.setXYZ(i, spread(at.getX(i)), 0, spread(at.getZ(i)));
+  open.computeBoundingSphere();
+  const openMesh = new THREE.Mesh(open, material);
+  openMesh.frustumCulled = false;
+  openMesh.renderOrder = 1;
+  openMesh.visible = false;
+  group.add(openMesh);
+
   // daleka, nieruchoma toń po zachodnią krawędź panoramy — widok z gór i brak krawędzi świata
   const farGeo = new THREE.PlaneGeometry(6600, 36000).rotateX(-Math.PI / 2).translate(-14200, SEA_Y - 0.45, 0);
   const farMat = applyAtmosphere(new THREE.MeshLambertMaterial({ color: 0x1c4552 }));
@@ -321,6 +336,15 @@ export function buildSea(): Sea {
       farMat.color.setHex(0x1c4552).multiplyScalar(1 - night * 0.7);
       material.uniforms.uTime.value = t;
       nearMesh.visible = playerX < -8200;
+      // z bliska doliny fal schodziły pod daleką toń i prześwitywała ciemnymi łatami
+      far.position.y = nearMesh.visible ? -3 : 0;
+      far.updateMatrix();
+      openMesh.visible = playerX < COAST_BASE - 700;
+      if (openMesh.visible) {
+        nearMesh.visible = false;
+        openMesh.position.set(Math.round(playerX / 16) * 16, SEA_Y, Math.round(playerZ / 16) * 16);
+        return;
+      }
       if (!nearMesh.visible) return;
       const z = Math.round(playerZ / 16) * 16;
       // wschodnia krawędź tuż za najdalej wysuniętym w ląd punktem brzegu
