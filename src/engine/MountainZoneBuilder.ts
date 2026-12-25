@@ -131,6 +131,7 @@ function traceRoad(): MountainRoadPoint[] {
     for (let i = 1; i <= n; i++) raw.push([last[0] + ((x - last[0]) * i) / n, last[1] + ((z - last[1]) * i) / n]);
   };
   for (const [x, z] of lead) add(x, z);
+  const corner = raw.length - 1;
 
   const grade = 0.238;
   let s = 0;
@@ -168,6 +169,24 @@ function traceRoad(): MountainRoadPoint[] {
   }
   add(SX + Math.cos(th) * 40, SZ + Math.sin(th) * 40);
   add(SX, SZ);
+
+  // pierwsza agrafka: łuk zamiast ostrego załamania, na którym jezdnia się rozdzierała
+  {
+    const back = 6, [cx, cz] = raw[corner], a = raw[corner - back], b = raw[corner + back];
+    const unit = (q: [number, number]): [number, number] => { const l = Math.hypot(q[0] - cx, q[1] - cz); return [(q[0] - cx) / l, (q[1] - cz) / l]; };
+    const u = unit(a), v = unit(b);
+    const half = Math.acos(clamp(u[0] * v[0] + u[1] * v[1], -1, 1)) / 2;
+    const reach = 23, r0 = reach * Math.tan(half);
+    const m = unit([cx + u[0] + v[0], cz + u[1] + v[1]]);
+    const ox = cx + (m[0] * r0) / Math.sin(half), oz = cz + (m[1] * r0) / Math.sin(half);
+    const from = Math.atan2(cz + u[1] * reach - oz, cx + u[0] * reach - ox);
+    const turn = Math.atan2(cz + v[1] * reach - oz, cx + v[0] * reach - ox) - from;
+    const sweep = Math.atan2(Math.sin(turn), Math.cos(turn));
+    const steps = Math.ceil((Math.abs(sweep) * r0) / 2.5);
+    const arc: Array<[number, number]> = [];
+    for (let k = 0; k <= steps; k++) arc.push([ox + Math.cos(from + (sweep * k) / steps) * r0, oz + Math.sin(from + (sweep * k) / steps) * r0]);
+    raw.splice(corner - back, back * 2 + 1, ...arc);
+  }
 
   const len: number[] = [0];
   for (let i = 1; i < raw.length; i++) len.push(len[i - 1] + Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]));
