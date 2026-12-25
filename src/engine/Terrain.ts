@@ -1487,13 +1487,14 @@ function edgeFix(side: number, t: number): number {
 }
 
 function sampleInternal(x: number, z: number, out: InternalSample): void {
-  sampleRaw(x, z, out);
   const gx = WORLD_HALF_SIZE - Math.abs(x), gz = WORLD_HALF_SIZE - Math.abs(z);
-  if (gx >= EDGE_BLEND && gz >= EDGE_BLEND) return;
-  if (gx < 0 || gz < 0) return;
   let fix = 0;
-  if (gx < EDGE_BLEND) fix += edgeFix(x > 0 ? 0 : 1, z) * (1 - smoothstep(0, EDGE_BLEND, gx));
-  if (gz < EDGE_BLEND) fix += edgeFix(z > 0 ? 2 : 3, x) * (1 - smoothstep(0, EDGE_BLEND, gz));
+  if ((gx < EDGE_BLEND || gz < EDGE_BLEND) && gx >= 0 && gz >= 0) {
+    if (gx < EDGE_BLEND) fix += edgeFix(x > 0 ? 0 : 1, z) * (1 - smoothstep(0, EDGE_BLEND, gx));
+    if (gz < EDGE_BLEND) fix += edgeFix(z > 0 ? 2 : 3, x) * (1 - smoothstep(0, EDGE_BLEND, gz));
+  }
+  // poprawka przed próbką: węzeł brzegu pyta o teren obok i zapisałby cudzą wysokość w tym samym buforze
+  sampleRaw(x, z, out);
   out.height += fix;
 }
 
@@ -1502,10 +1503,10 @@ const HIGHWAY_SLOPE = 120;
 
 /** Wzór doliny z dociągnięciem do pasa autostrady, jeszcze bez wyrównania brzegu na linii 1400 m. */
 function sampleRaw(x: number, z: number, out: InternalSample): void {
-  sampleFields(x, z, out);
   const off = Math.abs(x - HIGHWAY_X) - ZONE_HALF;
-  if (off >= HIGHWAY_SLOPE || z >= CAUSEWAY_END) return;
-  const road = getHighwayZoneHeight(off > 0 ? HIGHWAY_X + Math.sign(x - HIGHWAY_X) * (ZONE_HALF - 0.01) : x, z);
+  // profil autostrady też pyta o dolinę, więc idzie przed wypełnieniem bufora
+  const road = off < HIGHWAY_SLOPE && z < CAUSEWAY_END ? getHighwayZoneHeight(off > 0 ? HIGHWAY_X + Math.sign(x - HIGHWAY_X) * (ZONE_HALF - 0.01) : x, z) : null;
+  sampleFields(x, z, out);
   // droga nadbrzeżna i brzeg przy zaporze zostają na swoim miejscu
   if (road !== null) out.height += (road - out.height) * (1 - smoothstep(0, HIGHWAY_SLOPE, off)) * smoothstep(0, 60, CAUSEWAY_END - z);
 }

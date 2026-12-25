@@ -126,7 +126,7 @@ import { CONTEMPLATION_SPOTS } from '../data/monologues';
 import { WILD_CACHES } from '../data/wildlands';
 import { getRegionAt, getTerrainHeight, HANDCAR_PATH, MONOLITH_POS, PLAYER_SPAWN, REGION_DEFS, sampleTerrain, WADE_DEPTH } from './Terrain';
 import { isInsideHighwayBounds } from './HighwayZoneBuilder';
-import { getMountainDeckHeight, isInsideMountainBounds } from './MountainZoneBuilder';
+import { inMountainGully, getMountainDeckHeight, isInsideMountainBounds } from './MountainZoneBuilder';
 import { inMassif, lakeAt, massifBlocks, queryRoadLine, queryTrailLine, lineHit } from './massifTerrain';
 import { MASSIF_CACHES } from '../data/massif';
 import { CAPITAL_SERVICE_SPOTS, CAPITAL_WORLD_HALF } from './CapitalWorldBuilder';
@@ -6410,10 +6410,10 @@ export class GameEngine {
           nz = prevZ;
         }
         nz = clamp(nz, -hardEdge, hardEdge);
-        // ściany masywu: pod górę stromiej niż ok. 52° się nie wejdzie — można się po nich tylko ześlizgnąć
-        if (massifBlocks(prevX, prevZ, nx, nz)) {
-          if (!massifBlocks(prevX, prevZ, nx, prevZ)) nz = prevZ;
-          else if (!massifBlocks(prevX, prevZ, prevX, nz)) nx = prevX;
+        // ściany skalne: pod górę stromiej niż ok. 52° (poza masywem 61°) się nie wejdzie — można się po nich tylko ześlizgnąć
+        if (this.cliffBlocks(prevX, prevZ, nx, nz, this.playerY)) {
+          if (!this.cliffBlocks(prevX, prevZ, nx, prevZ, this.playerY)) nz = prevZ;
+          else if (!this.cliffBlocks(prevX, prevZ, prevX, nz, this.playerY)) nx = prevX;
           else {
             nx = prevX;
             nz = prevZ;
@@ -10532,7 +10532,7 @@ export class GameEngine {
     // w Eksploracji dolinę da się objechać także po dnie rzeki, ale nie morze i górskie jeziora
     const maxCarDepth = this.explorationMode && nx >= SEA_ZONE_X && !inMassif(nx, nz) ? 999 : TAXI_MAX_DEPTH;
     const nose = car.u >= 0 ? 1.5 : -1.5;
-    if (massifBlocks(prevX + fx * nose, prevZ + fz * nose, nx + fx * nose, nz + fz * nose)) {
+    if (this.cliffBlocks(prevX + fx * nose, prevZ + fz * nose, nx + fx * nose, nz + fz * nose, this.playerY)) {
       // ściana skalna: auto odbija się od niej jak od muru, zamiast wjeżdżać pionowo z rozpędu
       const hit = Math.abs(car.u);
       if (hit > 4.5 && this.crashCooldown <= 0) {
@@ -10553,6 +10553,16 @@ export class GameEngine {
       car.v = car.r = 0;
       if (Math.abs(car.u) < 0.5) car.u = 0;
     }
+  }
+
+  /** Czy krok (auta: ruch zderzaka) z a do b to wjazd pod niemal pionową ścianę: skałę, przyczółek mostu, lico zapory. */
+  private cliffBlocks(ax: number, az: number, bx: number, bz: number, y: number): boolean {
+    if (inMassif(bx, bz)) return massifBlocks(ax, az, bx, bz);
+    const run = Math.hypot(bx - ax, bz - az);
+    if (run < 1e-4) return false;
+    const probe = Math.max(run, 0.6);
+    const top = getTerrainHeight(ax + ((bx - ax) / run) * probe, az + ((bz - az) / run) * probe);
+    return top - Math.max(getTerrainHeight(ax, az), y) > probe * 1.8 && !inMountainGully(ax, az);
   }
 
   private carDepth(x: number, z: number, dx: number, dz: number): number {

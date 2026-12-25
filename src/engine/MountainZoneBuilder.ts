@@ -390,6 +390,9 @@ function queryStream(x: number, z: number): boolean {
   return streamHit.d < BANK;
 }
 
+/** Żleb potoku: jego strome boki są jedyną drogą na górę, bo w dół zamyka go nasyp mostu. */
+export const inMountainGully = (x: number, z: number): boolean => queryStream(x, z);
+
 /** Teren z żlebami, jeszcze bez drogi. */
 function carved(x: number, z: number): number {
   const h = foothill(x, z);
