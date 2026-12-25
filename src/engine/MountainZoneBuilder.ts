@@ -16,6 +16,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { DECK, GROUND, type CollisionWorld } from './Collision';
 import { landGridSpan } from './CapitalWorldBuilder';
 import { getHighwayZoneHeight } from './HighwayZoneBuilder';
+import { TRAILHEAD_PATH } from '../data/linkRoads';
 import { applyAtmosphere, farFog } from './Shaders';
 
 export const MOUNTAIN_TRAILHEAD = { x: -125, z: -2495 } as const;
@@ -1277,7 +1278,7 @@ function buildTrailhead(c: Ctx): void {
   };
   flat(c.mats.road, x - 1, z, 18, 16, 0, 0.06);
   // ścieżka od uliczki osady
-  const path: Array<[number, number]> = [[-55, -2481], [-61, -2473], [-90, -2477], [-118, -2492]];
+  const path = TRAILHEAD_PATH.slice(0, 4);
   for (let i = 0; i + 1 < path.length; i++) {
     const [ax, az] = path[i];
     const [bx, bz] = path[i + 1];

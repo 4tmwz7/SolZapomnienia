@@ -10,7 +10,7 @@ import {
   type LandPond, type LandWood, type Pts,
 } from '../data/landscape';
 import { WILD_KEEP, WILD_LAKES, WILD_PLACES } from '../data/wildlands';
-import { ROAD_HALF, ROAD_LINES, clamp, lerp, noise, pointInPoly, polyDist, smooth, inWildForest, wildMask } from './wildTerrain';
+import { ROAD_HALF, ROAD_LINES, clamp, lerp, noise, pointInPoly, polyDist, smooth, inWildForest, wildMask, nearLine, nearPond, pondLevels, lakeLevelOf, RIVER_LINE } from './wildTerrain';
 import { AIRPORT_FLAT } from '../data/airport';
 import { coastX, seaTownGap } from './SeaBuilder';
 import { bluffAt, ravineAt } from './uplands';
@@ -28,6 +28,8 @@ export interface LandConfig {
   ring: { minX: number; maxX: number; minZ: number; maxZ: number };
   cuts: ReadonlyArray<{ x0: number; x1: number; z0: number; z1: number }>;
   half: number;
+  /** lustro jeziora, którego poziom wynika z terenu */
+  lake: Sample;
 }
 
 let cfg: LandConfig | null = null;
@@ -373,6 +375,27 @@ export function pondDist(x: number, z: number): number {
     best = Math.min(best, polyDist(x, z, p.poly));
   }
   return best;
+}
+
+/** Lustro rzeki, strumienia, stawu albo zalewu poza doliną Przypławia; -Infinity na suchym lądzie. */
+export function openWater(x: number, z: number): number {
+  let y = -Infinity;
+  const f = nearFlow(x, z);
+  if (f.d < WATER_HALF[f.kind]) y = f.y;
+  const c = pondGrid.at(x, z);
+  if (c) for (const p of c) {
+    if (x < p.box[0] || x > p.box[1] || z < p.box[2] || z > p.box[3]) continue;
+    if (polyDist(x, z, p.poly) < 6) y = Math.max(y, p.level);
+  }
+  const solanka = nearLine(RIVER_LINE, x, z, 40);
+  if (solanka.d < 33) y = Math.max(y, solanka.y);
+  const pond = nearPond(x, z);
+  if (pond.d < 6) y = Math.max(y, pondLevels[pond.i]);
+  for (const l of WILD_LAKES) {
+    if (Math.abs(x - l.x) > l.r * 2 || Math.abs(z - l.z) > l.r * 2 || polyDist(x, z, l.poly) > 20) continue;
+    y = Math.max(y, lakeLevelOf(l, cfg?.lake(l.x, l.z) ?? -Infinity));
+  }
+  return y;
 }
 
 /** Odległość od linii brzegowej dowolnej wody (ujemna w wodzie). */

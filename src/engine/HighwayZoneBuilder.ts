@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { tread, treadRect } from './footprints';
 import { patchLanes } from './paving';
 import { furnishSzyb, YARD_SLABS, yardGap, yardTrees } from './szybYard';
-import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
+import { CAPITAL_LINK_ROADS, TRAILHEAD_PATH } from '../data/linkRoads';
 import { weatherMaterial } from './weathering';
 import { Kit } from './wildKit';
 import { twoFaced } from './twoFaced';
@@ -723,6 +723,8 @@ function buildNature(c: Ctx): void {
     if (y === null || (x < -180 && z < -1540)) return;
     // łączniki do obwodnicy przecinają las
     if (CAPITAL_LINK_ROADS.some((pts) => polylineGap(x, z, pts) < 10)) return;
+    // dojazd do serpentyny i żwirowy postój z ławkami
+    if (polylineGap(x, z, TRAILHEAD_PATH) < 6.5 || (Math.abs(x + 126) < 12 && Math.abs(z + 2495) < 11)) return;
     const s = 0.75 + rnd() * 0.7;
     trees.push({ x, y, z, s, kind: rnd() < 0.62 ? 'sosna' : rnd() < 0.5 ? 'swierk' : 'brzoza' });
     c.collision.addCircle(x, z, 0.28 * s, GROUND);

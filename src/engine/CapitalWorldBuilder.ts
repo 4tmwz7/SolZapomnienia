@@ -169,6 +169,7 @@ const FARM = rect(CAPITAL_FARM_FIELDS.minX, CAPITAL_FARM_FIELDS.maxX, CAPITAL_FA
 configureLand({
   sample: (x, z) => wildHeight(x, z, naturalHeight),
   half: HALF,
+  lake: (x, z) => hills(x, z),
   ring: CAPITAL_RING,
   cuts: CUTS,
   get keeps(): Array<readonly [number, number, number]> {

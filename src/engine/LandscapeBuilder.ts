@@ -1294,15 +1294,50 @@ function buildStatics(collision: CollisionWorld, shapes: Shape[], materials: THR
     sheet(far, inlandWater(), reach);
     waters.push({ zone: zones[zones.length - 1], near, fine: null });
   };
-  for (const w of WATERS) {
+  const rivers = WATERS.filter((w) => w.kind === 'river');
+  /** Najbliższy punkt osi rzeki: [odległość, x, z, lustro]. */
+  const toRiver = (x: number, z: number): [number, number, number, number] => {
+    let best: [number, number, number, number] = [Infinity, 0, 0, 0];
+    for (const v of rivers) for (let i = 0; i + 1 < v.y.length; i++) {
+      const ax = v.xz[i * 2], az = v.xz[i * 2 + 1];
+      if (Math.abs(ax - x) > 120 || Math.abs(az - z) > 120) continue;
+      const dx = v.xz[i * 2 + 2] - ax, dz = v.xz[i * 2 + 3] - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+      if (d < best[0]) best = [d, ax + dx * t, az + dz * t, v.y[i] + (v.y[i + 1] - v.y[i]) * t];
+    }
+    return best;
+  };
+  for (const line of WATERS) {
+    const river = line.kind === 'river';
+    let w: { xz: ArrayLike<number>; y: ArrayLike<number> } = line;
+    if (!river) {
+      // ujście: strumień dochodzi do osi rzeki, a znika dopiero pod jej taflą
+      const last = line.y.length - 1, [d, x, z, y] = toRiver(line.xz[last * 2], line.xz[last * 2 + 1]);
+      if (d < 70) {
+        const steps = Math.max(1, Math.round(d / 20)), xz = Array.from(line.xz), ys = Array.from(line.y);
+        for (let k = 1; k <= steps; k++) {
+          const t = k / steps;
+          xz.push(line.xz[last * 2] + (x - line.xz[last * 2]) * t, line.xz[last * 2 + 1] + (z - line.xz[last * 2 + 1]) * t);
+          ys.push(line.y[last] + (y - line.y[last]) * t);
+        }
+        w = { xz, y: ys };
+      }
+    }
     const n = w.y.length;
-    const river = w.kind === 'river';
-    const opts = { y: w.y, half: WATER_HALF[w.kind], bed: river ? 18 : 9, speed: river ? 0.8 : 1.2 };
+    const opts = {
+      y: w.y, half: WATER_HALF[line.kind], bed: river ? 18 : 9, speed: river ? 0.8 : 1.2,
+      // tylko tam, gdzie tafla rzeki na pewno jest widoczna: na płyciźnie jej brzeg cofa się i zostałaby goła mielizna
+      covered: river ? undefined : (x: number, z: number): boolean => {
+        const [d, , , y] = toRiver(x, z);
+        return d < WATER_HALF.river - 8 && y - getTerrainHeight(x, z) > 1.05;
+      },
+    };
     for (let from = 0; from < n - 1; from += 24) {
       const to = Math.min(n - 1, from + 24);
       duo(flowGeometry(w.xz, from, to, { ...opts, along: 1, across: 2 }), () => flowGeometry(w.xz, from, to, { ...opts, along: 3, across: river ? 14 : 10 }), 2600);
     }
-    if (w.kind !== 'river') continue;
+    if (!river) continue;
     // w rzekę się nie wchodzi; przy mostach zostaje przejazd
     for (let i = 0; i < n - 1; i++) {
       const ax = w.xz[i * 2], az = w.xz[i * 2 + 1], dx = w.xz[i * 2 + 2] - ax, dz = w.xz[i * 2 + 3] - az;

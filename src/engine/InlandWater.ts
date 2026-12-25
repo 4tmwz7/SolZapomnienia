@@ -203,6 +203,8 @@ export interface FlowOptions {
   along: number;
   across: number;
   skip?: (x: number, z: number) => boolean;
+  /** punkt pod taflą większej wody: tu ta wstęga znika, bo dwie półprzezroczyste tafle dają ciemną plamę */
+  covered?: (x: number, z: number) => boolean;
 }
 
 /** Odcinek rzeki lub strumienia między punktami `from` i `to` łamanej. */
@@ -213,6 +215,18 @@ export function flowGeometry(xz: ArrayLike<number>, from: number, to: number, o:
   const rows = (to - from) * o.along;
   const fine = o.across > 2;
   const keep: boolean[] = [];
+  // krzywizna linii (dodatnia = skręt w stronę dodatniego odsunięcia): po wewnętrznej stronie zakola wstęga nie
+  // może być szersza niż jego promień, bo zawija się i nakłada na siebie ciemnym wielokątem
+  const bend = new Float32Array(n);
+  for (let i = 1; i < n - 1; i++) {
+    const ax = xz[i * 2] - xz[i * 2 - 2], az = xz[i * 2 + 1] - xz[i * 2 - 1], bx = xz[i * 2 + 2] - xz[i * 2], bz = xz[i * 2 + 3] - xz[i * 2 + 1];
+    bend[i] = Math.atan2(ax * bz - az * bx, ax * bx + az * bz) / Math.max(1, (Math.hypot(ax, az) + Math.hypot(bx, bz)) / 2);
+  }
+  const reach = (s: number, side: number): number => {
+    let k = 0;
+    for (let i = Math.max(1, Math.floor(s) - 1); i <= Math.min(n - 2, Math.floor(s) + 2); i++) k = Math.max(k, bend[i] * side * Math.max(0, 1 - Math.max(0, Math.abs(i - s) - 1)));
+    return Math.min(o.half, 0.9 / Math.max(1e-4, k));
+  };
   for (let r = 0; r <= rows; r++) {
     const s = from + r / o.along;
     const i = Math.min(n - 2, Math.floor(s)), t = s - i;
@@ -227,8 +241,9 @@ export function flowGeometry(xz: ArrayLike<number>, from: number, to: number, o:
     const dx = ax + (bx - ax) * t, dz = az + (bz - az) * t, l = Math.hypot(dx, dz) || 1;
     const y = o.y ? o.y[i] + (o.y[Math.min(n - 1, i + 1)] - o.y[i]) * t : 0;
     keep.push(!o.skip?.(cx, cz));
+    const left = reach(s, -1), right = reach(s, 1);
     for (let c = 0; c <= o.across; c++) {
-      const off = (c / o.across * 2 - 1) * o.half;
+      const v = c / o.across * 2 - 1, off = v * (v < 0 ? left : right);
       const x = cx - (dz / l) * off, z = cz + (dx / l) * off;
       const u = Math.abs(off) / o.half;
       let h = y, depth: number;
@@ -239,6 +254,7 @@ export function flowGeometry(xz: ArrayLike<number>, from: number, to: number, o:
         h = ground(x, z) + (o.lift ?? 0.12);
         depth = 1.15 * (1 - u * u);
       }
+      if (o.covered?.(x, z)) depth = -80; // bardzo głęboko „pod ziemią”: cięcie ma być ostre, bez pasa błota na wodzie
       pos.push(x, h, z);
       water.push(depth, s * 20, off, o.speed);
     }

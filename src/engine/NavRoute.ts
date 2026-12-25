@@ -6,7 +6,7 @@ import { villageStreets } from '../data/villages';
 import { AIRPORT_MAP } from '../data/airport';
 import { CITY_STREETS } from '../data/cityStreets';
 import { WILD_ROADS } from '../data/wildlands';
-import { CAPITAL_LINK_ROADS } from '../data/linkRoads';
+import { CAPITAL_LINK_ROADS, TRAILHEAD_PATH } from '../data/linkRoads';
 import { CAPITAL_FARM_FIELDS, CAPITAL_RING, PROVINCE_VILLAGES } from './CapitalWorldBuilder';
 import { HIGHWAY_X, HIGHWAY_Z_END, HIGHWAY_Z_START } from './HighwayZoneBuilder';
 import { MOUNTAIN_ROAD } from './MountainZoneBuilder';
@@ -144,6 +144,7 @@ class NavRoute {
     };
     more.push({ id: 'a47', pts: [[HIGHWAY_X, HIGHWAY_Z_START], [HIGHWAY_X, HIGHWAY_Z_END]], width: 14, lane: 3.5, lanes: 1, limit: 17, prio: 4, city: false, walk: 0, snap: 60 });
     track('plac_szybu', [[HIGHWAY_X, HIGHWAY_Z_END], [12, -2455], [17, -2466], [24, -2468.5], [34, -2468]], 7);
+    track('postoj_dojazd', [[HIGHWAY_X, HIGHWAY_Z_END], [5, -2465], [1.5, -2472], [-3, -2480], [-12, -2482], ...TRAILHEAD_PATH.slice(0, 5)], 6);
     track('serpentyna', MOUNTAIN_ROAD.map((p) => [p.x, p.z] as const), 8);
     for (const r of WILD_ROADS) if (r.kind === 'polna') track(`p_${r.id}`, roadAxis(r.id), 9);
     // ulice wsi; główna spina drogi polne, które kończą się na jej dwóch końcach

@@ -83,6 +83,7 @@ import { buildCapitalWorld } from './CapitalWorldBuilder';
 import { buildWildlands } from './WildlandsBuilder';
 import { treeKit, type TreeItem } from './landTrees';
 import { hash2 } from './wildTerrain';
+import { openWater } from './landTerrain';
 import { buildMassif, type Massif } from './MassifBuilder';
 import {
   ATMOSPHERE,
@@ -10795,7 +10796,7 @@ export function buildExteriorWorld(params: BuildExteriorWorldParams): BuiltExter
       root.add(m);
     };
     const mist = createGroundMistMaterial({
-      surface: (x, z) => { const h = getTerrainHeight(x, z); return x < SEA_ZONE_X ? Math.max(h, SEA_Y) : inMassif(x, z) ? Math.max(h, lakeAt(x, z, 2)?.y ?? h) : h; },
+      surface: (x, z) => { const h = getTerrainHeight(x, z); return x < SEA_ZONE_X ? Math.max(h, SEA_Y) : inMassif(x, z) ? Math.max(h, lakeAt(x, z, 2)?.y ?? h) : Math.max(h, openWater(x, z)); },
       atReservoir: (x, z) => Math.max(Math.abs(x), Math.abs(z)) < WORLD_HALF_SIZE,
     });
     effect('GroundMist', createGroundMistGeometry(), mist.material, 2);
