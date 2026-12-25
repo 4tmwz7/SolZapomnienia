@@ -29,7 +29,7 @@ Zanim coś zbudujesz od nowa, sprawdź te moduły; dają od razu fakturę, koliz
 ### Pułapki znalezione przy pracy nad mapą
 
 - Łatki na `#include <color_fragment>`: późniejsza łatka wykonuje się WCZEŚNIEJ. Miasto kończy kolor dopiero przy `<roughnessmap_fragment>` (`cgHard`).
-- Panorama w granicach mapy leży na −60 m; wyżej zalewa doliny rzek czarną taflą. Wzgórza za mapą rosną od krawędzi kwadratu, nie od promienia.
+- Panorama w `SceneBuilder.ts` to tylko podkład na −60 m; wyżej zalewa doliny rzek czarną taflą. Kraj za granicą mapy (wzgórza, pola, kępy lasu) rysuje `FarView.ts` funkcją `beyond`: zaczyna od wysokości ostatniego kafla, więc na skraju świata nie ma ściany ani pustki.
 - Tafla rozlewiska idzie za graczem, a poza doliną staje w środku i się rozciąga (`overlook` w SceneBuilder), żeby było ją widać w całości z góry.
 - `nearestStreet` przy remisie na skrzyżowaniu może wskazać dowolny z dwóch odcinków.
 - Pomiar klatek ze sztucznym zegarem: zegar musi iść także w trakcie klatki, inaczej budżety na `performance.now()` nie działają i wychodzą fałszywe skoki.
@@ -39,6 +39,8 @@ Zanim coś zbudujesz od nowa, sprawdź te moduły; dają od razu fakturę, koliz
 - **`WorldLifeSites.buildCell`:** odrzucony stragan albo ławka zabiera ze sobą szyld, sprzedawcę i siedzących.
 - **Opaska łuku** (`archBand`) musi być kilka centymetrów węższa niż otwór w murze (`ogive`), bo wspólna płaszczyzna migocze.
 - **Mgła góry** (`thinFog`) jest osłabiona dopiero od pewnej wysokości; u podnóża musi być taka jak na polach obok.
+- **Próbkowanie terenu nie może wchodzić samo w siebie:** `nearLine`, `nearPond`, `nearFlow` i podobne oddają wspólny obiekt bez alokacji. Przepisz z niego liczby, zanim zapytasz teren o cokolwiek jeszcze.
+- **Skały w masywie:** po ścianie stromszej niż ok. 52° się nie wchodzi (`cliffBlocks`, z wyjątkiem żlebów), auta mają tam własne ściany, a kamera podnosi się nad zbocze.
 - **Skraj doliny:** brzeg na linii 1400 m leży na odcinkach siatki krain (`landGridSpan`), a od 1160 m `getTerrainHeight` czyta trójkąty siatki (`VALLEY_CELLS`). Zmiana oczka jednej z siatek musi przejść przez te dwa miejsca.
 - **Szwy stref:** wysokość po obu stronach granicy musi być ta sama. Góry schodzą na odcinki siatki krain w `seamFix`, dolina do skarpy autostrady w `sampleRaw` (`HIGHWAY_SLOPE`), a granice stref bierz ze stałych `CUT_*`, nie z liczb wpisanych z ręki. Kolor gruntu przy granicy dopasowuje drugi argument `mottleGround`.
 - **Shader ziemi:** nachylenie bierz z wygładzonej normalnej, nie z `dFdx` (kanciaste łaty). Nie mieszaj współrzędnych świata (`mix(x, z, k)`), tylko gotowe wzory: przy wartościach rzędu kilometrów wychodzi z tego ziarno.
@@ -80,10 +82,23 @@ Plan 9,5 × 10,4 km, 61 km chodników, 16 komór i 13 wielkich grot, od 0 do −
 
 - **Odporność na przerwanie** (`poiseTimer`): zwykły cios przerywa atak wroga raz na 2,4 s (Stróż 3,4 s, boss 5 s). Bez tego seria łomem nie dopuszczała nikogo do głosu, a bossowie nie używali umiejętności. Lampa przerywa zawsze.
 
+### Woda, mgła i niebo
+
+- **Lustro wody:** w dolinie `currentWaterHeight`, poza nią `openWater(x, z)` z `landTerrain.ts` (rzeki, strumienie, stawy, jeziora). Mgła przyziemna leży na tym, co wyższe: gruncie albo wodzie, i nosi ze sobą małą mapkę wysokości.
+- **Wstęgi wody** (`flowGeometry`): po wewnętrznej stronie zakola wstęga jest zwężana, a strumień przy ujściu znika pod taflą rzeki (`covered`). Dwie półprzezroczyste tafle jedna na drugiej dają ciemny wielokąt.
+- **Morze:** przy brzegu gęsty płat, dalej niż 700 m od lądu kwadrat idący za graczem. Daleka toń musi wtedy leżeć 3 m niżej, inaczej wystaje między falami.
+- **Pogoda na niebie:** `uAtVeil` zasnuwa kopułę (deszcz, burza solna, częściowo mgła) kolorem `uAtDeck`, a wysokie góry rozpływają się w `uAtUp`, nie w jasny horyzont.
+- **Światełka z daleka** (maszt, lotnisko) robi `roundLights`; zwykły punkt o stałym rozmiarze to z kilku kilometrów kwadrat większy od masztu.
+
 ### Drogi i nawigacja
 
 - **Osie dróg** są w kilku miejscach: ulice (`data/cityStreets.ts`), szosy (`data/wildlands.ts`, `data/massif.ts`), łączniki do A-47 (`data/linkRoads.ts`, bez importów), drogi doliny (`TERRAIN_CORRIDORS`, rodzaj `road`). `NavRoute.network()` łączy je w jeden graf; nowa droga musi tam trafić, inaczej GPS poprowadzi na przełaj. Ulice wsi też tam są, bo spinają drogi polne. Do Jodłowa prowadzą polne drogi z siatki `wilderness()`, dopisane tymi samymi wzorami (`polna_*`); na polach „Złotego Kłosa” ta siatka nie jest rysowana, więc trasa idzie ich skrajem.
 - **Zanim coś postawisz przy drodze**, sprawdź `onRoadway(x, z, zapas)` w mieście, a w dolinie odległość od osi korytarza. Punkty z `data/world.ts` też mają kolizje: tabliczki, echa i postacie potrafiły zamknąć jezdnię.
+- **Nic nie stoi na jezdni ani na torach:** oprócz `onRoadway` pytaj `onRondo`, a przy kolei `onRail`. Zapas liczony jest od krawędzi całego modelu (korony, daszku), nie od jego środka.
+- **Drogi polne przez wodę** mają mosty i przepusty (`farmTrack`, `FARM_BRIDGES`, `landDeck`), a te same wzory dróg są w `NavRoute.ts` (`pola_*`). Stawy trzymaj z dala od leśnych dróg.
+- **Kursy** taksówki i kuriera biorą przystanki z `data/fares.ts`; punkt musi leżeć na pasie ruchu, a czas liczy się z długości trasy GPS, nie z odległości w linii prostej. Bramki rajdów stoją na osi jezdni.
+- **Dojazd na postój pod Górą Solną** (`TRAILHEAD_PATH` w `data/linkRoads.ts`) omija las strefy autostrady i ma swój odcinek w grafie GPS.
+- **Nazwa miejsca na karcie** poza doliną i miastem pochodzi z `areaName` w `Minimap.ts`, bo dla fabuły całe województwo to jeden region `solnogrod`.
 - **Najazdy na mosty:** rzadka siatka gruntu gubi wąski nasyp, więc `landDeck` i `wildDeck` dostają wysokość gruntu i za pokładem schodzą do niej łagodnie (`DECK_RAMP`). Bez tego przy drodze do Brzozówki był próg 1,3 m, na którym auto wyskakiwało.
 - **W granicach miasta rządzi `cityY`**: domy i ulice stoją na tym wzorze, więc teren nie może być tam niczym podnoszony.
 
