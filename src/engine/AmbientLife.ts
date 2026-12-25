@@ -1378,8 +1378,29 @@ export class AmbientLifeSystem {
     // rynek Nowego Brzegu: szosa przechodzi przez bruk, ale nikt nie maluje linii między straganami
     const onMarket = (x: number, z: number): boolean => Math.hypot(x - 250, z + 254) < 19;
 
-    for (const c of TERRAIN_CORRIDORS) {
-      if (c.kind !== 'road') continue;
+    // najbliższa szosa doliny (bez `skip`): odległość od krawędzi i kierunek od osi
+    const roads = TERRAIN_CORRIDORS.filter((c) => c.kind === 'road');
+    const near = { edge: 0, nx: 0, nz: 0 };
+    const nearRoad = (x: number, z: number, skip: unknown = null): typeof near => {
+      near.edge = Infinity;
+      for (const c of roads) {
+        if (c === skip) continue;
+        for (let i = 1; i < c.nodes.length; i++) {
+          const a = c.nodes[i - 1], b = c.nodes[i], dx = b.x - a.x, dz = b.z - a.z;
+          const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+          const ox = x - a.x - dx * t, oz = z - a.z - dz * t, d = Math.hypot(ox, oz);
+          if (d - c.halfWidth >= near.edge) continue;
+          near.edge = d - c.halfWidth;
+          const l = Math.hypot(dx, dz), side = ox * dz - oz * dx > 0 ? 1 : -1;
+          near.nx = d > 0.3 ? ox / d : (dz / l) * side;
+          near.nz = d > 0.3 ? oz / d : (-dx / l) * side;
+        }
+      }
+      return near;
+    };
+    const crossing = (x: number, z: number, skip: unknown): boolean => nearRoad(x, z, skip).edge < -0.9;
+
+    for (const c of roads) {
       const nodes = c.nodes;
       const { cum, total } = buildCumulative(nodes);
 
@@ -1390,6 +1411,7 @@ export class AmbientLifeSystem {
         for (const side of [-1, 1]) {
           const px = out.x + out.tz * side * (c.halfWidth + 1.15);
           const pz = out.z - out.tx * side * (c.halfWidth + 1.15);
+          if (nearRoad(px, pz, c).edge < 0.6 || onMarket(px, pz)) continue;
           const py = getTerrainHeight(px, pz);
           euler.set(0, yaw, 0, 'YXZ');
           quat.setFromEuler(euler);
@@ -1410,7 +1432,7 @@ export class AmbientLifeSystem {
         const z2 = out.z;
         const y2 = getTerrainHeight(x2, z2);
         const len = Math.hypot(x2 - x1, z2 - z1);
-        if (len < 0.6 || onMarket(x1, z1) || onMarket(x2, z2)) continue;
+        if (len < 0.6 || onMarket(x1, z1) || onMarket(x2, z2) || (roads.indexOf(c) > 0 && (crossing(x1, z1, c) || crossing(x2, z2, c)))) continue;
         euler.set(-Math.atan2(y2 - y1, len), Math.atan2(x2 - x1, z2 - z1), 0, 'YXZ');
         quat.setFromEuler(euler);
         tmpMat.compose(new THREE.Vector3((x1 + x2) / 2, (y1 + y2) / 2 + 0.075, (z1 + z2) / 2), quat, new THREE.Vector3(0.16, 0.035, len));
@@ -1430,7 +1452,7 @@ export class AmbientLifeSystem {
           const dx = bx - ax;
           const dz = bz - az;
           const len = Math.hypot(dx, dz);
-          if (len < 0.4 || onMarket(ax, az) || onMarket(bx, bz)) continue;
+          if (len < 0.4 || onMarket(ax, az) || onMarket(bx, bz) || crossing(ax, az, c) || crossing(bx, bz, c)) continue;
           const ya = getTerrainHeight(ax, az);
           const yb = getTerrainHeight(bx, bz);
           euler.set(-Math.atan2(yb - ya, len), Math.atan2(dx, dz), 0, 'YXZ');
@@ -1473,6 +1495,12 @@ export class AmbientLifeSystem {
     // ── znaki drogowe PRL + żółto-czarne drogowskazy: scalony mesh #3 (1 draw call)
     const sm = new GeoMerger();
     const addAssembly = (x: number, z: number, yaw: number, build: () => void): void => {
+      // znak stoi na poboczu: z jezdni (i ze skrzyżowania) wychodzi w bok
+      for (let i = 0; i < 12 && nearRoad(x, z).edge < 1.3; i++) {
+        const k = Math.min(2, 1.4 - near.edge);
+        x += near.nx * k;
+        z += near.nz * k;
+      }
       sm.setBase(x, getTerrainHeight(x, z), z, yaw);
       this.signSpots.push([x, z]);
       build();
