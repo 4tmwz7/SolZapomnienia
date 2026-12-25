@@ -1891,7 +1891,9 @@ const thinFogGlsl = (src: string): string => src
   .replace(
     'float d = uAtDensity * dist * mix(0.92, 1.42, low);',
     `float d = uAtDensity * dist * mix(0.92, 1.42, low);
-  d *= mix(${(1 / MOUNTAIN_FOG).toFixed(3)}, 1.0, max(smoothstep(20.0, 130.0, wp.y), smoothstep(3500.0, 4500.0, max(abs(wp.x), abs(wp.z)))));`,
+  d *= mix(${(1 / MOUNTAIN_FOG).toFixed(3)}, 1.0, max(smoothstep(20.0, 130.0, wp.y), smoothstep(3500.0, 4500.0, max(abs(wp.x), abs(wp.z)))));
+  // w deszczu i burzy szczyty też giną w chmurach
+  d *= 1.0 + 4.0 * uAtVeil * uAtVeil * smoothstep(400.0, 3000.0, dist);`,
   )
   .replace('smoothstep(0.0032, 0.0058, uAtDensity)', `smoothstep(0.0032, 0.0058, uAtDensity * ${(1 / MOUNTAIN_FOG).toFixed(3)})`);
 

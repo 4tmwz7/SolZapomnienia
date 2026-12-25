@@ -132,7 +132,7 @@ function rockMaterial(map: THREE.Texture, hole: { value: THREE.Vector4 } | null,
       const mix0 = 'outgoingLight = mix(outgoingLight, atmosColor(atRay), atFog);';
       if (!shader.fragmentShader.includes(mix0)) console.warn('masyw: brak miejsca na daleką mgłę');
       shader.fragmentShader = shader.fragmentShader.replace(mix0, /* glsl */ `
-        float mFar = smoothstep(2500.0, 6500.0, atDist) * (1.0 - smoothstep(0.0012, 0.0021, uAtDensity));
+        float mFar = smoothstep(2500.0, 6500.0, atDist) * (1.0 - smoothstep(0.0012, 0.0021, uAtDensity)) * (1.0 - uAtVeil);
         float mHigh = smoothstep(60.0, 1100.0, vAtPos.y);
         vec3 mAir = atmosColor(atRay);
         atFog = max(atFog, smoothstep(4500.0, 10000.0, atDist) * (1.0 - smoothstep(30.0, 900.0, vAtPos.y)));
