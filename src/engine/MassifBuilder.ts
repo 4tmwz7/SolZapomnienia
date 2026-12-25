@@ -21,6 +21,7 @@ import {
 import { alpinePlants, treeKit, type TreeItem, type Wood } from './landTrees';
 import { mottleGround } from './weathering';
 import { MASSIF_LAKES, MASSIF_RECT, type MassifLake } from '../data/massif';
+import { countryColor } from './CapitalWorldBuilder';
 import {
   clamp, farHeight, getMassifHeight, hash2, inMassif, lakeAt, lerp, lineHit, massifHeight, MASSIF_TARNS, meshY, surfaceVertex, noise, PADS, polyDist,
   queryRoadLine, queryStream, queryTrailLine, ROAD_LINES, smooth, snowCover, streamHit, STREAMS, tarnLevel, TILE_M, TILES_X, TILES_Z,
@@ -45,6 +46,7 @@ const C = {
   path: new THREE.Color(0x8d7c60), bed: new THREE.Color(0x4a5c58), gravel: new THREE.Color(0x857a66),
 };
 const col = new THREE.Color();
+const rimCol = new THREE.Color();
 
 /** `slope` = |grad h|, `north` > 0 gdy stok patrzy na północ. Wynik w `col`. */
 function groundColor(x: number, h: number, z: number, slope: number, north: number): void {
@@ -69,6 +71,12 @@ function groundColor(x: number, h: number, z: number, slope: number, north: numb
   col.lerp(C.scree, smooth((noise(x / 34, z / 90) + noise(x / 12, z / 40) * 0.4 + 0.2) / 0.4) * smooth((slope - 0.48) / 0.2) * smooth((1.0 - slope) / 0.2) * smooth((h - 1020) / 160));
   // płaty śniegu w żlebach od ok. 1500 m
   col.lerp(C.snow, snowCover(x, z, h, slope, north));
+  // na granicy z niziną ta sama łąka co po drugiej stronie, żeby nie było szwu
+  const rim = 1 - smooth((Math.min(x - MASSIF_RECT.x0, MASSIF_RECT.z1 - z) + noise(x / 70, z / 70) * 70 - 40) / 260);
+  if (rim > 0) {
+    countryColor(x, h, z, rimCol);
+    col.lerp(rimCol, rim * (1 - rocky));
+  }
   if (lakeAt(x, z, 16)) col.lerp(noise(x / 4, z / 4) > 0.1 ? C.scree : C.gravel, 0.55 + 0.35 * noise(x / 7 + 2, z / 7));
   if (queryStream(x, z, 8)) col.lerp(C.bed, 1 - smooth((streamHit.d - 2.5) / 4));
   col.multiplyScalar(0.9 + 0.1 * noise(x / 9, z / 9) + 0.07 * noise(x / 3.3 + 7, z / 3.3));

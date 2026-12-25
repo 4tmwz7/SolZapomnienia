@@ -1133,6 +1133,24 @@ interface Chunk {
 }
 
 interface Inst { x: number; y: number; z: number; ry: number; sx: number; sy: number; sz: number; color: number; pitch?: number; roll?: number }
+const countryTmp = new THREE.Color();
+/** Kolor gruntu poza miastem; masyw przechodzi w niego na swojej granicy. */
+export function countryColor(x: number, y: number, z: number, c: THREE.Color): void {
+  const n = noise(x / 90, z / 90, 31), other = countryTmp;
+  c.set(0x39482a).lerp(other.set(0x66703a), smooth((n - 0.3) / 0.45));
+  // na wyżynach trawa jest suchsza i jaśniejsza, skała zaczyna się dopiero pod górami
+  c.lerp(other.set(0x7b7a45), 0.55 * smooth((y - 50) / 70));
+  c.lerp(other.set(0x7a7369), smooth((y - 170) / 60));
+  for (const l of WILD_LAKES) {
+    if (Math.abs(x - l.x) > l.r + 80 || Math.abs(z - l.z) > l.r + 80) continue;
+    const d = polyDist(x, z, l.poly);
+    if (d < 30) c.lerp(other.set(l.id === 'zalew' ? 0x8f8a5e : 0xb3a67e), 1 - smooth((d - 8) / 22));
+  }
+  // białe łaty soli w gruncie
+  c.lerp(other.set(0xb3ad92), 0.38 * smooth((noise(x / 140, z / 140, 77) - 0.82) / 0.14));
+  wildColor(x, z, c);
+}
+
 const tilt = { pitch: 0, roll: 0 };
 
 /** Nawierzchnia rozpoznawana po kolorze, którym jest rysowana. */
@@ -1448,18 +1466,7 @@ class ChunkBuilder {
         else if (style === 'industry') c.set(0x5c544a).lerp(other.set(0x6e675c), n);
         else c.set(0x55623a).lerp(other.set(0x736d55), n);
       } else {
-        c.set(0x39482a).lerp(other.set(0x66703a), smooth((n - 0.3) / 0.45));
-        // na wyżynach trawa jest suchsza i jaśniejsza, skała zaczyna się dopiero pod górami
-        c.lerp(other.set(0x7b7a45), 0.55 * smooth((y - 50) / 70));
-        c.lerp(other.set(0x7a7369), smooth((y - 170) / 60));
-        for (const l of WILD_LAKES) {
-          if (Math.abs(x - l.x) > l.r + 80 || Math.abs(z - l.z) > l.r + 80) continue;
-          const d = polyDist(x, z, l.poly);
-          if (d < 30) c.lerp(other.set(l.id === 'zalew' ? 0x8f8a5e : 0xb3a67e), 1 - smooth((d - 8) / 22));
-        }
-        // białe łaty soli w gruncie
-        c.lerp(other.set(0xb3ad92), 0.38 * smooth((noise(x / 140, z / 140, 77) - 0.82) / 0.14));
-        wildColor(x, z, c);
+        countryColor(x, y, z, c);
         if (inAirport(x, z, 30)) c.set(0x55663a).lerp(other.set(0x737a45), noise(x / 45, z / 160, 33));
       }
       // morze: piaszczyste dno i plaża, na wydmach piach przerasta trawą
