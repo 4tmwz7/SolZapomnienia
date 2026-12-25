@@ -202,8 +202,25 @@ export class WorldLife {
     g.fillStyle = grad;
     g.fillRect(0, 0, 64, 64);
     const glowTex = new THREE.CanvasTexture(glow);
-    this.beamMat = new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-    this.beams = this.pool(new THREE.PlaneGeometry(3.6, 9).rotateX(-Math.PI / 2).translate(0, 0, 4.5), this.beamMat, AGENTS + 8);
+    // dwa rozchodzące się snopy: przy zderzaku ciemno, najjaśniej parę metrów dalej, miękki brzeg. Sama kropka
+    // z gradientem wyglądała nocą jak białe jajo leżące na jezdni
+    const BW = 64, BH = 128, shine = new Uint8Array(BW * BH * 4);
+    for (let j = 0; j < BH; j++) for (let i = 0; i < BW; i++) {
+      const far = 1 - (j + 0.5) / BH, x = ((i + 0.5) / BW) * 2 - 1;
+      const w = 0.13 + 0.42 * far;
+      const lobe = (c: number): number => Math.exp(-(((x - c) / w) ** 2) * 2.2);
+      const along = Math.min(1, far / 0.16) * (1 - far) ** 1.7;
+      const edge = Math.min(1, (1 - Math.abs(x)) / 0.25);
+      const a = Math.min(1, (lobe(-0.26) + lobe(0.26)) * 0.85) * along * edge;
+      const at = (j * BW + i) * 4;
+      shine[at] = 255; shine[at + 1] = 214; shine[at + 2] = 150; shine[at + 3] = Math.round(a * 255);
+    }
+    const beamTex = new THREE.DataTexture(shine, BW, BH);
+    beamTex.minFilter = beamTex.magFilter = THREE.LinearFilter;
+    beamTex.colorSpace = THREE.SRGBColorSpace;
+    beamTex.needsUpdate = true;
+    this.beamMat = new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.beams = this.pool(new THREE.PlaneGeometry(5, 13).rotateX(-Math.PI / 2).translate(0, 0, 6.5), this.beamMat, AGENTS + 8);
 
     const points = (n: number, size: number, color: number, opacity: number, additive: boolean): THREE.Points => {
       const geo = new THREE.BufferGeometry();
@@ -903,7 +920,7 @@ export class WorldLife {
     }
     this.flush(this.beams);
     this.lampMat.color.setScalar(night ? 1.5 : 0.55);
-    this.beamMat.opacity = night ? 0.28 : 0;
+    this.beamMat.opacity = night ? 0.34 : 0;
   }
 
   private car(v: number, x: number, y: number, z: number, yaw: number, dist: number): void {
